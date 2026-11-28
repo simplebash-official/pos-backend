@@ -1,7 +1,8 @@
 use crate::core::error::{AppError, AppResult};
+use crate::domain::users::UserPreferences;
 use chrono::{DateTime, Utc};
 use mongodb::bson::oid::ObjectId;
-use mongodb::bson::{Bson, Document};
+use mongodb::bson::{self, Bson, Document};
 use serde::Serialize;
 
 fn text(doc: &Document, field: &str) -> Option<String> {
@@ -28,9 +29,18 @@ fn flag(doc: &Document, field: &str) -> bool {
     }
 }
 
+/// A Mongo document stores `preferences`; a SQLite row has the `preferences_json` column.
+fn preferences(doc: &Document) -> AppResult<Option<UserPreferences>> {
+    doc.get("preferences")
+        .or_else(|| doc.get("preferences_json"))
+        .map(|value| bson::deserialize_from_bson(value.clone()))
+        .transpose()
+        .map_err(|err| AppError::internal(format!("user document has bad preferences: {err}")))
+}
+
 /// Raw stored user rows/documents -> sync payloads. Works for both engines: a
 /// SQLite row (via `map_sqlite_row_to_document`) and a Mongo `users` document
-/// use the same snake_case field names.
+/// use the same snake_case field names, apart from the preferences.
 pub(crate) fn hydrate_sync_documents(documents: Vec<Document>) -> AppResult<Vec<UserSyncPayload>> {
     documents
         .into_iter()
@@ -55,6 +65,8 @@ pub(crate) fn hydrate_sync_documents(documents: Vec<Document>) -> AppResult<Vec<
                 role: field("role")?,
                 is_active: flag(&doc, "is_active"),
                 employee_key: text(&doc, "employee_key"),
+                email: text(&doc, "email"),
+                preferences: preferences(&doc)?,
                 created_at: time(&doc, "created_at"),
                 updated_at: time(&doc, "updated_at"),
                 version: version(&doc),
@@ -77,6 +89,8 @@ pub(crate) struct UserSyncPayload {
     pub role: String,
     pub is_active: bool,
     pub employee_key: Option<String>,
+    pub email: Option<String>,
+    pub preferences: Option<UserPreferences>,
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
     pub version: i64,
@@ -94,7 +108,46 @@ pub(super) fn version(doc: &Document) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::hydrate_sync_documents;
-    use mongodb::bson::{doc, oid::ObjectId};
+    use crate::modules::sync::mongo_codec;
+    use crate::modules::sync::resources;
+    use crate::modules::users::model::UserDocument;
+    use mongodb::bson;
+    use mongodb::bson::doc;
+    use mongodb::bson::oid::ObjectId;
+
+    #[test]
+    fn a_cloud_user_keeps_email_and_preferences_through_the_wire() {
+        let stored = doc! {
+            "_id": ObjectId::new(),
+            "key": "usr_1",
+            "name": "Cashier",
+            "username": "cashier",
+            "password_hash": "$argon2$pw",
+            "role": "staff",
+            "is_active": true,
+            "email": "cashier@example.com",
+            "preferences": { "billingCatalogSort": "price_desc" },
+            "version": 1_i64,
+        };
+        let payload = hydrate_sync_documents(vec![stored]).expect("hydrate succeeds");
+        let wire = serde_json::to_value(&payload[0]).expect("the payload serializes");
+        let spec = resources::spec("users").expect("users is a synced resource");
+        let mut fields = mongo_codec::encode(spec, &wire)
+            .expect("the payload encodes")
+            .fields;
+        // The apply step adds the timestamps itself.
+        fields.insert("created_at", bson::DateTime::now());
+        fields.insert("updated_at", bson::DateTime::now());
+        let user: UserDocument =
+            bson::deserialize_from_document(fields).expect("the stored user loads");
+        assert_eq!(user.email.as_deref(), Some("cashier@example.com"));
+        assert_eq!(
+            user.preferences
+                .and_then(|p| p.billing_catalog_sort)
+                .as_deref(),
+            Some("price_desc")
+        );
+    }
 
     #[test]
     fn hydrate_preserves_pin_hash_alongside_password_hash() {

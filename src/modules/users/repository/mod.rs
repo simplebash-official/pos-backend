@@ -5,6 +5,7 @@
 
 mod users_repository;
 
+pub(crate) use users_repository::clear_admin_employee_key;
 pub(crate) use users_repository::count_users_by_role;
 pub(crate) use users_repository::delete_user;
 pub(crate) use users_repository::find_user_by_employee_key;

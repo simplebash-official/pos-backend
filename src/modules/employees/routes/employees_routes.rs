@@ -74,9 +74,9 @@ pub(super) async fn create_owner_profile(
     responses(
         (status = 200, description = "Employee deleted", body = ApiResponse<Employee>),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
-        (status = 403, description = "Missing employees:write permission", body = ErrorResponse),
+        (status = 403, description = "Missing employees:write permission, or a non-Admin deleting the owner's own profile", body = ErrorResponse),
         (status = 404, description = "Employee not found", body = ErrorResponse),
-        (status = 409, description = "Employee still has a login account, or version conflict", body = ErrorResponse),
+        (status = 409, description = "Employee still has a Manager or Staff login account, or version conflict", body = ErrorResponse),
     )
 )]
 pub(super) async fn delete_employee(
@@ -87,7 +87,7 @@ pub(super) async fn delete_employee(
 ) -> AppResult<Json<ApiResponse<Employee>>> {
     user.require_permission(perm::EMPLOYEES_WRITE)?;
     let object_id = parse_object_id(&id)?;
-    let employee = service::delete_employee(&state.db, object_id, device_id.0).await?;
+    let employee = service::delete_employee(&state.db, object_id, user.role, device_id.0).await?;
 
     Ok(Json(ApiResponse::success(
         employee,
@@ -109,7 +109,7 @@ pub(super) async fn delete_employees_batch(
     Json(body): Json<DeleteEmployeesRequest>,
 ) -> AppResult<Json<ApiResponse<DeleteEmployeesResponse>>> {
     user.require_permission(perm::EMPLOYEES_WRITE)?;
-    let deleted_count = service::delete_employees(&state.db, body.ids).await?;
+    let deleted_count = service::delete_employees(&state.db, body.ids, user.role).await?;
 
     Ok(Json(ApiResponse::success(
         DeleteEmployeesResponse { deleted_count },

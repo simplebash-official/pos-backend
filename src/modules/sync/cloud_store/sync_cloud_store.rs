@@ -141,13 +141,14 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
     }
 }
 
-/// The oldest desktop app that may sync with this cloud: 1.36.0 is the first release that can
-/// upload the money ledgers and shop rules (cash categories, payees, regular bills, incomes,
-/// openings, advance recoveries, attachments, drawer rules). An older app deletes such rows from
-/// its queue unsent and never received them, so it is held back until it updates.
-/// (1.31.0 was shared shop sessions and drawer state; 1.24.0 lot-priced purchase lines and
-/// receipt charges; 1.23.0 supplier receipts; 1.14.0 stock batches.)
-pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (1, 36, 0);
+/// The oldest desktop app that may sync with this cloud: 1.38.0 is the first release that stores
+/// a print job as a list of items, with print services, frame sizes, work costs and credit note
+/// customers. An older app saves a print job in the old shape, which the cloud stores as sent and
+/// then cannot load, so it is held back until it updates.
+/// (1.36.0 was the money ledgers and shop rules; 1.31.0 shared shop sessions and drawer state;
+/// 1.24.0 lot-priced purchase lines and receipt charges; 1.23.0 supplier receipts; 1.14.0 stock
+/// batches.)
+pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (1, 38, 0);
 
 /// `"1.13.0"` (a `-suffix` such as `-dev` is ignored) as comparable numbers;
 /// `None` for anything that is not three dot-separated numbers.

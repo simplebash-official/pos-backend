@@ -2145,7 +2145,7 @@
                 "{{employeeId}}"
               ]
             },
-            "description": "Soft-deletes an employee. Requires `employees:write`. Blocked with 409 `EMPLOYEE_HAS_LOGIN` while the employee still has a linked login account — remove the login first (Users > Delete User)."
+            "description": "Soft-deletes an employee. Requires `employees:write`. Blocked with 409 `EMPLOYEE_HAS_LOGIN` while a Manager or Staff login is linked to the employee — remove the login first (Users > Delete User). The owner's own profile (linked to the Admin login) can be deleted by the Admin only (403 `ADMIN_REQUIRED` otherwise); the Admin login is unlinked in the same step and can make a new profile."
           },
           "response": []
         },
@@ -2179,7 +2179,7 @@
                 "batch"
               ]
             },
-            "description": "Delete multiple employees at once. Ids that fail (invalid, not found, or blocked by EMPLOYEE_HAS_LOGIN) are silently skipped. Requires `employees:write`."
+            "description": "Delete multiple employees at once. Ids that fail (invalid, not found, linked to a Manager or Staff login, or the owner's own profile when the caller is not the Admin) are silently skipped. Requires `employees:write`."
           },
           "response": []
         }

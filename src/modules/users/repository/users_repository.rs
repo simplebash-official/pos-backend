@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::clients::sqlite::search_regex;
 use crate::clients::sqlite::{generate_id_hex, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
 use crate::domain::users::Role;
 use crate::modules::users::model::UserDocument;
@@ -54,6 +55,47 @@ pub(crate) async fn delete_user(db: &Db, id: ObjectId) -> AppResult<Option<UserD
                     .await?;
             }
             Ok(user)
+        }
+    }
+}
+
+/// Clears the Admin account's link to `employee_key`; `false` when no Admin is linked to it.
+/// Only an Admin account: any other login keeps its profile until the login is deleted.
+pub(crate) async fn clear_admin_employee_key(
+    unit: impl Into<Unit<'_>>,
+    employee_key: &str,
+) -> AppResult<bool> {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let result = crate::in_session!(
+                users(db).update_one(
+                    doc! {
+                        "employee_key": employee_key,
+                        "role": Role::Admin.as_str(),
+                        "deleted_at": Bson::Null,
+                    },
+                    doc! {
+                        "$set": { "updated_at": BsonDateTime::now() },
+                        "$unset": { "employee_key": "" },
+                        "$inc": { "version": 1 },
+                    },
+                ),
+                session
+            )?;
+            Ok(result.matched_count == 1)
+        }
+        Backend::Sqlite(mut conn) => {
+            let result = sqlx::query(
+                "UPDATE users SET employee_key = NULL, version = version + 1, updated_at = $1 \
+                 WHERE employee_key = $2 AND role = $3 AND deleted_at IS NULL",
+            )
+            .bind(crate::clients::sqlite::now_utc_iso())
+            .bind(employee_key)
+            .bind(Role::Admin.as_str())
+            .execute(&mut *conn)
+            .await?;
+            Ok(result.rows_affected() == 1)
         }
     }
 }
