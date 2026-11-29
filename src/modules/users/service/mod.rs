@@ -25,6 +25,7 @@ pub(crate) use users_service::pin_approver;
 pub use users_service::reset_admin_credentials;
 pub(crate) use users_service::resolve_approval;
 pub use users_service::set_user_pin;
+pub(crate) use users_service::unlink_admin_employee;
 pub use users_service::update_admin_password_and_bump_version;
 pub(crate) use users_service::update_own_preferences;
 pub(crate) use users_service::update_user;

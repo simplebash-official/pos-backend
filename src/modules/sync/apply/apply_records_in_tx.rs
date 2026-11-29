@@ -150,11 +150,13 @@ pub(super) struct UniqueFix {
 }
 
 /// Upserts one row from a payload, mapping DTO fields to columns.
-/// The wire (DTO) field carrying a stored column: plain camelCase, except the
-/// one DTO field that is renamed (`type` for `stock_movements.movement_type`).
+/// The wire (DTO) field carrying a stored column: plain camelCase, except where
+/// the two are named differently (`type` for `stock_movements.movement_type`,
+/// `preferences` for `users.preferences_json`).
 fn wire_field(table: &str, column: &str) -> String {
     match (table, column) {
         ("stock_movements", "movement_type") => "type".to_string(),
+        ("users", "preferences_json") => "preferences".to_string(),
         _ => snake_to_camel(column),
     }
 }

@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::clients::sqlite::search_regex;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex, now_utc_iso, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
 use crate::modules::employees::model::EmployeeDocument;
 use futures_util::TryStreamExt;
@@ -10,12 +11,13 @@ use mongodb::bson::{DateTime as BsonDateTime, Document, doc};
 use mongodb::options::ReturnDocument;
 
 pub(crate) async fn delete_employee(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     id: ObjectId,
     device_id: Option<String>,
 ) -> AppResult<Option<EmployeeDocument>> {
-    match db {
-        Db::Mongo(db) => {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
             let now = BsonDateTime::now();
             let mut set_doc = doc! {
                 "deleted_at": now,
@@ -24,21 +26,28 @@ pub(crate) async fn delete_employee(
             if let Some(device) = device_id {
                 set_doc.insert("updated_by_device", device);
             }
-            Ok(employees(db)
-                .find_one_and_update(
-                    doc! { "_id": id, "deleted_at": { "$exists": false } },
-                    doc! {
-                        "$set": set_doc,
-                        "$inc": { "version": 1 }
-                    },
-                )
-                .return_document(ReturnDocument::After)
-                .await?)
+            Ok(crate::in_session!(
+                employees(db)
+                    .find_one_and_update(
+                        doc! { "_id": id, "deleted_at": { "$exists": false } },
+                        doc! {
+                            "$set": set_doc,
+                            "$inc": { "version": 1 }
+                        },
+                    )
+                    .return_document(ReturnDocument::After),
+                session
+            )?)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id_str = id.to_hex();
-            let existing = find_employee_by_id(db, id).await?;
-            let Some(mut emp) = existing else {
+            let row = sqlx::query_as::<_, EmployeeSqliteRow>(
+                "SELECT * FROM employees WHERE id = ? AND deleted_at IS NULL",
+            )
+            .bind(&id_str)
+            .fetch_optional(&mut *conn)
+            .await?;
+            let Some(mut emp) = row.map(EmployeeSqliteRow::into_document).transpose()? else {
                 return Ok(None);
             };
 
@@ -57,7 +66,7 @@ pub(crate) async fn delete_employee(
             .bind(&now_iso)
             .bind(&device_id)
             .bind(&id_str)
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
 
             Ok(Some(emp))

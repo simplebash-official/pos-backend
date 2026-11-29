@@ -10,6 +10,7 @@ mod common;
 use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{Request, StatusCode};
+use pos_calc_core::warranty::{self, WarrantyCoverage, WarrantyEnd, WarrantyUnit};
 use serde_json::{Value, json};
 use simplebash_pos_backend::core::constants::roles;
 use simplebash_pos_backend::core::middleware::auth::Claims;
@@ -574,10 +575,15 @@ async fn scenario(app: &common::TestApp) {
     assert_eq!(screen_warranty["state"], "active");
     let starts = chrono::NaiveDate::parse_from_str(&text(&screen_warranty["startsOn"]), "%Y-%m-%d")
         .expect("a date");
-    let expected_end = starts
-        .checked_add_months(chrono::Months::new(3))
-        .and_then(|d| d.pred_opt())
-        .expect("a date");
+    // The shared rule, not date arithmetic here: when three months later has no such day
+    // (29 February), the warranty runs to the end of that month instead of the day before.
+    let three_months = WarrantyCoverage::Limited {
+        value: 3,
+        unit: WarrantyUnit::Months,
+    };
+    let Ok(WarrantyEnd::On(expected_end)) = warranty::ends_on(starts, three_months) else {
+        panic!("a limited warranty has an end day");
+    };
     assert_eq!(screen_warranty["endsOn"], expected_end.to_string());
     let (status, found) = send(
         app,

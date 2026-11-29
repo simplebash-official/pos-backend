@@ -12,6 +12,7 @@ use crate::domain::repairs::{
     RepairListResponse, RepairPart, RepairStats, UpdateRepairRequest,
 };
 use crate::domain::sequences::ReserveSequenceRequest;
+use crate::modules::employees::service::Assignment;
 use crate::modules::repairs::model::RepairDocument;
 use crate::modules::repairs::repository;
 use crate::modules::warranties::service::WarrantyActor;
@@ -459,7 +460,26 @@ pub(crate) async fn update_repair(
         if let Some(promised) = body.promised_ready_at {
             set_doc.insert("promised_ready_at", promised);
         }
-        if let Some(assignment) = body.assignment {
+        let mut changed_assignment = body.assignment;
+        if let Some(sent) = &changed_assignment
+            && employees::service::repeats_deleted_assignment(
+                db,
+                Assignment {
+                    employee_key: existing.assigned_employee_id.as_deref(),
+                    split_type: existing.split_type.as_deref(),
+                    split_value: existing.split_value,
+                },
+                Assignment {
+                    employee_key: sent.assigned_employee_id.as_deref(),
+                    split_type: sent.split_type.as_deref(),
+                    split_value: sent.split_value,
+                },
+            )
+            .await?
+        {
+            changed_assignment = None;
+        }
+        if let Some(assignment) = changed_assignment {
             // A split sent with no employee still has to be checked against who the job is
             // already assigned to.
             let employee_key = assignment

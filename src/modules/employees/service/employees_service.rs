@@ -7,6 +7,7 @@ use crate::domain::employees::{
     CreateEmployeeRequest, CreateOwnerProfileRequest, Employee, EmployeeListQuery, EmployeeRole,
     EmployeeStatus, EmployeesResponse, SplitType, UpdateEmployeeRequest,
 };
+use crate::domain::users::Role;
 use crate::modules::employees::model::EmployeeDocument;
 use crate::modules::employees::repository;
 use crate::modules::users;
@@ -98,6 +99,45 @@ pub(crate) struct ResolvedAssignee {
     pub(crate) is_owner: bool,
 }
 
+/// The technician and split of a job: as the job stores them, or as an update sends them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Assignment<'a> {
+    /// The assigned employee's key.
+    pub(crate) employee_key: Option<&'a str>,
+    /// `percentage` or `fixed`.
+    pub(crate) split_type: Option<&'a str>,
+    /// The rate or the amount in cents, as `split_type` says.
+    pub(crate) split_value: Option<f64>,
+}
+
+/// Whether an update only repeats what a job already stores about an employee whose profile has
+/// since been deleted. There is nobody to look up then, so the caller leaves the stored
+/// assignment as it is; otherwise such a job could never be saved again. An update that sends
+/// anything different (another person, another split) is not a repeat and must go through
+/// `resolve_assignment`.
+pub(crate) async fn repeats_deleted_assignment(
+    db: &Db,
+    stored: Assignment<'_>,
+    sent: Assignment<'_>,
+) -> AppResult<bool> {
+    let Some(stored_key) = stored.employee_key else {
+        return Ok(false);
+    };
+    let repeats = sent.employee_key.is_none_or(|key| key == stored_key)
+        && sent
+            .split_type
+            .is_none_or(|split| stored.split_type == Some(split))
+        && sent
+            .split_value
+            .is_none_or(|value| stored.split_value == Some(value));
+    if !repeats {
+        return Ok(false);
+    }
+    Ok(repository::find_employee_by_key(db, stored_key)
+        .await?
+        .is_none())
+}
+
 /// Looks the employee up by key (404 `EMPLOYEE_NOT_FOUND`) and refuses a commission split for
 /// an owner (422 `OWNER_HAS_NO_COMMISSION`). Called by repairs and print jobs on every create and
 /// update that names an employee or a split.
@@ -121,12 +161,14 @@ pub(crate) async fn resolve_assignment(
     })
 }
 
-/// Refuses to delete (409 `EMPLOYEE_HAS_LOGIN`) while this employee still
-/// has a linked login account — the login must be removed first, mirroring
-/// `suppliers::service::delete_supplier`'s `SUPPLIER_HAS_PURCHASES` guard.
+/// Soft-deletes an employee. A Manager or Staff login linked to the profile refuses it (409
+/// `EMPLOYEE_HAS_LOGIN`): that login must be removed first. The owner's own profile is linked to
+/// the Admin login, which cannot be removed, so only the Admin may delete it (403
+/// `ADMIN_REQUIRED` for anyone else) and the link is cleared in the same transaction.
 pub(crate) async fn delete_employee(
     db: &Db,
     id: ObjectId,
+    caller_role: Option<Role>,
     device_id: Option<String>,
 ) -> AppResult<Employee> {
     crate::core::logging::domain::tracked("employees.deleted", async move {
@@ -136,21 +178,37 @@ pub(crate) async fn delete_employee(
                 AppError::not_found_with_code("Employee not found", codes::EMPLOYEE_NOT_FOUND)
             })?;
 
-        if users::service::find_user_summary_by_employee_key(db, &existing.key)
-            .await?
-            .is_some()
-        {
-            return Err(AppError::conflict(
-                codes::EMPLOYEE_HAS_LOGIN,
-                "This employee still has a login account. Remove their login first.",
-            ));
-        }
+        let login = users::service::find_user_summary_by_employee_key(db, &existing.key).await?;
+        let unlinks_admin = match login {
+            None => false,
+            Some(login) if login.role == Role::Admin => {
+                if caller_role != Some(Role::Admin) {
+                    return Err(AppError::forbidden_with_code(
+                        "Only the owner can delete the owner's profile.",
+                        codes::ADMIN_REQUIRED,
+                    ));
+                }
+                true
+            }
+            Some(_) => {
+                return Err(AppError::conflict(
+                    codes::EMPLOYEE_HAS_LOGIN,
+                    "This employee still has a login account. Remove their login first.",
+                ));
+            }
+        };
 
-        let deleted = repository::delete_employee(db, id, device_id)
+        // One transaction: an Admin left pointing at a deleted profile could never make a new one.
+        let mut tx = db.begin().await?;
+        if unlinks_admin {
+            users::service::unlink_admin_employee(&mut tx, &existing.key).await?;
+        }
+        let deleted = repository::delete_employee(&mut tx, id, device_id)
             .await?
             .ok_or_else(|| {
                 AppError::not_found_with_code("Employee not found", codes::EMPLOYEE_NOT_FOUND)
             })?;
+        tx.commit().await?;
 
         Ok(deleted.into_employee(None))
     })
@@ -158,16 +216,22 @@ pub(crate) async fn delete_employee(
 }
 
 /// Batch delete for `DELETE /employees/batch`. Ids that aren't valid
-/// `ObjectId`s, that don't resolve to an existing employee, or that are
-/// blocked by the `EMPLOYEE_HAS_LOGIN` guard are silently skipped rather
+/// `ObjectId`s, that don't resolve to an existing employee, or that
+/// `delete_employee`'s login rules refuse are silently skipped rather
 /// than failing the whole request — same "valid ones still succeed"
 /// semantics as `suppliers::service::delete_suppliers`.
-pub(crate) async fn delete_employees(db: &Db, ids: Vec<String>) -> AppResult<u64> {
+pub(crate) async fn delete_employees(
+    db: &Db,
+    ids: Vec<String>,
+    caller_role: Option<Role>,
+) -> AppResult<u64> {
     crate::core::logging::domain::tracked("employees.bulk_deleted", async move {
         let mut deleted_count = 0u64;
         for id in ids {
             if let Ok(object_id) = ObjectId::parse_str(&id)
-                && delete_employee(db, object_id, None).await.is_ok()
+                && delete_employee(db, object_id, caller_role, None)
+                    .await
+                    .is_ok()
             {
                 deleted_count += 1;
             }

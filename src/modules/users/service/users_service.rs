@@ -1,4 +1,5 @@
 use crate::clients::db::Db;
+use crate::clients::uow::Unit;
 use crate::core::constants::{codes, prefixes, roles};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
@@ -253,6 +254,26 @@ pub(crate) async fn link_employee(db: &Db, user_id: ObjectId, employee_key: &str
         .ok_or_else(|| AppError::not_found_with_code("User not found", codes::USER_NOT_FOUND))?;
         // Re-delivers the employee with its `login` filled in on the next sync.
         employees::service::touch_by_key(db, employee_key).await
+    })
+    .await
+}
+
+/// Removes the Admin account's link to the employee profile being deleted, inside the delete's
+/// transaction (`employees::service::delete_employee`, the only caller). `update_user` cannot do
+/// this: the hierarchy never lets an Admin edit an Admin account.
+pub(crate) async fn unlink_admin_employee(
+    unit: impl Into<Unit<'_>>,
+    employee_key: &str,
+) -> AppResult<()> {
+    let unit = unit.into();
+    crate::core::logging::domain::tracked("users.employee_unlinked", async move {
+        if !repository::clear_admin_employee_key(unit, employee_key).await? {
+            return Err(AppError::not_found_with_code(
+                "User not found",
+                codes::USER_NOT_FOUND,
+            ));
+        }
+        Ok(())
     })
     .await
 }
