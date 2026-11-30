@@ -53,6 +53,8 @@ const RAW_TYPES_ALLOWED: &[&str] = &[
     "src/modules/sessions/migration/drawer_migration.rs",
     "src/modules/billing/migration/ticket_billing_migration.rs",
     "src/modules/billing/migration/credit_note_customers_migration.rs",
+    // Every lookup of one record from another is narrowed to its shop (`in_shop`).
+    "src/modules/billing/migration/job_cost_history_migration.rs",
     "src/modules/customers/migration/ticket_customers_migration.rs",
     "src/modules/repairs/migration/repair_migration.rs",
     "src/modules/warranties/migration/warranty_migration.rs",
