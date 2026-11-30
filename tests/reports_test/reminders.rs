@@ -314,7 +314,9 @@ async fn reminders_due_within_days_param_narrows_the_window() {
 
 #[tokio::test]
 async fn reminders_supports_pagination_with_page_and_limit() {
-    let app = common::spawn_app().await;
+    // Its own database: a reminder added by a concurrent test between the two page requests
+    // would shift a page 1 entry onto page 2.
+    let app = common::spawn_app_isolated().await;
     let token = full_access_token(&app.config);
 
     // Seed 3 overdue credit invoices to guarantee at least 3 records exist.
@@ -392,6 +394,7 @@ async fn reminders_supports_pagination_with_page_and_limit() {
             "Key {key} from page 2 should not appear on page 1"
         );
     }
+    app.mongo().drop().await.ok();
 }
 
 #[tokio::test]
