@@ -29,6 +29,7 @@ Rules that keep it correct:
   `preserve_origin()` only for derived-ledger recomputes (`derived_mongo`) and stock-only moves.
   `core::sync_origin::SYNCED_COLLECTIONS` must equal `SYNC_RESOURCES` tables + `subcategories`
   (guarded by a test in `resources.rs`).
+- **A record may name no writer, and readers must accept that.** One-time data migrations write straight to the collections, so their documents have `updated_by_device` absent or null. Read it with `apply_mongo::stored_origin` (it answers `cloud`, as the change feed does); requiring it stops every new device from downloading the shop. Tests: the two `names_no_writer` tests in `tests/sync_cloud_test/`.
 - **No silent hard deletes.** A deleted document leaves the change stream nothing to read.
   Prefer a soft delete; where a repository must remove a row of a synced collection outright,
   call `sync::service::record_hard_deletes` right after (a `sync_tombstones` marker the

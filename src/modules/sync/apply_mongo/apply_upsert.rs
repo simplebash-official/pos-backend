@@ -5,7 +5,7 @@ use super::sync_apply_mongo::millis;
 use super::sync_apply_mongo::note_scope;
 use super::sync_apply_mongo::num_i64;
 use super::sync_apply_mongo::required_i64;
-use super::sync_apply_mongo::required_str;
+use super::sync_apply_mongo::stored_origin;
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
 
@@ -88,7 +88,7 @@ async fn resolve_unique_collisions(
         if key < clash_key.as_str() {
             // The incoming row is the deterministic winner: it keeps `value`
             // unchanged. The already-stored clash row moves aside instead.
-            let clash_tag = device_tag(required_str(&clash, "updated_by_device")?);
+            let clash_tag = device_tag(stored_origin(&clash)?);
             let stored = format!("{value}-{clash_tag}");
             let clash_version = required_i64(&clash, "version")?;
             collection

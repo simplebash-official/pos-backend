@@ -1,7 +1,7 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
 use crate::domain::sync_v2::{ChangeOp, ChangeRecord, SnapshotResponse};
-use crate::modules::sync::apply_mongo::{required_i64, required_str};
+use crate::modules::sync::apply_mongo::{required_i64, required_str, stored_origin};
 use crate::modules::sync::cloud_store;
 use crate::modules::sync::cloud_store::coll;
 use crate::modules::sync::resources::{Phase, ordered};
@@ -92,7 +92,7 @@ pub async fn build_snapshot(
                     .map_err(|err| {
                         AppError::internal(format!("stored document has no updated_at: {err}"))
                     })?,
-                device_id: required_str(row, "updated_by_device")?.to_string(),
+                device_id: stored_origin(row)?.to_string(),
                 payload: Some(payload),
             });
         }

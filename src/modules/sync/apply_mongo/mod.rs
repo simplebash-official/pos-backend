@@ -23,3 +23,4 @@ pub(crate) use sync_apply_mongo::load_existing;
 pub(crate) use sync_apply_mongo::num_i64;
 pub(crate) use sync_apply_mongo::required_i64;
 pub(crate) use sync_apply_mongo::required_str;
+pub(crate) use sync_apply_mongo::stored_origin;
