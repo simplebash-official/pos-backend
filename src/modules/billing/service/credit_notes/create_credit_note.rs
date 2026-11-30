@@ -161,6 +161,16 @@ async fn compute_refund_shape(
         if let Some(exchange_reqs) = exchange_items_req {
             if exchange_reqs.is_empty() {
                 (Vec::new(), HashMap::new())
+            } else if exchange_reqs
+                .iter()
+                .any(|item| matches!(item.source_type.as_str(), "repair" | "print"))
+            {
+                // A job is billed once, on a sale that marks it; in an exchange it would
+                // stay unbilled and its cost would count twice.
+                return Err(AppError::validation_with_code(
+                    "A repair or print job cannot be given in exchange. Bill it on a new sale.",
+                    codes::EXCHANGE_JOB_NOT_ALLOWED,
+                ));
             } else {
                 // An exchange replacement is resolved exactly like a sale line:
                 // priced from the picked tier, units planned from its batches.

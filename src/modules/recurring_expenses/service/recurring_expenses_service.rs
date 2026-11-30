@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
+use crate::core::utils::shop_day;
 use crate::domain::cash_categories::{PayeeListQuery, recurring_expense_key};
 use crate::domain::expenses::PaidFrom;
 use crate::domain::recurring_expenses::{
@@ -223,14 +224,12 @@ pub async fn list_bills(
         .filter(|d| include_inactive || d.active)
         .collect();
     let templates = dtos(db, &docs).await?;
-    let today = Utc::now().date_naive();
+    let today = shop_day(Utc::now());
     let this_month = today.with_day(1).expect("day 1 exists");
 
     let mut bills = Vec::with_capacity(templates.len());
     for template in templates {
-        let created = template
-            .created_at
-            .date_naive()
+        let created = shop_day(template.created_at)
             .with_day(1)
             .expect("day 1 exists");
         // A bill added this month has nothing owed for last month.

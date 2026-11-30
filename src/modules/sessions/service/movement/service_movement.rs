@@ -4,6 +4,7 @@ use crate::clients::uow::Tx;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
+use crate::core::utils::shop_day;
 use crate::domain::purchase_receipts::PaymentKind;
 use crate::domain::sequences::ReserveSequenceRequest;
 use crate::domain::sessions::{
@@ -278,7 +279,9 @@ pub(crate) async fn payouts_of_type(
         .into_iter()
         .filter(|m| m.reverses_key.is_none() && !reversed.contains(&m.key))
         .map(|m| Payout {
-            day: m.created_at.to_chrono().format("%Y-%m-%d").to_string(),
+            day: shop_day(m.created_at.to_chrono())
+                .format("%Y-%m-%d")
+                .to_string(),
             payee_key: m.payee_key,
             category_key: m.category_key,
             number: m.movement_number,

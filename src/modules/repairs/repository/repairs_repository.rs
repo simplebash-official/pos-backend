@@ -235,6 +235,7 @@ pub(crate) async fn insert(db: &Db, mut document: RepairDocument) -> AppResult<R
             let created_at_iso = bson_to_iso(&document.created_at);
             let updated_at_iso = bson_to_iso(&document.updated_at);
             let deleted_at_iso = document.deleted_at.as_ref().map(bson_to_iso);
+            let delivered_at_iso = document.delivered_at.as_ref().map(bson_to_iso);
 
             sqlx::query(
                 r#"
@@ -244,8 +245,8 @@ pub(crate) async fn insert(db: &Db, mut document: RepairDocument) -> AppResult<R
                     status, kind, items, price_cents, cost_cents, assigned_employee_id,
                     assigned_employee_name, split_type, split_value, billed_invoice_key,
                     billed_invoice_number, version, created_at, updated_at, deleted_at,
-                    updated_by_device
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    updated_by_device, delivered_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#,
             )
             .bind(&document.key)
@@ -274,6 +275,7 @@ pub(crate) async fn insert(db: &Db, mut document: RepairDocument) -> AppResult<R
             .bind(&updated_at_iso)
             .bind(&deleted_at_iso)
             .bind(&document.updated_by_device)
+            .bind(&delivered_at_iso)
             .execute(pool)
             .await?;
 
@@ -439,6 +441,7 @@ pub(super) fn row_to_repair_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<Repa
     let created_at_str: String = row.get("created_at");
     let updated_at_str: String = row.get("updated_at");
     let deleted_at_str: Option<String> = row.get("deleted_at");
+    let delivered_at_str: Option<String> = row.get("delivered_at");
 
     Ok(RepairDocument {
         id,
@@ -462,6 +465,7 @@ pub(super) fn row_to_repair_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<Repa
         split_value: row.get("split_value"),
         billed_invoice_key: row.get("billed_invoice_key"),
         billed_invoice_number: row.get("billed_invoice_number"),
+        delivered_at: delivered_at_str.map(|s| to_bson_datetime(&s)).transpose()?,
         version: row.get("version"),
         created_at: to_bson_datetime(&created_at_str)?,
         updated_at: to_bson_datetime(&updated_at_str)?,
@@ -471,7 +475,8 @@ pub(super) fn row_to_repair_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<Repa
 }
 
 /// Marks the job as billed by one invoice, in one write: sets the invoice key and number and,
-/// when `status` is given, the status too (billing with an immediate hand-over sets `delivered`).
+/// when `handed_back` is given, hands the job back at that moment (billing with an immediate
+/// hand-over): status `delivered` and its time.
 /// Only a job that is not billed yet is changed, so of two sales racing for the same job one gets
 /// `None` back. `None` also means the job does not exist.
 pub(crate) async fn stamp_billed(
@@ -479,7 +484,7 @@ pub(crate) async fn stamp_billed(
     key: &str,
     invoice_key: &str,
     invoice_number: &str,
-    status: Option<&str>,
+    handed_back: Option<BsonDateTime>,
 ) -> AppResult<Option<RepairDocument>> {
     match db {
         Db::Mongo(db) => {
@@ -488,8 +493,9 @@ pub(crate) async fn stamp_billed(
                 "billed_invoice_number": invoice_number,
                 "updated_at": BsonDateTime::now(),
             };
-            if let Some(status) = status {
-                set.insert("status", status);
+            if let Some(at) = handed_back {
+                set.insert("status", "delivered");
+                set.insert("delivered_at", at);
             }
             Ok(repairs(db)
                 .find_one_and_update(
@@ -507,16 +513,16 @@ pub(crate) async fn stamp_billed(
             let mut sql = String::from(
                 "UPDATE repairs SET billed_invoice_key = ?, billed_invoice_number = ?",
             );
-            if status.is_some() {
-                sql.push_str(", status = ?");
+            if handed_back.is_some() {
+                sql.push_str(", status = 'delivered', delivered_at = ?");
             }
             sql.push_str(
                 ", version = version + 1, updated_at = ? \
                  WHERE key = ? AND deleted_at IS NULL AND billed_invoice_key IS NULL",
             );
             let mut query = sqlx::query(&sql).bind(invoice_key).bind(invoice_number);
-            if let Some(status) = status {
-                query = query.bind(status);
+            if let Some(at) = &handed_back {
+                query = query.bind(bson_to_iso(at));
             }
             let res = query.bind(now_utc_iso()).bind(key).execute(pool).await?;
             if res.rows_affected() == 0 {
@@ -626,6 +632,10 @@ pub(crate) async fn update(
                         bindings.push(Some(serde_json::to_string(v).map_err(|err| {
                             AppError::internal(format!("repair {k} does not serialize: {err}"))
                         })?));
+                    }
+                    mongodb::bson::Bson::DateTime(at) => {
+                        assignments.push(format!("{k} = ?"));
+                        bindings.push(Some(bson_to_iso(at)));
                     }
                     _ => {}
                 }

@@ -4,8 +4,8 @@ use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::cash_categories::{
-    CashCategory, CashCategoryListQuery, CreateCashCategoryRequest, MergeCashCategoryRequest,
-    SimilarCashCategoryQuery, UpdateCashCategoryRequest,
+    CashCategory, CashCategoryKind, CashCategoryListQuery, CreateCashCategoryRequest,
+    MergeCashCategoryRequest, SimilarCashCategoryQuery, UpdateCashCategoryRequest,
 };
 use crate::modules::cash_categories::service;
 use axum::Json;
@@ -101,6 +101,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         // Reads
         .routes(routes!(list_categories))
         .routes(routes!(similar_categories))
+        .routes(routes!(list_category_kinds))
         // Writes
         .routes(routes!(create_category))
         .routes(routes!(update_category))
@@ -152,5 +153,23 @@ pub(super) async fn update_category(
     Ok(Json(ApiResponse::success(
         category,
         "Category updated successfully",
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/kinds",
+    responses((status = 200, description = "Kinds of payment the caller may add a category for", body = ApiResponse<Vec<CashCategoryKind>>)),
+    security(("bearerAuth" = [])),
+    tag = "Cash Categories"
+)]
+pub(super) async fn list_category_kinds(
+    current_user: CurrentUser,
+) -> AppResult<Json<ApiResponse<Vec<CashCategoryKind>>>> {
+    current_user.require_permission(perm::CASH_CATEGORIES_CREATE)?;
+    let can_manage = current_user.has_permission(perm::CASH_CATEGORIES_MANAGE);
+    Ok(Json(ApiResponse::success(
+        service::creatable_kinds(can_manage),
+        "Category kinds retrieved successfully",
     )))
 }

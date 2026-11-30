@@ -52,26 +52,36 @@ fn checked(body: SavePrintServiceRequest) -> AppResult<SavePrintServiceRequest> 
 
 /// Refuses a name another service of the shop already has (spaces and case ignored), hidden
 /// ones included. A new name is also refused when its derived key belongs to a service that was
-/// since renamed, since the key is what makes two tills' copies one row.
+/// since renamed, since the key is what makes two tills' copies one row; the refusal says which
+/// service holds it now.
 async fn ensure_name_free(db: &Db, name: &str, own_key: Option<&str>) -> AppResult<()> {
     let wanted = normalize_name(name);
+    let services = print_services::list(db).await?;
+    let mut others = services
+        .iter()
+        .filter(|service| Some(service.key.as_str()) != own_key);
+    let refusal =
+        |message: String| Err(AppError::conflict(codes::PRINT_SERVICE_NAME_TAKEN, message));
+    if let Some(service) = others.find(|service| normalize_name(&service.name) == wanted) {
+        return refusal(if service.active {
+            format!("There is already a service called {}.", service.name)
+        } else {
+            format!(
+                "There is already a hidden service called {}. Show it again instead.",
+                service.name
+            )
+        });
+    }
     let new_key = print_service_key(name);
-    let taken = print_services::list(db).await?.into_iter().find(|service| {
-        Some(service.key.as_str()) != own_key
-            && (normalize_name(&service.name) == wanted
-                || (own_key.is_none() && service.key == new_key))
-    });
-    match taken {
-        Some(service) => Err(AppError::conflict(
-            codes::PRINT_SERVICE_NAME_TAKEN,
-            if service.active {
-                format!("There is already a service called {}.", service.name)
-            } else {
-                format!(
-                    "There is already a hidden service called {}. Show it again instead.",
-                    service.name
-                )
-            },
+    match services
+        .iter()
+        .find(|service| own_key.is_none() && service.key == new_key)
+    {
+        Some(service) => refusal(format!(
+            "\"{name}\" was used by the service now called {}{}. Choose a different name, \
+             or rename that service back.",
+            service.name,
+            if service.active { "" } else { " (hidden)" }
         )),
         None => Ok(()),
     }
@@ -107,10 +117,26 @@ pub(crate) async fn create_service(
     .await
 }
 
+/// The refusal of a save made against an older copy than the stored one.
+fn changed_meanwhile(expected: i64, current: PrintServiceDocument) -> AppError {
+    let details = serde_json::json!({
+        "expectedVersion": expected,
+        "serverVersion": current.version,
+        "updatedByDevice": current.updated_by_device,
+        "server": current.into_print_service(),
+    });
+    AppError::conflict_with_details(
+        codes::VERSION_CONFLICT,
+        "This service was changed by someone else. Check the latest details and try again.",
+        details,
+    )
+}
+
 /// Replaces a service's name, price, cost, warranty and whether it is offered.
 pub(crate) async fn update_service(
     db: &Db,
     key: &str,
+    expected: i64,
     body: SavePrintServiceRequest,
     device_id: Option<String>,
 ) -> AppResult<PrintService> {
@@ -119,8 +145,10 @@ pub(crate) async fn update_service(
         let mut document = print_services::find(db, key).await?.ok_or_else(|| {
             AppError::not_found_with_code("Print service not found", codes::PRINT_SERVICE_NOT_FOUND)
         })?;
+        if document.version != expected {
+            return Err(changed_meanwhile(expected, document));
+        }
         ensure_name_free(db, &body.name, Some(key)).await?;
-        let expected = document.version;
         document.name = body.name;
         document.unit_price_cents = body.unit_price_cents;
         document.unit_cost_cents = body.unit_cost_cents;
@@ -130,10 +158,13 @@ pub(crate) async fn update_service(
         document.updated_at = BsonDateTime::now();
         document.updated_by_device = device_id;
         if !print_services::replace(db, &document, expected).await? {
-            return Err(AppError::conflict(
-                codes::VERSION_CONFLICT,
-                "Someone else changed this service just now. Open it again and retry.",
-            ));
+            let current = print_services::find(db, key).await?.ok_or_else(|| {
+                AppError::not_found_with_code(
+                    "Print service not found",
+                    codes::PRINT_SERVICE_NOT_FOUND,
+                )
+            })?;
+            return Err(changed_meanwhile(expected, current));
         }
         Ok(document.into_print_service())
     })

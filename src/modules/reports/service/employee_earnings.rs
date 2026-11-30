@@ -16,7 +16,7 @@ pub(crate) async fn get_employee_earnings(
 ) -> AppResult<EmployeeEarningsResponse> {
     employees::service::get_employee_by_key(db, employee_key).await?;
 
-    let (start, end) = dates::parse_date_range(
+    let (start, end) = dates::parse_date_range_tz(
         query.preset.as_deref(),
         query.from.as_deref(),
         query.to.as_deref(),

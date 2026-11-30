@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::core::constants::prefixes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
+use crate::core::utils::shop_day;
 use crate::domain::accounts::{
     AccountActivity, AccountKind, AccountSummary, AccountsResponse, SetAccountOpeningRequest,
 };
@@ -59,7 +60,7 @@ pub async fn set_opening(
         }
         let as_of = NaiveDate::parse_from_str(body.as_of_date.trim(), "%Y-%m-%d")
             .map_err(|_| AppError::validation("Please pick a valid date."))?;
-        if as_of > Utc::now().date_naive() {
+        if as_of > shop_day(Utc::now()) {
             return Err(AppError::validation("The date cannot be in the future."));
         }
         let as_of_date = as_of.format("%Y-%m-%d").to_string();

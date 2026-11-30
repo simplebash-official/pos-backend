@@ -4,6 +4,7 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::logging::domain::tracked;
+use crate::core::utils::shop_day;
 use crate::domain::cash_categories::normalize_name;
 use crate::domain::expenses::{
     CreateExpensePaymentRequest, CreateExpenseRequest, ExpenseDetail, ExpenseListQuery,
@@ -102,7 +103,7 @@ fn drawer_row(m: &CashMovementDocument, category: &ResolvedCategory) -> ExpenseR
         key: m.key.clone(),
         source: ExpenseSource::Drawer,
         number: m.movement_number.clone(),
-        date: created.format("%Y-%m-%d").to_string(),
+        date: shop_day(created).format("%Y-%m-%d").to_string(),
         category_key: m.category_key.clone(),
         category_name: category.name.clone(),
         report_group: category.report_group,
@@ -635,7 +636,7 @@ pub(crate) async fn rows_between(db: &Db, from: &str, to: &str) -> AppResult<Vec
 pub(super) const TEXT_MAX: usize = 200;
 
 pub(super) fn today() -> String {
-    Utc::now().date_naive().format("%Y-%m-%d").to_string()
+    shop_day(Utc::now()).format("%Y-%m-%d").to_string()
 }
 
 /// Every cost with something still to pay, whenever it was dated, for the payables report.

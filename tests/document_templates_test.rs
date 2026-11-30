@@ -521,7 +521,9 @@ async fn printing_follows_the_shops_design_and_caches_each_design_separately() {
     assert_eq!(stored.len(), 2, "one cached PDF per design: {stored:?}");
     let modern = stored
         .iter()
-        .find(|r| r.get_str("document_type").ok() == Some("a4-invoice--doc_temp_ZahcoYg8xCQjuc8c"))
+        .find(|r| {
+            r.get_str("document_type").ok() == Some("a4-invoice--doc_temp_ZahcoYg8xCQjuc8c--r2")
+        })
         .expect("the modern print is cached under its own key");
     assert_eq!(
         modern
@@ -589,7 +591,7 @@ async fn one_print_can_use_another_design_without_changing_the_shops_choice() {
             .await
             .iter()
             .any(|r| r.get_str("document_type").ok()
-                == Some("thermal-receipt-58mm--doc_temp_CompactReceipt00"))
+                == Some("thermal-receipt-58mm--doc_temp_CompactReceipt00--r2"))
     );
 
     // A design that does not exist, was revoked, or belongs to another kind of
@@ -739,7 +741,7 @@ async fn reprinting_can_serve_the_original_design_or_the_current_one() {
     assert!(current.contains("tpl_a4_invoice_modern"), "{current}");
 
     // Original still answers while the choice is unavailable (the stored file is
-    // all it needs), and serves the newest stored print of that variant.
+    // all it needs), and serves the design printed last, as it was first printed.
     let (_, original) = print(&app, &cashier, &invoice, "a4-invoice", "&design=original").await;
     assert!(original.contains("tpl_a4_invoice_modern"), "{original}");
 

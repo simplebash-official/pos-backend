@@ -2,7 +2,7 @@ use crate::app::AppState;
 use crate::core::constants::{modules, permissions as perm};
 use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
-use crate::core::middleware::sync_headers::DeviceId;
+use crate::core::middleware::sync_headers::{DeviceId, IfMatch};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::repairs::{RepairService, RepairServiceListQuery, SaveRepairServiceRequest};
 use crate::modules::repairs::service;
@@ -60,7 +60,10 @@ pub(super) async fn create_repair_service(
 }
 
 #[utoipa::path(put, path = "/{key}", tag = modules::REPAIR_SERVICES,
-    params(("key" = String, Path, description = "Service key (`rst_…`)")),
+    params(
+        ("key" = String, Path, description = "Service key (`rst_…`)"),
+        ("If-Match" = i64, Header, description = "The `version` of the copy being saved over"),
+    ),
     request_body = SaveRepairServiceRequest,
     security(("bearerAuth" = [])),
     responses(
@@ -69,7 +72,7 @@ pub(super) async fn create_repair_service(
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
         (status = 404, description = "Service not found", body = ErrorResponse),
-        (status = 409, description = "Another service has this name, or it changed meanwhile", body = ErrorResponse),
+        (status = 409, description = "Another service has this name, or the service changed since that version (`VERSION_CONFLICT`)", body = ErrorResponse),
     )
 )]
 /// Needs `repair_services:manage`. Hide a service with `active: false`; there is no delete.
@@ -77,11 +80,13 @@ pub(super) async fn update_repair_service(
     user: CurrentUser,
     State(state): State<AppState>,
     DeviceId(device_id): DeviceId,
+    if_match: IfMatch,
     Path(key): Path<String>,
     Json(body): Json<SaveRepairServiceRequest>,
 ) -> AppResult<Json<ApiResponse<RepairService>>> {
     user.require_permission(perm::REPAIR_SERVICES_MANAGE)?;
-    let saved = service::update_service(&state.db, &key, body, device_id).await?;
+    let saved =
+        service::update_service(&state.db, &key, if_match.required()?, body, device_id).await?;
     Ok(Json(ApiResponse::success(saved, "Repair service saved")))
 }
 

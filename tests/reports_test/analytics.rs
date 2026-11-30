@@ -309,6 +309,7 @@ async fn employee_commissions_survive_a_rename() {
         split_value: Some(30.0),
         billed_invoice_key: None,
         billed_invoice_number: None,
+        delivered_at: Some(BsonDateTime::from_chrono(target_date)),
         version: 1,
         created_at: BsonDateTime::from_chrono(target_date),
         updated_at: BsonDateTime::from_chrono(target_date),
@@ -512,9 +513,11 @@ async fn analytics_summary_and_timeseries_use_cost_snapshot_and_shop_local_bucke
         .expect("the value is an array");
     assert_eq!(points.len(), 2, "one bucket per shop-local day: {points:?}");
     assert_eq!(points[0]["revenueCents"], 500_000); // day1: 300000 + 200000
-    assert_eq!(points[1]["revenueCents"], 100_000); // day2 line total, pre-invoice-discount
+    assert_eq!(points[1]["revenueCents"], 90_000); // day2 billed, after the invoice discount
     assert_eq!(points[1]["cogsCents"], 60_000);
-    assert_eq!(body["data"]["totals"]["revenueCents"], 600_000);
+    assert_eq!(points[1]["grossProfitCents"], 30_000);
+    assert_eq!(body["data"]["totals"]["revenueCents"], 590_000);
+    assert_eq!(body["data"]["totals"]["grossProfitCents"], 310_000);
 
     // Payment methods: every invoice was cash.
     let (status, body) = send_authed(
@@ -545,8 +548,8 @@ async fn analytics_summary_and_timeseries_use_cost_snapshot_and_shop_local_bucke
     assert_eq!(customers.len(), 1);
     assert_eq!(customers[0]["isWalkIn"], true);
     assert_eq!(customers[0]["invoiceCount"], 3);
-    // retail line revenue (300000 + 100000 + 200000) − cogs (180000 + 60000 + 40000)
-    assert_eq!(customers[0]["grossProfitCents"], 320_000);
+    // billed 590000 − cost (180000 + 60000 + 40000), the same gross profit as the summary
+    assert_eq!(customers[0]["grossProfitCents"], 310_000);
 
     // Cashier performance: one cashier, both invoices.
     let (status, body) = send_authed(
@@ -822,7 +825,9 @@ async fn one_time_charges_get_their_own_stream_and_every_report_adds_up() {
     )
     .await;
     assert_eq!(series["totals"]["chargeRevenueCents"], 1000);
-    assert_eq!(series["totals"]["revenueCents"], 5100);
+    assert_eq!(series["totals"]["revenueCents"], 4700);
+    // 4700 billed less the costs 600 + 1500 + 200.
+    assert_eq!(series["totals"]["grossProfitCents"], 2400);
 
     let month = get("/api/reports/monthly-profit?month=2021-07").await;
     assert_eq!(month["chargeRevenueCents"], 1000);

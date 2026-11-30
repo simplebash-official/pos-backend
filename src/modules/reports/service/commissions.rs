@@ -22,7 +22,7 @@ pub(crate) async fn get_employee_commissions_report(
     db: &Db,
     query: EmployeeCommissionsQuery,
 ) -> AppResult<EmployeeCommissionsReportResponse> {
-    let (start, end) = dates::parse_date_range(
+    let (start, end) = dates::parse_date_range_tz(
         query.preset.as_deref(),
         query.from.as_deref(),
         query.to.as_deref(),

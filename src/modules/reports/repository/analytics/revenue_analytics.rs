@@ -12,8 +12,8 @@ use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::{Document, doc};
 
-/// Invoice-side KPIs for `[start, end)`: totals, per-stream revenue, retail
-/// COGS from the per-line cost snapshot, and the coverage numerator.
+/// Invoice-side KPIs for `[start, end)`: totals, per-stream revenue and retail units. Costs
+/// come from `service::gross_profit`.
 pub(crate) async fn aggregate_invoice_kpis(
     db: &Db,
     start: DateTime<Utc>,
@@ -23,7 +23,6 @@ pub(crate) async fn aggregate_invoice_kpis(
         Db::Mongo(db) => {
             let source_type = doc! { "$ifNull": ["$items.sourceType", "$items.source_type"] };
             let line_total = doc! { "$ifNull": ["$items.totalCents", "$items.total_cents"] };
-            let unit_cost = doc! { "$ifNull": ["$items.unitCostCents", "$items.unit_cost_cents"] };
 
             let pipeline = vec![
                 doc! { "$match": date_match(start, end) },
@@ -56,23 +55,6 @@ pub(crate) async fn aggregate_invoice_kpis(
                                 "$group": {
                                     "_id": null,
                                     "units": { "$sum": { "$ifNull": ["$items.quantity", 0] } },
-                                    "cogs": {
-                                        "$sum": {
-                                            "$multiply": [
-                                                { "$ifNull": [unit_cost.clone(), 0] },
-                                                { "$ifNull": ["$items.quantity", 0] },
-                                            ]
-                                        }
-                                    },
-                                    "revenueWithCost": {
-                                        "$sum": {
-                                            "$cond": [
-                                                { "$ne": [unit_cost.clone(), null] },
-                                                line_total.clone(),
-                                                0,
-                                            ]
-                                        }
-                                    },
                                 }
                             }
                         ],
@@ -110,9 +92,6 @@ pub(crate) async fn aggregate_invoice_kpis(
                     && let Some(first) = retail.first().and_then(|v| v.as_document())
                 {
                     agg.retail_items_sold = get_i64_flexible(first, "units")?;
-                    agg.retail_cogs_cents = get_i64_flexible(first, "cogs")?;
-                    agg.retail_revenue_with_cost_cents =
-                        get_i64_flexible(first, "revenueWithCost")?;
                 }
             }
 
@@ -148,21 +127,12 @@ pub(crate) async fn aggregate_invoice_kpis(
                         } else {
                             get_i64_flexible(item, "total_cents")?
                         };
-                        let unit_cost = if item.contains_key("unitCostCents") {
-                            item.get_i64("unitCostCents").ok()
-                        } else {
-                            item.get_i64("unit_cost_cents").ok()
-                        };
                         let qty = get_i64_flexible(item, "quantity")?;
 
                         match source_type {
                             "retail" => {
                                 agg.retail_revenue_cents += line_total;
                                 agg.retail_items_sold += qty;
-                                if let Some(cost) = unit_cost {
-                                    agg.retail_cogs_cents += cost * qty;
-                                    agg.retail_revenue_with_cost_cents += line_total;
-                                }
                             }
                             "repair" => agg.repair_revenue_cents += line_total,
                             "print" => agg.print_revenue_cents += line_total,
@@ -193,7 +163,7 @@ pub(crate) async fn aggregate_payment_methods(
     Ok((breakdown, total))
 }
 
-/// Revenue / retail-COGS / discount / invoice-count per `$dateTrunc` bucket.
+/// Per-stream revenue, discount and invoice count per `$dateTrunc` bucket.
 /// Sparse — empty buckets are absent and the service layer gap-fills them.
 pub(crate) async fn aggregate_revenue_series(
     db: &Db,
@@ -206,7 +176,6 @@ pub(crate) async fn aggregate_revenue_series(
             let unit = granularity.as_mongo_unit();
             let source_type = doc! { "$ifNull": ["$items.sourceType", "$items.source_type"] };
             let line_total = doc! { "$ifNull": ["$items.totalCents", "$items.total_cents"] };
-            let unit_cost = doc! { "$ifNull": ["$items.unitCostCents", "$items.unit_cost_cents"] };
 
             let pipeline = vec![
                 doc! { "$match": date_match(start, end) },
@@ -228,14 +197,6 @@ pub(crate) async fn aggregate_revenue_series(
                                 "$group": {
                                     "_id": { "bucket": "$bucket", "sourceType": source_type.clone() },
                                     "revenue": { "$sum": line_total.clone() },
-                                    "cogs": {
-                                        "$sum": {
-                                            "$multiply": [
-                                                { "$ifNull": [unit_cost.clone(), 0] },
-                                                { "$ifNull": ["$items.quantity", 0] },
-                                            ]
-                                        }
-                                    },
                                 }
                             }
                         ],
@@ -277,14 +238,12 @@ pub(crate) async fn aggregate_revenue_series(
                             continue;
                         };
                         let revenue = get_i64_flexible(row, "revenue")?;
-                        let cogs = get_i64_flexible(row, "cogs")?;
                         let entry =
                             map.entry(ts.timestamp_millis())
                                 .or_insert_with(|| RawSeriesBucket {
                                     period_start: ts,
                                     ..Default::default()
                                 });
-                        entry.cogs_cents += cogs;
                         match id.get_str("sourceType").unwrap_or("") {
                             "retail" => entry.retail_revenue_cents += revenue,
                             "repair" => entry.repair_revenue_cents += revenue,
@@ -338,20 +297,8 @@ pub(crate) async fn aggregate_revenue_series(
                         } else {
                             get_i64_flexible(item, "total_cents")?
                         };
-                        let unit_cost = if item.contains_key("unitCostCents") {
-                            item.get_i64("unitCostCents").ok()
-                        } else {
-                            item.get_i64("unit_cost_cents").ok()
-                        };
-                        let qty = get_i64_flexible(item, "quantity")?;
-
                         match source_type {
-                            "retail" => {
-                                entry.retail_revenue_cents += line_total;
-                                if let Some(cost) = unit_cost {
-                                    entry.cogs_cents += cost * qty;
-                                }
-                            }
+                            "retail" => entry.retail_revenue_cents += line_total,
                             "repair" => entry.repair_revenue_cents += line_total,
                             "print" => entry.print_revenue_cents += line_total,
                             "charge" => entry.charge_revenue_cents += line_total,
@@ -380,9 +327,6 @@ pub(crate) struct InvoiceKpiAggregate {
     pub print_revenue_cents: i64,
     pub charge_revenue_cents: i64,
     pub retail_items_sold: i64,
-    pub retail_cogs_cents: i64,
-    /// Retail revenue on lines that carried a `unitCostCents` snapshot.
-    pub retail_revenue_with_cost_cents: i64,
 }
 
 // ---------------------------------------------------------------------------
@@ -397,7 +341,6 @@ pub(crate) struct RawSeriesBucket {
     pub repair_revenue_cents: i64,
     pub print_revenue_cents: i64,
     pub charge_revenue_cents: i64,
-    pub cogs_cents: i64,
     pub discount_cents: i64,
     pub invoice_count: u64,
 }

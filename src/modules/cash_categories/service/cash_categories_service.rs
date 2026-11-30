@@ -3,9 +3,9 @@ use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
 use crate::domain::cash_categories::{
-    CashCategory, CashCategoryListQuery, CreateCashCategoryRequest, MergeCashCategoryRequest,
-    ReportGroup, ReviewStatus, SimilarCashCategoryQuery, UpdateCashCategoryRequest, category_key,
-    normalize_name,
+    CashCategory, CashCategoryKind, CashCategoryListQuery, CreateCashCategoryRequest,
+    MergeCashCategoryRequest, ReportGroup, ReviewStatus, SimilarCashCategoryQuery,
+    UpdateCashCategoryRequest, category_key, normalize_name,
 };
 use crate::domain::sessions::CashMovementType;
 use crate::modules::cash_categories::model::CashCategoryDocument;
@@ -122,6 +122,22 @@ fn inherited_report_group(movement_type: CashMovementType) -> ReportGroup {
             ReportGroup::Transfer
         }
     }
+}
+
+/// The kinds of payment this caller may add a category for, in picker order.
+pub(crate) fn creatable_kinds(can_manage: bool) -> Vec<CashCategoryKind> {
+    CashMovementType::ALL
+        .into_iter()
+        .filter(|kind| can_manage || CASHIER_TYPES.contains(kind))
+        .map(|movement_type| {
+            let report_group = inherited_report_group(movement_type);
+            CashCategoryKind {
+                movement_type,
+                report_group,
+                for_expenses: is_expense_group(report_group),
+            }
+        })
+        .collect()
 }
 
 /// Creates a category. Cashiers may only add to the low-risk types and their category waits
