@@ -1,7 +1,7 @@
 //! Invoices, their lines and status, list queries, voiding, and the shared customer and staff references.
 
 use super::payment::SplitPayment;
-use crate::domain::inventory::BatchAllocation;
+use crate::domain::inventory::{BatchAllocation, allocated_cost_cents};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -214,13 +214,11 @@ pub struct InvoiceItem {
     /// Total price for this line item in cents after discount.
     pub total_cents: i64,
     /// Snapshot of the unit cost at sale time, in cents. For a retail line
-    /// this is the weighted cost of the stock batches the units came from
-    /// (see `batch_allocations`);
-    /// for a repair/print line it is the linked ticket's `material_cost_cents`
-    /// divided across the line quantity. `None` on an ad-hoc line with no
-    /// product/ticket to resolve against, and on every invoice created before
-    /// this field existed — treat a missing value as "cost unknown", never as
-    /// zero, in any margin calculation that must not silently understate cost.
+    /// this is the weighted cost of the stock batches the units came from,
+    /// rounded down (`cost_cents` uses `batch_allocations`, which are exact);
+    /// for a repair/print line it is the linked ticket's cost divided across
+    /// the line quantity. `None` on an ad-hoc line with no product/ticket to
+    /// resolve against — treat a missing value as "cost unknown".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit_cost_cents: Option<i64>,
     /// Source category: `"retail"`, `"repair"`, `"print"`, or `"charge"` (a one-time charge with no
@@ -247,6 +245,19 @@ pub struct InvoiceItem {
     /// a return puts units back into exactly these batches. Empty for
     /// repair/print and ad-hoc lines, which move no stock.
     pub batch_allocations: Vec<BatchAllocation>,
+}
+
+impl InvoiceItem {
+    /// What the line's units cost the shop: exactly what the batches they came out of cost,
+    /// else the cost saved with the line. `None` when neither is recorded.
+    #[must_use]
+    pub fn cost_cents(&self) -> Option<i64> {
+        if self.batch_allocations.is_empty() {
+            self.unit_cost_cents.map(|cost| cost * self.quantity)
+        } else {
+            Some(allocated_cost_cents(&self.batch_allocations))
+        }
+    }
 }
 
 /// Query parameters for listing and filtering invoices.

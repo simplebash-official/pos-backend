@@ -8,6 +8,7 @@ mod domain_cash_categories;
 mod tests;
 
 pub use domain_cash_categories::CashCategory;
+pub use domain_cash_categories::CashCategoryKind;
 pub use domain_cash_categories::CashCategoryListQuery;
 pub use domain_cash_categories::CreateCashCategoryRequest;
 pub use domain_cash_categories::CreatePayeeRequest;

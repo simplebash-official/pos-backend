@@ -647,6 +647,7 @@ async fn seed_print_job_with_named(
             split_value: None,
             billed_invoice_key: None,
             billed_invoice_number: None,
+            delivered_at: (status == "delivered").then_some(created_at),
             version: 1,
             created_at,
             updated_at: created_at,

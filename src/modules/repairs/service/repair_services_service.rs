@@ -52,29 +52,40 @@ fn checked(body: SaveRepairServiceRequest) -> AppResult<SaveRepairServiceRequest
 
 /// Refuses a name another service of the shop already has (spaces and case ignored), hidden
 /// ones included. A new name is also refused when its derived key belongs to a service that was
-/// since renamed, since the key is what makes two tills' copies one row.
+/// since renamed, since the key is what makes two tills' copies one row; the refusal says which
+/// service holds it now.
 async fn ensure_name_free(db: &Db, name: &str, own_key: Option<&str>) -> AppResult<()> {
     let wanted = normalize_name(name);
-    let new_key = repair_service_key(name);
-    let taken = repair_services::list(db)
-        .await?
-        .into_iter()
-        .find(|service| {
-            Some(service.key.as_str()) != own_key
-                && (normalize_name(&service.name) == wanted
-                    || (own_key.is_none() && service.key == new_key))
-        });
-    match taken {
-        Some(service) => Err(AppError::conflict(
+    let services = repair_services::list(db).await?;
+    let mut others = services
+        .iter()
+        .filter(|service| Some(service.key.as_str()) != own_key);
+    let refusal = |message: String| {
+        Err(AppError::conflict(
             codes::REPAIR_SERVICE_NAME_TAKEN,
-            if service.active {
-                format!("There is already a service called {}.", service.name)
-            } else {
-                format!(
-                    "There is already a hidden service called {}. Show it again instead.",
-                    service.name
-                )
-            },
+            message,
+        ))
+    };
+    if let Some(service) = others.find(|service| normalize_name(&service.name) == wanted) {
+        return refusal(if service.active {
+            format!("There is already a service called {}.", service.name)
+        } else {
+            format!(
+                "There is already a hidden service called {}. Show it again instead.",
+                service.name
+            )
+        });
+    }
+    let new_key = repair_service_key(name);
+    match services
+        .iter()
+        .find(|service| own_key.is_none() && service.key == new_key)
+    {
+        Some(service) => refusal(format!(
+            "\"{name}\" was used by the service now called {}{}. Choose a different name, \
+             or rename that service back.",
+            service.name,
+            if service.active { "" } else { " (hidden)" }
         )),
         None => Ok(()),
     }
@@ -110,10 +121,26 @@ pub(crate) async fn create_service(
     .await
 }
 
+/// The refusal of a save made against an older copy than the stored one.
+fn changed_meanwhile(expected: i64, current: RepairServiceDocument) -> AppError {
+    let details = serde_json::json!({
+        "expectedVersion": expected,
+        "serverVersion": current.version,
+        "updatedByDevice": current.updated_by_device,
+        "server": current.into_repair_service(),
+    });
+    AppError::conflict_with_details(
+        codes::VERSION_CONFLICT,
+        "This service was changed by someone else. Check the latest details and try again.",
+        details,
+    )
+}
+
 /// Replaces a service's name, labour, cost, warranty and whether it is offered.
 pub(crate) async fn update_service(
     db: &Db,
     key: &str,
+    expected: i64,
     body: SaveRepairServiceRequest,
     device_id: Option<String>,
 ) -> AppResult<RepairService> {
@@ -125,8 +152,10 @@ pub(crate) async fn update_service(
                 codes::REPAIR_SERVICE_NOT_FOUND,
             )
         })?;
+        if document.version != expected {
+            return Err(changed_meanwhile(expected, document));
+        }
         ensure_name_free(db, &body.name, Some(key)).await?;
-        let expected = document.version;
         document.name = body.name;
         document.labor_cents = body.labor_cents;
         document.labor_cost_cents = body.labor_cost_cents;
@@ -136,10 +165,13 @@ pub(crate) async fn update_service(
         document.updated_at = BsonDateTime::now();
         document.updated_by_device = device_id;
         if !repair_services::replace(db, &document, expected).await? {
-            return Err(AppError::conflict(
-                codes::VERSION_CONFLICT,
-                "Someone else changed this service just now. Open it again and retry.",
-            ));
+            let current = repair_services::find(db, key).await?.ok_or_else(|| {
+                AppError::not_found_with_code(
+                    "Repair service not found",
+                    codes::REPAIR_SERVICE_NOT_FOUND,
+                )
+            })?;
+            return Err(changed_meanwhile(expected, current));
         }
         Ok(document.into_repair_service())
     })

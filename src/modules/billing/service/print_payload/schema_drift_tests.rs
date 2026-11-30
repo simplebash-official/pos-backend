@@ -578,3 +578,46 @@ fn z_report_payload_carries_exact_reconciliation_math() {
     assert_eq!(payload["cashReconciliation"]["countedCashCents"], 520_000);
     assert_eq!(payload["cashReconciliation"]["varianceCents"], 0);
 }
+
+#[test]
+fn printed_dates_and_times_are_the_shops_own() {
+    // 20:00 UTC is 01:30 the next day in the shop.
+    let late: chrono::DateTime<chrono::Utc> = "2026-11-28T20:00:00Z".parse().unwrap();
+    let shop = json!({ "tradingName": "TechFix" });
+
+    let mut invoice = cash_sale_invoice();
+    invoice.created_at = late;
+    for payload in [
+        build_a4_invoice_data(&invoice, "Customer Copy", false, 0),
+        build_thermal_receipt_data(&invoice, 80, 0),
+    ] {
+        assert_eq!(payload["formattedDate"], "29 Nov 2026");
+        assert_eq!(payload["formattedTime"], "01:30");
+    }
+
+    let mut credit_note = base_credit_note();
+    credit_note.created_at = late;
+    let payload = build_credit_note_data(&credit_note, Some(&invoice));
+    assert_eq!(payload["formattedDate"], "29 Nov 2026");
+
+    let mut offer = quotation("active", 0);
+    offer.created_at = late;
+    let payload = build_quotation_data(&offer, &shop);
+    assert_eq!(payload["formattedDate"], "29 Nov 2026");
+
+    let mut report = base_z_report();
+    report.session.opened_at = late;
+    report.session.closed_at = Some(late);
+    report.generated_at = late;
+    for movement in &mut report.cash_movements {
+        movement.created_at = late;
+    }
+    let payload = build_z_report_data(&report, &shop);
+    for field in ["openedAt", "closedAt", "generatedAt"] {
+        assert_eq!(payload[field], "29 Nov 2026 01:30", "{field}");
+    }
+    assert_eq!(
+        payload["cashMovements"][0]["createdAt"],
+        "29 Nov 2026 01:30"
+    );
+}

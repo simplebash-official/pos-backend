@@ -11,6 +11,7 @@ use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use chrono::{Datelike, Utc};
 use serde_json::{Value, json};
 use simplebash_pos_backend::core::constants::roles;
+use simplebash_pos_backend::core::utils::shop_day;
 use simplebash_pos_backend::domain::cash_categories::category_key;
 use simplebash_pos_backend::domain::sessions::CashMovementType;
 use simplebash_pos_backend::domain::users::Role;
@@ -71,7 +72,7 @@ async fn scenario(app: &common::TestApp) {
         Some(Role::Manager),
         roles::default_permissions(Role::Manager),
     );
-    let today = Utc::now().date_naive();
+    let today = shop_day(Utc::now());
     let month = today.format("%Y-%m").to_string();
     let first_day = format!("{month}-01");
     let last_day = {

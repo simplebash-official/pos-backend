@@ -18,6 +18,7 @@ mod service_templates;
 mod tests;
 
 pub(crate) use service_templates::DesignSettings;
+pub(crate) use service_templates::RENDER_REVISION;
 pub(crate) use service_templates::cache_key;
 
 pub(crate) use service_templates::list;

@@ -14,7 +14,7 @@ pub(crate) async fn get_top_products(
     db: &Db,
     query: TopProductsQuery,
 ) -> AppResult<TopProductsResponse> {
-    let (start, end) = dates::parse_date_range(
+    let (start, end) = dates::parse_date_range_tz(
         query.preset.as_deref(),
         query.from.as_deref(),
         query.to.as_deref(),

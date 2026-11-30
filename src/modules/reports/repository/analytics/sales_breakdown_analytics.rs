@@ -1,7 +1,7 @@
 //! Sales by category, sales patterns and top customers.
 
 use super::super::super::service::dates::REPORT_TZ_MONGO;
-use super::super::sales::{get_i64_flexible, recorded_cents};
+use super::super::sales::{get_i64_flexible, required_text};
 use super::analytics_shared::{date_match, invoices};
 
 use crate::clients::db::Db;
@@ -9,234 +9,93 @@ use crate::clients::sqlite::map_sqlite_row_to_document;
 use crate::core::error::AppResult;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
-use mongodb::bson::doc;
+use mongodb::bson::{Document, doc};
+use std::collections::HashMap;
 
-/// Retail sales rolled up by product category (or subcategory). A retail line
-/// whose product no longer resolves is returned with `category_key = None`.
-pub(crate) async fn aggregate_sales_by_category(
+/// Where a product sits in the shop's category tree.
+#[derive(Debug, Clone)]
+pub(crate) struct ProductCategory {
+    pub category_key: String,
+    pub category_name: String,
+    pub subcategory_key: Option<String>,
+    pub subcategory_name: Option<String>,
+}
+
+/// Every product's category and subcategory, by product key, removed products included (their
+/// past sales keep their place).
+pub(crate) async fn fetch_product_categories(
     db: &Db,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
-    by_subcategory: bool,
-) -> AppResult<Vec<CategoryAggRow>> {
-    match db {
+) -> AppResult<HashMap<String, ProductCategory>> {
+    let (products, categories, subcategories) = match db {
         Db::Mongo(db) => {
-            let source_type = doc! { "$ifNull": ["$items.sourceType", "$items.source_type"] };
-            let line_total = doc! { "$ifNull": ["$items.totalCents", "$items.total_cents"] };
-            let line_discount =
-                doc! { "$ifNull": ["$items.discountCents", "$items.discount_cents"] };
-            let unit_cost = doc! { "$ifNull": ["$items.unitCostCents", "$items.unit_cost_cents"] };
-            let product_key = doc! { "$ifNull": ["$items.productKey", "$items.product_key"] };
-
-            let group_id = if by_subcategory {
-                doc! {
-                    "categoryKey": "$prod.category_key",
-                    "categoryName": "$cat.name",
-                    "subcategoryKey": "$prod.subcategory_key",
-                    "subcategoryName": "$subcat.name",
-                }
-            } else {
-                doc! {
-                    "categoryKey": "$prod.category_key",
-                    "categoryName": "$cat.name",
-                }
-            };
-
-            let pipeline = vec![
-                doc! { "$match": date_match(start, end) },
-                doc! { "$unwind": "$items" },
-                doc! { "$match": { "$expr": { "$eq": [source_type.clone(), "retail"] } } },
-                doc! { "$addFields": { "pk": product_key.clone() } },
-                doc! {
-                    "$lookup": {
-                        "from": "products",
-                        "localField": "pk",
-                        "foreignField": "key",
-                        "as": "prod",
-                    }
-                },
-                doc! { "$addFields": { "prod": { "$arrayElemAt": ["$prod", 0] } } },
-                doc! {
-                    "$lookup": {
-                        "from": "categories",
-                        "localField": "prod.category_key",
-                        "foreignField": "key",
-                        "as": "cat",
-                    }
-                },
-                doc! { "$addFields": { "cat": { "$arrayElemAt": ["$cat", 0] } } },
-                doc! {
-                    "$lookup": {
-                        "from": "subcategories",
-                        "localField": "prod.subcategory_key",
-                        "foreignField": "key",
-                        "as": "subcat",
-                    }
-                },
-                doc! { "$addFields": { "subcat": { "$arrayElemAt": ["$subcat", 0] } } },
-                doc! {
-                    "$group": {
-                        "_id": group_id,
-                        "units": { "$sum": { "$ifNull": ["$items.quantity", 0] } },
-                        "revenue": { "$sum": line_total.clone() },
-                        "discount": { "$sum": line_discount.clone() },
-                        "cogs": {
-                            "$sum": {
-                                "$multiply": [
-                                    { "$ifNull": [unit_cost.clone(), 0] },
-                                    { "$ifNull": ["$items.quantity", 0] },
-                                ]
-                            }
-                        },
-                    }
-                },
-            ];
-
-            let mut cursor = invoices(db).aggregate(pipeline).await?;
-            let mut rows = Vec::new();
+            let mut products = Vec::new();
+            let mut cursor = db
+                .collection::<Document>("products")
+                .find(doc! {})
+                .projection(doc! { "key": 1, "category_key": 1, "subcategory_key": 1 })
+                .await?;
             while let Some(row) = cursor.try_next().await? {
-                let id = row.get_document("_id").ok();
-                rows.push(CategoryAggRow {
-                    category_key: id
-                        .and_then(|d| d.get_str("categoryKey").ok())
-                        .map(String::from),
-                    category_name: id
-                        .and_then(|d| d.get_str("categoryName").ok())
-                        .unwrap_or("Uncategorised")
-                        .to_string(),
-                    subcategory_key: id
-                        .and_then(|d| d.get_str("subcategoryKey").ok())
-                        .map(String::from),
-                    subcategory_name: id
-                        .and_then(|d| d.get_str("subcategoryName").ok())
-                        .map(String::from),
-                    units_sold: get_i64_flexible(&row, "units")?,
-                    revenue_cents: get_i64_flexible(&row, "revenue")?,
-                    discount_cents: get_i64_flexible(&row, "discount")?,
-                    cogs_cents: get_i64_flexible(&row, "cogs")?,
-                });
+                products.push((
+                    required_text(&row, "key")?.to_string(),
+                    required_text(&row, "category_key")?.to_string(),
+                    row.get_str("subcategory_key").ok().map(String::from),
+                ));
             }
-            Ok(rows)
+            let mut names = [HashMap::new(), HashMap::new()];
+            for (index, collection) in ["categories", "subcategories"].into_iter().enumerate() {
+                let mut cursor = db
+                    .collection::<Document>(collection)
+                    .find(doc! {})
+                    .projection(doc! { "key": 1, "name": 1 })
+                    .await?;
+                while let Some(row) = cursor.try_next().await? {
+                    names[index].insert(
+                        required_text(&row, "key")?.to_string(),
+                        required_text(&row, "name")?.to_string(),
+                    );
+                }
+            }
+            let [categories, subcategories] = names;
+            (products, categories, subcategories)
         }
         Db::Sqlite(pool) => {
-            use sqlx::Row;
-            let start_iso = start.to_rfc3339();
-            let end_iso = end.to_rfc3339();
-
-            let prod_rows = sqlx::query("SELECT key, category_key, subcategory_key FROM products")
-                .fetch_all(pool)
-                .await?;
-            let mut prod_map: std::collections::HashMap<String, (String, Option<String>)> =
-                std::collections::HashMap::new();
-            for r in prod_rows {
-                let k: String = r.get("key");
-                let cat_k: String = r.get("category_key");
-                let subcat_k: Option<String> = r.get("subcategory_key");
-                prod_map.insert(k, (cat_k, subcat_k));
-            }
-
-            let cat_rows = sqlx::query("SELECT key, name FROM categories")
-                .fetch_all(pool)
-                .await?;
-            let mut cat_map: std::collections::HashMap<String, String> =
-                std::collections::HashMap::new();
-            for r in cat_rows {
-                cat_map.insert(r.get("key"), r.get("name"));
-            }
-
-            let subcat_rows = sqlx::query("SELECT key, name FROM subcategories")
-                .fetch_all(pool)
-                .await?;
-            let mut subcat_map: std::collections::HashMap<String, String> =
-                std::collections::HashMap::new();
-            for r in subcat_rows {
-                subcat_map.insert(r.get("key"), r.get("name"));
-            }
-
-            let invoice_rows = sqlx::query(
-                "SELECT items FROM invoices WHERE status != 'voided' AND created_at >= ? AND created_at < ?"
+            let products: Vec<(String, String, Option<String>)> =
+                sqlx::query_as("SELECT key, category_key, subcategory_key FROM products")
+                    .fetch_all(pool)
+                    .await?;
+            let categories: Vec<(String, String)> =
+                sqlx::query_as("SELECT key, name FROM categories")
+                    .fetch_all(pool)
+                    .await?;
+            let subcategories: Vec<(String, String)> =
+                sqlx::query_as("SELECT key, name FROM subcategories")
+                    .fetch_all(pool)
+                    .await?;
+            (
+                products,
+                categories.into_iter().collect(),
+                subcategories.into_iter().collect(),
             )
-            .bind(&start_iso)
-            .bind(&end_iso)
-            .fetch_all(pool)
-            .await?;
-
-            type GroupKey = (Option<String>, String, Option<String>, Option<String>);
-            let mut groups: std::collections::HashMap<GroupKey, CategoryAggRow> =
-                std::collections::HashMap::new();
-
-            for row in &invoice_rows {
-                let doc = map_sqlite_row_to_document(row);
-                if let Ok(items) = doc.get_array("items") {
-                    for item in items.iter().filter_map(|i| i.as_document()) {
-                        let source_type = item
-                            .get_str("sourceType")
-                            .or_else(|_| item.get_str("source_type"))
-                            .unwrap_or("");
-                        if source_type != "retail" {
-                            continue;
-                        }
-                        let pk = item
-                            .get_str("productKey")
-                            .or_else(|_| item.get_str("product_key"))
-                            .unwrap_or("");
-                        let (cat_key, cat_name, subcat_key, subcat_name) =
-                            if let Some((ck, sk)) = prod_map.get(pk) {
-                                let cname = cat_map
-                                    .get(ck)
-                                    .cloned()
-                                    .unwrap_or_else(|| "Uncategorised".to_string());
-                                let sname = sk.as_ref().and_then(|k| subcat_map.get(k).cloned());
-                                (Some(ck.clone()), cname, sk.clone(), sname)
-                            } else {
-                                (None, "Uncategorised".to_string(), None, None)
-                            };
-
-                        let gkey = if by_subcategory {
-                            (
-                                cat_key.clone(),
-                                cat_name.clone(),
-                                subcat_key.clone(),
-                                subcat_name.clone(),
-                            )
-                        } else {
-                            (cat_key.clone(), cat_name.clone(), None, None)
-                        };
-
-                        let line_total = if item.contains_key("totalCents") {
-                            get_i64_flexible(item, "totalCents")?
-                        } else {
-                            get_i64_flexible(item, "total_cents")?
-                        };
-                        let line_discount = if item.contains_key("discountCents") {
-                            get_i64_flexible(item, "discountCents")?
-                        } else {
-                            get_i64_flexible(item, "discount_cents")?
-                        };
-                        let unit_cost = if item.contains_key("unitCostCents") {
-                            recorded_cents(item, "unitCostCents")?
-                        } else {
-                            recorded_cents(item, "unit_cost_cents")?
-                        };
-                        let qty = get_i64_flexible(item, "quantity")?;
-
-                        let entry = groups.entry(gkey).or_insert_with(|| CategoryAggRow {
-                            category_key: cat_key,
-                            category_name: cat_name,
-                            subcategory_key: if by_subcategory { subcat_key } else { None },
-                            subcategory_name: if by_subcategory { subcat_name } else { None },
-                            ..Default::default()
-                        });
-                        entry.units_sold += qty;
-                        entry.revenue_cents += line_total;
-                        entry.discount_cents += line_discount;
-                        entry.cogs_cents += unit_cost * qty;
-                    }
-                }
-            }
-            Ok(groups.into_values().collect())
         }
-    }
+    };
+    Ok(products
+        .into_iter()
+        .filter_map(|(key, category_key, subcategory_key)| {
+            let category_name = categories.get(&category_key)?.clone();
+            let subcategory_name = subcategory_key
+                .as_ref()
+                .and_then(|key| subcategories.get(key).cloned());
+            Some((
+                key,
+                ProductCategory {
+                    category_key,
+                    category_name,
+                    subcategory_key,
+                    subcategory_name,
+                },
+            ))
+        })
+        .collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -332,49 +191,21 @@ pub(crate) async fn aggregate_top_customers(
 ) -> AppResult<Vec<TopCustomerAggRow>> {
     match db {
         Db::Mongo(db) => {
-            let source_type = doc! { "$ifNull": ["$items.sourceType", "$items.source_type"] };
-            let line_total = doc! { "$ifNull": ["$items.totalCents", "$items.total_cents"] };
-            let unit_cost = doc! { "$ifNull": ["$items.unitCostCents", "$items.unit_cost_cents"] };
             let cust = doc! { "$ifNull": ["$customer_key", null] };
 
             let pipeline = vec![
                 doc! { "$match": date_match(start, end) },
                 doc! {
-                    "$facet": {
-                        "byCustomer": [
-                            {
-                                "$group": {
-                                    "_id": {
-                                        "key": cust.clone(),
-                                        "name": { "$ifNull": ["$customer_name_snapshot", "Walk-in"] },
-                                        "phone": "$customer_phone_snapshot",
-                                    },
-                                    "count": { "$sum": 1 },
-                                    "revenue": { "$sum": "$total_cents" },
-                                    "discount": { "$sum": "$discount_cents" },
-                                    "last": { "$max": "$created_at" },
-                                }
-                            }
-                        ],
-                        "retailByCustomer": [
-                            { "$addFields": { "custKey": cust.clone() } },
-                            { "$unwind": "$items" },
-                            { "$match": { "$expr": { "$eq": [source_type.clone(), "retail"] } } },
-                            {
-                                "$group": {
-                                    "_id": "$custKey",
-                                    "retailRevenue": { "$sum": line_total.clone() },
-                                    "cogs": {
-                                        "$sum": {
-                                            "$multiply": [
-                                                { "$ifNull": [unit_cost.clone(), 0] },
-                                                { "$ifNull": ["$items.quantity", 0] },
-                                            ]
-                                        }
-                                    },
-                                }
-                            }
-                        ],
+                    "$group": {
+                        "_id": {
+                            "key": cust,
+                            "name": { "$ifNull": ["$customer_name_snapshot", "Walk-in"] },
+                            "phone": "$customer_phone_snapshot",
+                        },
+                        "count": { "$sum": 1 },
+                        "revenue": { "$sum": "$total_cents" },
+                        "discount": { "$sum": "$discount_cents" },
+                        "last": { "$max": "$created_at" },
                     }
                 },
             ];
@@ -383,38 +214,22 @@ pub(crate) async fn aggregate_top_customers(
             let mut rows: std::collections::HashMap<Option<String>, TopCustomerAggRow> =
                 std::collections::HashMap::new();
 
-            if let Some(result) = cursor.try_next().await? {
-                if let Ok(list) = result.get_array("byCustomer") {
-                    for row in list.iter().filter_map(|r| r.as_document()) {
-                        let Ok(id) = row.get_document("_id") else {
-                            continue;
-                        };
-                        let key = id.get_str("key").ok().map(String::from);
-                        let entry = rows.entry(key.clone()).or_default();
-                        if entry.customer_name.is_empty() {
-                            entry.customer_key = key;
-                            entry.customer_name =
-                                id.get_str("name").unwrap_or("Walk-in").to_string();
-                            entry.customer_phone = id.get_str("phone").ok().map(String::from);
-                        }
-                        entry.invoice_count += get_i64_flexible(row, "count")? as u64;
-                        entry.revenue_cents += get_i64_flexible(row, "revenue")?;
-                        entry.discount_cents += get_i64_flexible(row, "discount")?;
-                        if let Ok(dt) = row.get_datetime("last") {
-                            let ts = dt.to_chrono();
-                            if ts > entry.last_purchase_at {
-                                entry.last_purchase_at = ts;
-                            }
-                        }
-                    }
+            while let Some(row) = cursor.try_next().await? {
+                let Ok(id) = row.get_document("_id") else {
+                    continue;
+                };
+                let key = id.get_str("key").ok().map(String::from);
+                let entry = rows.entry(key.clone()).or_default();
+                if entry.customer_name.is_empty() {
+                    entry.customer_key = key;
+                    entry.customer_name = id.get_str("name").unwrap_or("Walk-in").to_string();
+                    entry.customer_phone = id.get_str("phone").ok().map(String::from);
                 }
-                if let Ok(list) = result.get_array("retailByCustomer") {
-                    for row in list.iter().filter_map(|r| r.as_document()) {
-                        let key = row.get_str("_id").ok().map(String::from);
-                        let profit = get_i64_flexible(row, "retailRevenue")?
-                            - get_i64_flexible(row, "cogs")?;
-                        rows.entry(key).or_default().gross_profit_cents += profit;
-                    }
+                entry.invoice_count += get_i64_flexible(&row, "count")? as u64;
+                entry.revenue_cents += get_i64_flexible(&row, "revenue")?;
+                entry.discount_cents += get_i64_flexible(&row, "discount")?;
+                if let Ok(dt) = row.get_datetime("last") {
+                    entry.last_purchase_at = entry.last_purchase_at.max(Some(dt.to_chrono()));
                 }
             }
 
@@ -424,7 +239,7 @@ pub(crate) async fn aggregate_top_customers(
             let start_iso = start.to_rfc3339();
             let end_iso = end.to_rfc3339();
             let rows = sqlx::query(
-                "SELECT customer_key, customer_name_snapshot, customer_phone_snapshot, total_cents, discount_cents, created_at, items FROM invoices WHERE status != 'voided' AND created_at >= ? AND created_at < ?"
+                "SELECT customer_key, customer_name_snapshot, customer_phone_snapshot, total_cents, discount_cents, created_at FROM invoices WHERE status != 'voided' AND created_at >= ? AND created_at < ?"
             )
             .bind(&start_iso)
             .bind(&end_iso)
@@ -457,53 +272,12 @@ pub(crate) async fn aggregate_top_customers(
                 entry.discount_cents += get_i64_flexible(&doc, "discount_cents")?;
                 if let Ok(bdt) = doc.get_datetime("created_at") {
                     let ts = bdt.to_chrono();
-                    if ts > entry.last_purchase_at {
-                        entry.last_purchase_at = ts;
-                    }
-                }
-
-                if let Ok(items) = doc.get_array("items") {
-                    for item in items.iter().filter_map(|i| i.as_document()) {
-                        let source_type = item
-                            .get_str("sourceType")
-                            .or_else(|_| item.get_str("source_type"))
-                            .unwrap_or("");
-                        if source_type == "retail" {
-                            let line_total = if item.contains_key("totalCents") {
-                                get_i64_flexible(item, "totalCents")?
-                            } else {
-                                get_i64_flexible(item, "total_cents")?
-                            };
-                            let unit_cost = if item.contains_key("unitCostCents") {
-                                recorded_cents(item, "unitCostCents")?
-                            } else {
-                                recorded_cents(item, "unit_cost_cents")?
-                            };
-                            let qty = get_i64_flexible(item, "quantity")?;
-                            let cogs = unit_cost * qty;
-                            entry.gross_profit_cents += line_total - cogs;
-                        }
-                    }
+                    entry.last_purchase_at = entry.last_purchase_at.max(Some(ts));
                 }
             }
             Ok(map.into_values().collect())
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// sales by category
-// ---------------------------------------------------------------------------
-#[derive(Debug, Clone, Default)]
-pub(crate) struct CategoryAggRow {
-    pub category_key: Option<String>,
-    pub category_name: String,
-    pub subcategory_key: Option<String>,
-    pub subcategory_name: Option<String>,
-    pub units_sold: i64,
-    pub revenue_cents: i64,
-    pub discount_cents: i64,
-    pub cogs_cents: i64,
 }
 
 // ---------------------------------------------------------------------------
@@ -517,7 +291,5 @@ pub(crate) struct TopCustomerAggRow {
     pub invoice_count: u64,
     pub revenue_cents: i64,
     pub discount_cents: i64,
-    /// retail line revenue − retail COGS for this customer (product margin only).
-    pub gross_profit_cents: i64,
-    pub last_purchase_at: DateTime<Utc>,
+    pub last_purchase_at: Option<DateTime<Utc>>,
 }

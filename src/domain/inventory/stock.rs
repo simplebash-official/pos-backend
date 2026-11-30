@@ -21,6 +21,15 @@ pub struct BatchAllocation {
     pub unit_cost_cents: i64,
 }
 
+/// What the units drawn from these batches cost the shop.
+#[must_use]
+pub fn allocated_cost_cents(allocations: &[BatchAllocation]) -> i64 {
+    allocations
+        .iter()
+        .map(|a| a.quantity * a.unit_cost_cents)
+        .sum()
+}
+
 /// Where a stock batch's units came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

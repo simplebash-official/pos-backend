@@ -7,6 +7,7 @@ mod spawn_app;
 mod test_app;
 mod test_config;
 mod tokens;
+mod versioned;
 
 #[allow(unused_imports)]
 pub use customers::register_customer;
@@ -22,3 +23,5 @@ pub use test_app::*;
 pub use test_config::{mongo_overrides, mongo_uri, set_config_override, test_config};
 #[allow(unused_imports)]
 pub use tokens::*;
+#[allow(unused_imports)]
+pub use versioned::put_versioned;

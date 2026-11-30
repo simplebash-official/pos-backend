@@ -125,6 +125,9 @@ pub struct Repair {
     /// Number of the invoice that billed this job (e.g. INV-000034).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub billed_invoice_number: Option<String>,
+    /// When the job was handed back; present exactly while the status is `delivered`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivered_at: Option<DateTime<Utc>>,
     /// Timestamp when ticket was created.
     pub created_at: DateTime<Utc>,
     /// Timestamp when ticket was last updated.

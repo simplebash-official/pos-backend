@@ -57,6 +57,18 @@ async fn ok(app: &common::TestApp, method: &str, uri: &str, body: Option<Value>)
     answer["data"].clone()
 }
 
+/// Saves over `version` of a ready-made service and returns its `data`.
+async fn save(app: &common::TestApp, uri: &str, body: &Value, version: i64) -> Value {
+    let token = common::mint_token(
+        &app.config,
+        Some(Role::Admin),
+        roles::default_permissions(Role::Admin),
+    );
+    let (status, answer) = common::put_versioned(app, uri, body, Some(version), &token).await;
+    assert!(status.is_success(), "PUT {uri}: {status} {answer}");
+    answer["data"].clone()
+}
+
 /// Sends a request that must be refused as invalid.
 async fn refused(app: &common::TestApp, method: &str, uri: &str, body: Value) {
     let (status, answer) = send(app, method, uri, Some(body)).await;
@@ -87,11 +99,11 @@ async fn ready_made_service(app: &common::TestApp, uri: &str, price: &str, cost:
 
     // A typed zero is a recorded cost, not a missing one.
     body[cost] = json!(0);
-    let zeroed = ok(app, "PUT", &one, Some(body.clone())).await;
+    let zeroed = save(app, &one, &body, 1).await;
     assert_eq!(zeroed[cost], 0, "{zeroed}");
 
     body.as_object_mut().expect("an object").remove(cost);
-    let cleared = ok(app, "PUT", &one, Some(body)).await;
+    let cleared = save(app, &one, &body, 2).await;
     assert!(cleared.get(cost).is_none(), "{cleared}");
     let listed = ok(app, "GET", uri, None).await;
     assert!(listed[0].get(cost).is_none(), "{listed}");

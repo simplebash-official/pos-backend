@@ -408,14 +408,15 @@ async fn print_services(app: &common::TestApp, shop: &Shop) {
 
     let mut hidden = service.clone();
     hidden["active"] = json!(false);
-    ok(
+    let (status, saved) = common::put_versioned(
         app,
-        "PUT",
         &format!("/api/print-services/{key}"),
-        Some(hidden),
+        &hidden,
+        Some(1),
         &shop.manager,
     )
     .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
     let offered = ok(app, "GET", "/api/print-services", None, &shop.staff).await;
     assert_eq!(offered.as_array().map(Vec::len), Some(0), "{offered}");
     let all = ok(

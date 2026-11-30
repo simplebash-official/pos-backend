@@ -2,7 +2,7 @@ use crate::app::AppState;
 use crate::core::constants::{modules, permissions as perm};
 use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
-use crate::core::middleware::sync_headers::DeviceId;
+use crate::core::middleware::sync_headers::{DeviceId, IfMatch};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::print_jobs::{PrintService, PrintServiceListQuery, SavePrintServiceRequest};
 use crate::modules::print_jobs::service;
@@ -60,16 +60,19 @@ pub(super) async fn create_print_service(
 }
 
 #[utoipa::path(put, path = "/{key}", tag = modules::PRINT_SERVICES,
-    params(("key" = String, Path, description = "Service key (`pst_…`)")),
+    params(
+        ("key" = String, Path, description = "Service key (`pst_…`)"),
+        ("If-Match" = i64, Header, description = "The `version` of the copy being saved over"),
+    ),
     request_body = SavePrintServiceRequest,
     security(("bearerAuth" = [])),
     responses(
         (status = 200, description = "Service saved", body = ApiResponse<PrintService>),
-        (status = 400, description = "Name, price or warranty is not valid", body = ErrorResponse),
+        (status = 400, description = "Name, price or warranty is not valid, or If-Match is missing", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
         (status = 404, description = "Service not found", body = ErrorResponse),
-        (status = 409, description = "Another service has this name, or it changed meanwhile", body = ErrorResponse),
+        (status = 409, description = "Another service has this name, or the service changed since that version (`VERSION_CONFLICT`)", body = ErrorResponse),
     )
 )]
 /// Needs `print_services:manage`. Hide a service with `active: false`; there is no delete.
@@ -77,15 +80,17 @@ pub(super) async fn update_print_service(
     user: CurrentUser,
     State(state): State<AppState>,
     DeviceId(device_id): DeviceId,
+    if_match: IfMatch,
     Path(key): Path<String>,
     Json(body): Json<SavePrintServiceRequest>,
 ) -> AppResult<Json<ApiResponse<PrintService>>> {
     user.require_permission(perm::PRINT_SERVICES_MANAGE)?;
-    let saved = service::update_service(&state.db, &key, body, device_id).await?;
+    let saved =
+        service::update_service(&state.db, &key, if_match.required()?, body, device_id).await?;
     Ok(Json(ApiResponse::success(saved, "Print service saved")))
 }
 
-/// Routes of `/api/repair-services`.
+/// Routes of `/api/print-services`.
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_print_services, create_print_service))

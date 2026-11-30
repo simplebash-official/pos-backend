@@ -670,6 +670,54 @@ async fn cash_categories_and_typed_movements_on_mongo() {
 }
 
 #[tokio::test]
+async fn the_kinds_a_person_may_add_follow_their_role() {
+    let app = common::spawn_app_sqlite().await;
+    let t = tokens(&app);
+    let kinds = |body: &Value| -> Vec<(String, String, bool)> {
+        body["data"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|kind| {
+                (
+                    kind["movementType"].as_str().expect("a type").to_string(),
+                    kind["reportGroup"].as_str().expect("a group").to_string(),
+                    kind["forExpenses"].as_bool().expect("a flag"),
+                )
+            })
+            .collect()
+    };
+    let named = |movement: &str, group: &str, expense: bool| {
+        (movement.to_string(), group.to_string(), expense)
+    };
+
+    let (status, body) = send(&app, "GET", "/api/cash-categories/kinds", None, &t.manager).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        kinds(&body),
+        [
+            named("petty_expense", "operating_expense", true),
+            named("rent_and_bills", "operating_expense", true),
+            named("staff_payment", "payroll", true),
+            named("supplier_payment", "purchases", true),
+            named("owner_withdrawal", "owner_equity", false),
+            named("add_cash", "transfer", false),
+            named("cash_drop", "transfer", false),
+            named("no_sale", "transfer", false),
+        ]
+    );
+
+    // A cashier may add only the low-risk kinds.
+    let (status, body) = send(&app, "GET", "/api/cash-categories/kinds", None, &t.staff).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let allowed: Vec<String> = kinds(&body).into_iter().map(|kind| kind.0).collect();
+    assert_eq!(
+        allowed,
+        ["petty_expense", "add_cash", "cash_drop", "no_sale"]
+    );
+}
+
+#[tokio::test]
 async fn seeding_the_built_in_categories_twice_changes_nothing() {
     let app = common::spawn_app_sqlite().await;
     let again =

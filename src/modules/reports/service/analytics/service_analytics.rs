@@ -13,7 +13,14 @@ use crate::domain::reports::{
     TopCustomersQuery, TopCustomersResponse,
 };
 use crate::modules::reports::repository;
+use crate::modules::reports::repository::analytics::{
+    CashierAggRow, ProductCategory, TopCustomerAggRow,
+};
+use crate::modules::reports::service::gross_profit::{
+    self, Customer, EventKind, ProfitEvent, ProfitTotals, Stream,
+};
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, Utc};
+use std::collections::{BTreeMap, HashMap};
 
 /// 1% == 100 bps. Returns `num/den` as basis points, or 0 when `den` is 0.
 pub(super) fn bps(num: i64, den: i64) -> i64 {
@@ -32,8 +39,31 @@ pub(crate) async fn get_analytics_cashier_performance(
     query: AnalyticsRangeQuery,
 ) -> AppResult<CashierPerformanceResponse> {
     let (start, end) = range(&query)?;
-    let rows = repository::analytics::aggregate_cashier_performance(db, start, end).await?;
+    let mut rows = repository::analytics::aggregate_cashier_performance(db, start, end).await?;
     let refunds = repository::analytics::aggregate_cashier_refunds(db, start, end).await?;
+
+    // Gross profit by who rang it up: bills and returns. Unbilled jobs have no cashier.
+    let events = gross_profit::events_between(db, start, end).await?;
+    let mut profit: HashMap<&str, (&str, ProfitTotals)> = HashMap::new();
+    for event in &events {
+        if let Some(cashier) = &event.cashier {
+            profit
+                .entry(&cashier.id)
+                .or_insert((&cashier.name, ProfitTotals::default()))
+                .1
+                .add(event);
+        }
+    }
+    // Someone who only took returns in the period still has a row.
+    for (id, (name, _)) in &profit {
+        if !rows.iter().any(|row| row.cashier_id == *id) {
+            rows.push(CashierAggRow {
+                cashier_id: id.to_string(),
+                cashier_name: name.to_string(),
+                ..Default::default()
+            });
+        }
+    }
 
     let total_revenue_cents: i64 = rows.iter().map(|r| r.revenue_cents).sum();
     let total_invoices: u64 = rows.iter().map(|r| r.invoice_count).sum();
@@ -44,6 +74,9 @@ pub(crate) async fn get_analytics_cashier_performance(
             let (refund_count, refunded_cents) =
                 refunds.get(&r.cashier_id).copied().unwrap_or((0, 0));
             let gross_before = r.revenue_cents + r.discount_given_cents;
+            let gross_profit_cents = profit
+                .get(r.cashier_id.as_str())
+                .map_or(0, |(_, sold)| sold.gross_profit_cents());
             CashierPerformanceEntry {
                 discount_rate_bps: bps(r.discount_given_cents, gross_before),
                 avg_basket_cents: if r.invoice_count == 0 {
@@ -61,7 +94,7 @@ pub(crate) async fn get_analytics_cashier_performance(
                 credit_invoice_count: r.credit_invoice_count,
                 refund_count,
                 refunded_cents,
-                gross_profit_cents: r.gross_profit_cents,
+                gross_profit_cents,
             }
         })
         .collect();
@@ -307,8 +340,9 @@ pub(crate) async fn get_analytics_sales_by_category(
     )?;
     let by_subcategory = query.group_by.as_deref() == Some("subcategory");
 
-    let raw =
-        repository::analytics::aggregate_sales_by_category(db, start, end, by_subcategory).await?;
+    let categories = repository::analytics::fetch_product_categories(db).await?;
+    let events = gross_profit::events_between(db, start, end).await?;
+    let raw = category_rows(&events, &categories, by_subcategory);
 
     let mut rows = Vec::new();
     let mut uncategorised = CategorySalesRow {
@@ -356,6 +390,45 @@ pub(crate) async fn get_analytics_sales_by_category(
         total_revenue_cents,
         total_gross_profit_cents,
     })
+}
+
+/// Product lines grouped by their product's category (or subcategory): sold less returned plus
+/// exchanged, at the lines' own prices (bill-wide discounts are not shared out). Units are the
+/// units sold. A product that no longer resolves is returned with no category key.
+fn category_rows(
+    events: &[ProfitEvent],
+    categories: &HashMap<String, ProductCategory>,
+    by_subcategory: bool,
+) -> Vec<CategorySalesRow> {
+    let mut groups: BTreeMap<(Option<String>, Option<String>), CategorySalesRow> = BTreeMap::new();
+    let lines = events.iter().flat_map(|event| &event.lines);
+    for line in lines.filter(|line| line.stream == Stream::Retail) {
+        let category = line
+            .product_key
+            .as_ref()
+            .and_then(|key| categories.get(key));
+        let category_key = category.map(|c| c.category_key.clone());
+        let subcategory_key = category
+            .filter(|_| by_subcategory)
+            .and_then(|c| c.subcategory_key.clone());
+        let row = groups
+            .entry((category_key.clone(), subcategory_key.clone()))
+            .or_insert_with(|| CategorySalesRow {
+                category_key,
+                category_name: category
+                    .map_or_else(|| "Uncategorised".to_string(), |c| c.category_name.clone()),
+                subcategory_name: category
+                    .filter(|_| by_subcategory)
+                    .and_then(|c| c.subcategory_name.clone()),
+                subcategory_key,
+                ..Default::default()
+            });
+        row.units_sold += line.units;
+        row.revenue_cents += line.revenue_cents;
+        row.discount_cents += line.discount_cents;
+        row.cogs_cents += line.cost_cents;
+    }
+    groups.into_values().collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -485,29 +558,52 @@ pub(crate) async fn get_analytics_summary(
     })
 }
 
+/// Margin over sales after refunds, in basis points; 0 when there is nothing left to take a
+/// share of.
+fn margin_bps(gross_profit_cents: i64, net_sales_cents: i64) -> i64 {
+    bps(gross_profit_cents, net_sales_cents.max(0))
+}
+
 /// The full KPI block for one `[start, end)` window.
 async fn compute_kpis(
     db: &Db,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
 ) -> AppResult<AnalyticsKpis> {
-    let (invoice, commissions, refunds) = tokio::try_join!(
+    let (invoice, commissions, events) = tokio::try_join!(
         repository::analytics::aggregate_invoice_kpis(db, start, end),
         repository::commissions::aggregate_employee_commissions(db, start, end, None),
-        repository::refunds::aggregate_refund_totals(db, start, end),
+        gross_profit::events_between(db, start, end),
     )?;
 
+    let commission_payouts_cents: i64 = commissions
+        .values()
+        .map(|employee| employee.earned_commission_cents)
+        .sum();
+    let sold = gross_profit::totals(&events);
+
+    let mut retail_cogs_cents = 0;
     let mut service_material_cost_cents = 0;
-    let mut commission_payouts_cents = 0;
-    for emp in commissions.values() {
-        service_material_cost_cents += emp.estimated_cost_cents;
-        commission_payouts_cents += emp.earned_commission_cents;
+    // Sold retail revenue, and the part of it whose cost is known.
+    let (mut retail_sold_cents, mut retail_costed_cents) = (0, 0);
+    for event in &events {
+        for line in &event.lines {
+            match line.stream {
+                Stream::Retail => retail_cogs_cents += line.cost_cents,
+                Stream::Repair | Stream::Print => service_material_cost_cents += line.cost_cents,
+                Stream::Other => {}
+            }
+            if event.kind == EventKind::Bill && line.stream == Stream::Retail {
+                retail_sold_cents += line.revenue_cents;
+                if line.cost_known {
+                    retail_costed_cents += line.revenue_cents;
+                }
+            }
+        }
     }
 
     let total_revenue_cents = invoice.net_sales_cents;
-    let total_cogs_cents = invoice.retail_cogs_cents + service_material_cost_cents;
-    let gross_profit_cents = total_revenue_cents - total_cogs_cents;
-    let net_profit_cents = gross_profit_cents - commission_payouts_cents - refunds.net_refund_cents;
+    let gross_profit_cents = sold.gross_profit_cents();
 
     Ok(AnalyticsKpis {
         total_revenue_cents,
@@ -524,18 +620,15 @@ async fn compute_kpis(
         },
         discount_cents: invoice.discount_cents,
         discount_rate_bps: bps(invoice.discount_cents, invoice.gross_sales_cents),
-        retail_cogs_cents: invoice.retail_cogs_cents,
+        retail_cogs_cents,
         service_material_cost_cents,
         gross_profit_cents,
-        gross_margin_bps: bps(gross_profit_cents, total_revenue_cents),
+        gross_margin_bps: margin_bps(gross_profit_cents, sold.net_sales_cents()),
         commission_payouts_cents,
-        refunds_cents: refunds.net_refund_cents,
-        refund_rate_bps: bps(refunds.net_refund_cents, total_revenue_cents),
-        net_profit_cents,
-        cogs_coverage_bps: bps(
-            invoice.retail_revenue_with_cost_cents,
-            invoice.retail_revenue_cents,
-        ),
+        refunds_cents: sold.refunds_cents,
+        refund_rate_bps: bps(sold.refunds_cents, total_revenue_cents),
+        net_profit_cents: gross_profit_cents - commission_payouts_cents,
+        cogs_coverage_bps: bps(retail_costed_cents, retail_sold_cents),
     })
 }
 
@@ -640,10 +733,16 @@ pub(crate) async fn get_analytics_timeseries(
     let gran = resolve_granularity(query.granularity.as_deref(), start, end)?;
     let tz = report_tz();
 
-    let (raw, commission) = tokio::try_join!(
+    let (raw, commission, events) = tokio::try_join!(
         repository::analytics::aggregate_revenue_series(db, start, end, gran),
         repository::analytics::aggregate_commission_series(db, start, end, gran),
+        gross_profit::events_between(db, start, end),
     )?;
+    let mut sold_by_ms: BTreeMap<i64, ProfitTotals> = BTreeMap::new();
+    for event in &events {
+        let bucket = align_bucket(event.at, gran, tz).timestamp_millis();
+        sold_by_ms.entry(bucket).or_default().add(event);
+    }
 
     let raw_by_ms: std::collections::BTreeMap<i64, _> = raw
         .into_iter()
@@ -651,14 +750,18 @@ pub(crate) async fn get_analytics_timeseries(
         .collect();
 
     // Determine the actual starting bucket for the timeseries:
-    // If raw or commission data exists, find the earliest period containing data.
+    // If there is data, find the earliest period containing any.
     // If start is before that earliest period, align cursor to that earliest period
     // so we never produce dozens of empty leading zero buckets (e.g. from 1970).
-    let earliest_data_ts = raw_by_ms
-        .keys()
-        .next()
-        .copied()
-        .or_else(|| commission.keys().next().copied());
+    let earliest_data_ts = [
+        raw_by_ms.keys().next(),
+        sold_by_ms.keys().next(),
+        commission.keys().next(),
+    ]
+    .into_iter()
+    .flatten()
+    .copied()
+    .min();
 
     let effective_start = if let Some(earliest_ms) = earliest_data_ts {
         let earliest_dt = DateTime::from_timestamp_millis(earliest_ms).unwrap_or(start);
@@ -692,37 +795,28 @@ pub(crate) async fn get_analytics_timeseries(
         let ms = cursor.timestamp_millis();
         let commission_cents = commission.get(&ms).copied().unwrap_or(0);
 
-        let point = if let Some(b) = raw_by_ms.get(&ms) {
-            let revenue = b.retail_revenue_cents
-                + b.repair_revenue_cents
-                + b.print_revenue_cents
-                + b.charge_revenue_cents;
-            let gross_profit = revenue - b.cogs_cents;
-            TimeSeriesPoint {
-                period_start: cursor,
-                label: bucket_label(cursor, gran, tz),
-                revenue_cents: revenue,
-                retail_revenue_cents: b.retail_revenue_cents,
-                repair_revenue_cents: b.repair_revenue_cents,
-                print_revenue_cents: b.print_revenue_cents,
-                charge_revenue_cents: b.charge_revenue_cents,
-                discount_cents: b.discount_cents,
-                cogs_cents: b.cogs_cents,
-                gross_profit_cents: gross_profit,
-                gross_margin_bps: bps(gross_profit, revenue),
-                commission_cents,
-                net_profit_cents: gross_profit - commission_cents,
-                invoice_count: b.invoice_count,
-            }
-        } else {
-            TimeSeriesPoint {
-                period_start: cursor,
-                label: bucket_label(cursor, gran, tz),
-                commission_cents,
-                net_profit_cents: -commission_cents,
-                ..Default::default()
-            }
+        let sold = sold_by_ms.get(&ms).copied().unwrap_or_default();
+        let gross_profit = sold.gross_profit_cents();
+        let mut point = TimeSeriesPoint {
+            period_start: cursor,
+            label: bucket_label(cursor, gran, tz),
+            revenue_cents: sold.sales_cents,
+            refunds_cents: sold.refunds_cents,
+            cogs_cents: sold.cost_cents,
+            gross_profit_cents: gross_profit,
+            gross_margin_bps: margin_bps(gross_profit, sold.net_sales_cents()),
+            commission_cents,
+            net_profit_cents: gross_profit - commission_cents,
+            ..Default::default()
         };
+        if let Some(b) = raw_by_ms.get(&ms) {
+            point.retail_revenue_cents = b.retail_revenue_cents;
+            point.repair_revenue_cents = b.repair_revenue_cents;
+            point.print_revenue_cents = b.print_revenue_cents;
+            point.charge_revenue_cents = b.charge_revenue_cents;
+            point.discount_cents = b.discount_cents;
+            point.invoice_count = b.invoice_count;
+        }
         points.push(point);
         cursor = next_bucket(cursor, gran, tz);
     }
@@ -745,6 +839,7 @@ fn fold_totals(points: &[TimeSeriesPoint]) -> TimeSeriesPoint {
     };
     for p in points {
         t.revenue_cents += p.revenue_cents;
+        t.refunds_cents += p.refunds_cents;
         t.retail_revenue_cents += p.retail_revenue_cents;
         t.repair_revenue_cents += p.repair_revenue_cents;
         t.print_revenue_cents += p.print_revenue_cents;
@@ -756,7 +851,7 @@ fn fold_totals(points: &[TimeSeriesPoint]) -> TimeSeriesPoint {
         t.net_profit_cents += p.net_profit_cents;
         t.invoice_count += p.invoice_count;
     }
-    t.gross_margin_bps = bps(t.gross_profit_cents, t.revenue_cents);
+    t.gross_margin_bps = margin_bps(t.gross_profit_cents, t.revenue_cents - t.refunds_cents);
     if let Some(first) = points.first() {
         t.period_start = first.period_start;
     }
@@ -779,12 +874,40 @@ pub(crate) async fn get_analytics_top_customers(
     let sort_by = query.sort_by.as_deref().unwrap_or("revenue");
 
     let mut rows = repository::analytics::aggregate_top_customers(db, start, end).await?;
+    let events = gross_profit::events_between(db, start, end).await?;
+    let mut profit: HashMap<Option<&str>, (&Customer, ProfitTotals)> = HashMap::new();
+    for event in &events {
+        profit
+            .entry(event.customer.key.as_deref())
+            .or_insert((&event.customer, ProfitTotals::default()))
+            .1
+            .add(event);
+    }
+    // A customer with only a return or an unbilled job in the period still has a row.
+    for (key, (customer, _)) in &profit {
+        if !rows.iter().any(|row| row.customer_key.as_deref() == *key) {
+            rows.push(TopCustomerAggRow {
+                customer_key: customer.key.clone(),
+                customer_name: customer
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| "Walk-in".to_string()),
+                customer_phone: customer.phone.clone(),
+                ..Default::default()
+            });
+        }
+    }
     let total_customers = rows.len() as u64;
     let total_revenue_cents: i64 = rows.iter().map(|r| r.revenue_cents).sum();
 
+    let gross_profit_of = |row: &TopCustomerAggRow| {
+        profit
+            .get(&row.customer_key.as_deref())
+            .map_or(0, |(_, sold)| sold.gross_profit_cents())
+    };
     rows.sort_by(|a, b| match sort_by {
         "invoices" => b.invoice_count.cmp(&a.invoice_count),
-        "profit" => b.gross_profit_cents.cmp(&a.gross_profit_cents),
+        "profit" => gross_profit_of(b).cmp(&gross_profit_of(a)),
         _ => b.revenue_cents.cmp(&a.revenue_cents),
     });
     rows.truncate(limit);
@@ -801,6 +924,7 @@ pub(crate) async fn get_analytics_top_customers(
                 .and_then(|k| balances.get(k))
                 .copied()
                 .unwrap_or(0);
+            let gross_profit_cents = gross_profit_of(&r);
             TopCustomerEntry {
                 is_walk_in: r.customer_key.is_none(),
                 customer_key: r.customer_key,
@@ -809,7 +933,7 @@ pub(crate) async fn get_analytics_top_customers(
                 invoice_count: r.invoice_count,
                 revenue_cents: r.revenue_cents,
                 discount_cents: r.discount_cents,
-                gross_profit_cents: r.gross_profit_cents,
+                gross_profit_cents,
                 outstanding_cents,
                 last_purchase_at: r.last_purchase_at,
             }

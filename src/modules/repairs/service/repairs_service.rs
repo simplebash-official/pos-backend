@@ -61,6 +61,7 @@ pub async fn create_repair(
         let ticket_number = next_ticket_number(db, device_id.clone()).await?;
 
         let now = BsonDateTime::now();
+        let delivered_at = (status == "delivered").then_some(now);
         let document = RepairDocument {
             id: None,
             key: generate_id(prefixes::REPAIR),
@@ -83,6 +84,7 @@ pub async fn create_repair(
             split_value,
             billed_invoice_key: None,
             billed_invoice_number: None,
+            delivered_at,
             version: 1,
             created_at: now,
             updated_at: now,
@@ -174,6 +176,7 @@ pub(crate) async fn create_rework(db: &Db, rework: NewRework<'_>) -> AppResult<R
             split_value: None,
             billed_invoice_key: None,
             billed_invoice_number: None,
+            delivered_at: None,
             version: 1,
             created_at: now,
             updated_at: now,
@@ -331,12 +334,12 @@ pub(crate) async fn mark_billed(
     handover: Handover,
 ) -> AppResult<Repair> {
     crate::core::logging::domain::tracked("repairs.billed", async move {
-        let status = match handover {
-            Handover::Now => Some("delivered"),
+        let handed_back = match handover {
+            Handover::Now => Some(BsonDateTime::now()),
             Handover::Later => None,
         };
         if let Some(updated) =
-            repository::stamp_billed(db, key, invoice_key, invoice_number, status).await?
+            repository::stamp_billed(db, key, invoice_key, invoice_number, handed_back).await?
         {
             let repair = updated.into_repair();
             if handover == Handover::Now {
@@ -436,6 +439,7 @@ pub(crate) async fn update_repair(
         };
         validate_price_required_for_status(&status, &existing.kind, items)?;
         let handing_back = status == "delivered" && !was_delivered;
+        let taken_back = was_delivered && status != "delivered";
         if handing_back {
             refuse_handing_back_unbilled_parts(&existing.kind, items, billed_invoice_key)?;
         }
@@ -537,6 +541,12 @@ pub(crate) async fn update_repair(
         }
         if let Some(device) = &device_id {
             set_doc.insert("updated_by_device", device.clone());
+        }
+
+        if handing_back {
+            set_doc.insert("delivered_at", BsonDateTime::now());
+        } else if taken_back {
+            set_doc.insert("delivered_at", Bson::Null);
         }
 
         let updated = repository::update(db, object_id, set_doc)

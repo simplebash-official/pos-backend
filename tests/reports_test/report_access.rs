@@ -533,6 +533,7 @@ async fn employee_commissions_and_performance_report() {
         split_value: Some(30.0), // 30% of 3,000 = 900 LKR (90000 cents)
         billed_invoice_key: None,
         billed_invoice_number: None,
+        delivered_at: Some(BsonDateTime::from_chrono(target_date)),
         version: 1,
         created_at: BsonDateTime::from_chrono(target_date),
         updated_at: BsonDateTime::from_chrono(target_date),
@@ -570,6 +571,7 @@ async fn employee_commissions_and_performance_report() {
         split_value: Some(50000.0), // 500 LKR commission
         billed_invoice_key: None,
         billed_invoice_number: None,
+        delivered_at: None,
         version: 1,
         created_at: BsonDateTime::from_chrono(target_date),
         updated_at: BsonDateTime::from_chrono(target_date),

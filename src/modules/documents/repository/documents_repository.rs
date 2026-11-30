@@ -37,6 +37,42 @@ pub(crate) async fn find_latest_by_entity_and_type(
     }
 }
 
+/// The oldest stored document of `entity_key` under either of two cache keys.
+pub(crate) async fn find_first_by_entity_and_types(
+    db: &Db,
+    entity_key: &str,
+    document_types: [&str; 2],
+) -> AppResult<Option<GeneratedDocumentDocument>> {
+    match db {
+        Db::Mongo(db) => Ok(generated_documents(db)
+            .find_one(doc! {
+                "entity_key": entity_key,
+                "document_type": { "$in": document_types.to_vec() },
+            })
+            .sort(doc! { "created_at": 1 })
+            .await?),
+        Db::Sqlite(pool) => {
+            let [first, second] = document_types;
+            let row = sqlx::query(
+                r#"
+                SELECT key, id, entity_key, document_type, template_name, template_key, template_ref, template_title, template_version, file_path, file_size_bytes, created_at, updated_at
+                FROM generated_documents
+                WHERE entity_key = $1 AND document_type IN ($2, $3)
+                ORDER BY created_at ASC
+                LIMIT 1
+                "#,
+            )
+            .bind(entity_key)
+            .bind(first)
+            .bind(second)
+            .fetch_optional(pool)
+            .await?;
+
+            row.map(|r| row_to_document(&r)).transpose()
+        }
+    }
+}
+
 /// The newest stored document of `entity_key` for a print variant, whatever
 /// design rendered it: the variant's own key (`legacy_key`, the built-in
 /// default design) or `legacy_key--<template name>` (any other design). Backs
