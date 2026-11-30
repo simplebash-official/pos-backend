@@ -1,6 +1,7 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
 use crate::core::sync_merge::{RowMeta, merge_lifecycle};
+use crate::core::sync_origin::{CLOUD_ORIGIN, ORIGIN_FIELD};
 use crate::domain::sync_v2::{ChangeRecord, DerivedScope};
 use crate::modules::sync::cloud_store::coll;
 use crate::modules::sync::mongo_codec;
@@ -285,6 +286,16 @@ pub(crate) fn required_i64(doc: &Document, field: &str) -> AppResult<i64> {
 pub(crate) fn required_str<'a>(doc: &'a Document, field: &str) -> AppResult<&'a str> {
     doc.get_str(field)
         .map_err(|_| AppError::internal(format!("stored document has no string `{field}`")))
+}
+
+/// The writer recorded on a stored document. A one-time data migration writes straight to a
+/// collection and records none (absent or null), which counts as the cloud's own write, as it
+/// does in the change feed. Any other type is an error.
+pub(crate) fn stored_origin(doc: &Document) -> AppResult<&str> {
+    match doc.get(ORIGIN_FIELD) {
+        None | Some(Bson::Null) => Ok(CLOUD_ORIGIN),
+        Some(_) => required_str(doc, ORIGIN_FIELD),
+    }
 }
 
 /// What performing a write did (drives the push ack).

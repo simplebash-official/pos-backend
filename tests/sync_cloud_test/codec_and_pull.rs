@@ -375,6 +375,60 @@ async fn web_write_appears_in_pull_without_an_origin_device() {
 }
 
 #[tokio::test]
+async fn a_snapshot_includes_a_record_that_names_no_writer() {
+    let _guard = SERIAL.lock().await;
+    let app = common::spawn_app_multi_tenant().await;
+    let seed = seed_tenant(&app, "tnt_old").await;
+    // A one-time migration writes straight to the collection: the field is absent, or null.
+    for (collection, payload, update) in [
+        (
+            "products",
+            &seed.product,
+            doc! { "$unset": { "updated_by_device": "" } },
+        ),
+        (
+            "customers",
+            &seed.customer,
+            doc! { "$set": { "updated_by_device": Bson::Null } },
+        ),
+    ] {
+        let result = app
+            .mongo()
+            .collection::<Document>(collection)
+            .update_one(
+                doc! { "tenant_id": "tnt_old", "key": text(payload, "/key") },
+                update,
+            )
+            .await
+            .expect("the awaited step succeeds");
+        assert_eq!(result.modified_count, 1, "{collection}");
+    }
+
+    let dev = device_token(&app, "tnt_old", "dev_new1").await;
+    let (status, body) = call(
+        &app.router,
+        "GET",
+        "/api/sync/snapshot?limit=1000",
+        Some(&dev),
+        None,
+    )
+    .await;
+    drop_db(&app).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let changes = body["data"]["changes"]
+        .as_array()
+        .expect("the value is an array");
+    for key in [text(&seed.product, "/key"), text(&seed.customer, "/key")] {
+        let change = changes
+            .iter()
+            .find(|c| c["key"] == key)
+            .expect("the record is in the snapshot");
+        assert_eq!(change["deviceId"], "cloud", "{change}");
+    }
+}
+
+#[tokio::test]
 async fn revoked_and_non_device_callers_are_refused() {
     let _guard = SERIAL.lock().await;
     let app = common::spawn_app_multi_tenant().await;

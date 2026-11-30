@@ -178,6 +178,61 @@ async fn unique_collision_is_renamed_and_reported() {
     drop_db(&app).await;
 }
 
+#[tokio::test]
+async fn a_clash_with_a_record_that_names_no_writer_is_renamed() {
+    let _guard = SERIAL.lock().await;
+    let app = common::spawn_app_multi_tenant().await;
+    let seed = seed_tenant(&app, "tnt_src").await;
+    let clone_product = |key: &str| {
+        let mut p = reid(&seed.product);
+        p["key"] = json!(key);
+        p["sku"] = json!("DUP-0001");
+        p["barcode"] = Value::Null;
+        record("products", &p, "dev_n1")
+    };
+    let products = app.mongo().collection::<Document>("products");
+    let stored = doc! { "tenant_id": "tnt_n", "key": "prd_dup_2" };
+    push(
+        &app,
+        "tnt_n",
+        "dev_n1",
+        "b1",
+        vec![clone_product("prd_dup_2")],
+    )
+    .await;
+    let unset = products
+        .update_one(
+            stored.clone(),
+            doc! { "$unset": { "updated_by_device": "" } },
+        )
+        .await
+        .expect("the awaited step succeeds");
+    assert_eq!(unset.modified_count, 1);
+
+    // The lower key keeps the SKU, so the stored row is the one that moves aside.
+    let (status, body) = push(
+        &app,
+        "tnt_n",
+        "dev_n1",
+        "b2",
+        vec![clone_product("prd_dup_1")],
+    )
+    .await;
+    let moved = products
+        .find_one(stored)
+        .await
+        .expect("the awaited step succeeds")
+        .expect("the stored product exists");
+    drop_db(&app).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(statuses(&body), ["applied"], "{body}");
+    assert_eq!(
+        moved.get_str("sku").expect("the product has a sku"),
+        "DUP-0001-clou"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Quotations
 // ---------------------------------------------------------------------------
