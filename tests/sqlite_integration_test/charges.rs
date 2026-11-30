@@ -168,7 +168,8 @@ async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
                 .expect("the discount is an integer")
     );
 
-    // Time series: the bucket and the totals row carry the charge and sum to the line revenue.
+    // Time series: the bucket and the totals row carry the charge; the streams are line amounts
+    // and the revenue is what was billed, after the bill discount.
     let series = get(
         &ctx,
         &token,
@@ -177,7 +178,8 @@ async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
     .await;
     let totals = &series["totals"];
     assert_eq!(totals["chargeRevenueCents"], 300);
-    assert_eq!(totals["revenueCents"], 4400);
+    assert_eq!(totals["revenueCents"], 3960);
+    assert_eq!(totals["discountCents"], 440);
 
     // Monthly profit: the month's charges.
     let month = get(&ctx, &token, "/api/reports/monthly-profit").await;

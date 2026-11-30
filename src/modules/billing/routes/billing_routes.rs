@@ -627,7 +627,7 @@ pub(super) async fn resolve_credit_note(
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Admin access required", body = ErrorResponse),
         (status = 404, description = "Invoice not found", body = ErrorResponse),
-        (status = 409, description = "Already voided, or has payments recorded beyond the original sale", body = ErrorResponse),
+        (status = 409, description = "Already voided, has a return on it, or has payments recorded beyond the original sale", body = ErrorResponse),
     )
 )]
 pub(super) async fn void_invoice(

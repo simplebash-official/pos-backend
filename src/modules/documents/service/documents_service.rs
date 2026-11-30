@@ -1,4 +1,4 @@
-use super::templates::ResolvedTemplate;
+use super::templates::{RENDER_REVISION, ResolvedTemplate};
 use crate::clients::db::Db;
 use crate::clients::document_server::DocumentServerClient;
 use crate::core::constants::prefixes;
@@ -28,7 +28,7 @@ pub(crate) async fn design_status(
             "document key contains characters that are not allowed",
         ));
     }
-    let stored = repository::find_latest_by_entity_and_variant(db, entity_key, legacy_cache_key)
+    let stored = find_original(db, entity_key, legacy_cache_key)
         .await?
         .map(|row| StoredDocumentDesign {
             template_ref: row.template_ref,
@@ -58,10 +58,9 @@ pub(crate) async fn design_status(
 /// confused for caching purposes (e.g. `billing::routes` uses
 /// `"thermal-receipt-80mm"` vs `"thermal-receipt-58mm"` so a terminal's
 /// paper-width choice, D9, can't serve a cached PDF sized for the wrong
-/// roll). The key actually stored is `templates::cache_key`: the same value
-/// for the kind's built-in default template (so PDFs cached before templates
-/// were selectable stay valid), and a template-specific one otherwise, so one
-/// design is never served from another's cache. `resolved.kind` (e.g.
+/// roll). The key actually stored is `templates::cache_key`: it names the
+/// design, so one design is never served from another's cache, and the render
+/// revision, so a PDF drawn by an older revision is rendered again. `resolved.kind` (e.g.
 /// `"a4-invoice"`) is persisted as the row's `template_name` — document-server
 /// has no concept of a width variant, that's encoded in `data.paperWidthMm`
 /// instead — and the template's own `tpl_...` key as `template_key`.
@@ -170,9 +169,29 @@ fn no_original() -> crate::core::error::AppError {
     )
 }
 
-/// The PDF as it was first printed: the newest stored document of this print
-/// variant (`legacy_cache_key`) whatever design rendered it. 404
-/// `NO_ORIGINAL_DOCUMENT` when nothing was stored or its file is gone.
+/// The row behind "the original" of a print variant: the design printed last, as it was first
+/// printed. A later re-render of that design under a newer `RENDER_REVISION` does not replace it.
+async fn find_original(
+    db: &Db,
+    entity_key: &str,
+    legacy_cache_key: &str,
+) -> AppResult<Option<GeneratedDocumentDocument>> {
+    let Some(latest) =
+        repository::find_latest_by_entity_and_variant(db, entity_key, legacy_cache_key).await?
+    else {
+        return Ok(None);
+    };
+    // Rows printed before revisions existed carry the design's key alone.
+    let design = latest
+        .document_type
+        .strip_suffix(RENDER_REVISION)
+        .unwrap_or(&latest.document_type);
+    let revised = format!("{design}{RENDER_REVISION}");
+    repository::find_first_by_entity_and_types(db, entity_key, [design, &revised]).await
+}
+
+/// The PDF as it was first printed (see `find_original`). 404 `NO_ORIGINAL_DOCUMENT` when
+/// nothing was stored or its file is gone.
 pub(crate) async fn get_original(
     db: &Db,
     generated_documents_dir: &str,
@@ -184,7 +203,7 @@ pub(crate) async fn get_original(
             "document key contains characters that are not allowed",
         ));
     }
-    let stored = repository::find_latest_by_entity_and_variant(db, entity_key, legacy_cache_key)
+    let stored = find_original(db, entity_key, legacy_cache_key)
         .await?
         .ok_or_else(no_original)?;
     tokio::fs::read(Path::new(generated_documents_dir).join(&stored.file_path))

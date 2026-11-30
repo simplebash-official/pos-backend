@@ -38,6 +38,7 @@ const DATETIME_FIELDS: &[&str] = &[
     "recorded_at",
     "sold_at",
     "received_at",
+    "delivered_at",
 ];
 
 /// DTO fields that are computed on read (never stored), per wire resource name.

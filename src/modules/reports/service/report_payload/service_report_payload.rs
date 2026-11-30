@@ -1,6 +1,7 @@
 use super::super::dates::{parse_date_range_tz, report_tz};
 use crate::clients::db::Db;
 use crate::core::error::AppResult;
+use crate::core::utils::shop_local;
 use crate::domain::reports::{
     AnalyticsKpiDeltas, AnalyticsKpis, AnalyticsRangeQuery, Granularity, ReceivablesAgingQuery,
     SalesByCategoryQuery, TopCustomersQuery, TopProductsQuery,
@@ -44,7 +45,7 @@ fn kpi_cards(cur: &AnalyticsKpis, deltas: Option<&AnalyticsKpiDeltas>) -> Vec<Va
             d.and_then(|x| x.gross_profit_bps),
         ),
         delta_kpi(
-            "Net profit",
+            "Profit after commission",
             money(cur.net_profit_cents),
             d.and_then(|x| x.net_profit_bps),
         ),
@@ -172,7 +173,7 @@ pub(crate) async fn build_analytics_report_data(
     };
 
     Ok(json!({
-        "generatedAt": Utc::now().format("%-d %b %Y, %H:%M").to_string(),
+        "generatedAt": shop_local(Utc::now()).format("%-d %b %Y, %H:%M").to_string(),
         "periodLabel": period_label,
         "granularityLabel": gran.label(),
         "comparisonLabel": comparison_label,

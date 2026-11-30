@@ -27,8 +27,12 @@ pub(crate) use refund_discount_analytics::aggregate_refund_detail;
 pub(crate) use revenue_analytics::aggregate_invoice_kpis;
 pub(crate) use revenue_analytics::aggregate_payment_methods;
 pub(crate) use revenue_analytics::aggregate_revenue_series;
-pub(crate) use sales_breakdown_analytics::aggregate_sales_by_category;
 pub(crate) use sales_breakdown_analytics::aggregate_sales_patterns;
 pub(crate) use sales_breakdown_analytics::aggregate_top_customers;
+pub(crate) use sales_breakdown_analytics::fetch_product_categories;
+
+pub(crate) use cashier_analytics::CashierAggRow;
+pub(crate) use sales_breakdown_analytics::ProductCategory;
+pub(crate) use sales_breakdown_analytics::TopCustomerAggRow;
 
 pub(crate) use receivables_analytics::fetch_customer_balances;

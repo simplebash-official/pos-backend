@@ -56,3 +56,4 @@ pub use stock::StockMovementListResponse;
 pub use stock::StockMovementType;
 pub use stock::StockMovementsResponse;
 pub use stock::UpdateStockBatchRequest;
+pub use stock::allocated_cost_cents;

@@ -158,6 +158,7 @@ async fn insert_job(db: &Db, job: NewJob) -> AppResult<PrintJob> {
     );
 
     let now = BsonDateTime::now();
+    let delivered_at = (job.status == "delivered").then_some(now);
     let document = PrintJobDocument {
         id: None,
         key: generate_id(prefixes::PRINT_JOB),
@@ -181,6 +182,7 @@ async fn insert_job(db: &Db, job: NewJob) -> AppResult<PrintJob> {
         split_value: job.split_value,
         billed_invoice_key: None,
         billed_invoice_number: None,
+        delivered_at,
         version: 1,
         created_at: now,
         updated_at: now,
@@ -446,12 +448,12 @@ pub(crate) async fn mark_billed(
     handover: Handover,
 ) -> AppResult<PrintJob> {
     crate::core::logging::domain::tracked("print_jobs.billed", async move {
-        let status = match handover {
-            Handover::Now => Some("delivered"),
+        let handed_back = match handover {
+            Handover::Now => Some(BsonDateTime::now()),
             Handover::Later => None,
         };
         if let Some(updated) =
-            repository::stamp_billed(db, key, invoice_key, invoice_number, status).await?
+            repository::stamp_billed(db, key, invoice_key, invoice_number, handed_back).await?
         {
             let job = updated.into_print_job();
             if handover == Handover::Now {
@@ -563,6 +565,7 @@ pub(crate) async fn update_print_job(
         };
         validate_price_required_for_status(&status, &existing.kind, items)?;
         let handing_back = status == "delivered" && !was_delivered;
+        let taken_back = was_delivered && status != "delivered";
         if handing_back {
             refuse_handing_back_unbilled_parts(&existing.kind, items, billed_invoice_key)?;
         }
@@ -672,6 +675,12 @@ pub(crate) async fn update_print_job(
         }
         if let Some(device) = &device_id {
             set_doc.insert("updated_by_device", device.clone());
+        }
+
+        if handing_back {
+            set_doc.insert("delivered_at", BsonDateTime::now());
+        } else if taken_back {
+            set_doc.insert("delivered_at", Bson::Null);
         }
 
         let updated = repository::update(db, object_id, set_doc)

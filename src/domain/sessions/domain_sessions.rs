@@ -157,6 +157,18 @@ pub enum CashMovementType {
 }
 
 impl CashMovementType {
+    /// Every kind, in the order the drawer's picker shows them.
+    pub const ALL: [CashMovementType; 8] = [
+        CashMovementType::PettyExpense,
+        CashMovementType::RentAndBills,
+        CashMovementType::StaffPayment,
+        CashMovementType::SupplierPayment,
+        CashMovementType::OwnerWithdrawal,
+        CashMovementType::AddCash,
+        CashMovementType::CashDrop,
+        CashMovementType::NoSale,
+    ];
+
     #[must_use]
     /// The name this value has on the wire and in storage.
     pub fn as_str(&self) -> &'static str {

@@ -18,6 +18,7 @@ fn generate_mock_timeseries(num_points: usize) -> Vec<TimeSeriesPoint> {
             print_revenue_cents: 10_000 + ((i * 17) % 5_000) as i64,
             charge_revenue_cents: 0,
             discount_cents: 5_000,
+            refunds_cents: 0,
             cogs_cents: 50_000,
             gross_profit_cents: 45_000,
             gross_margin_bps: 4500,

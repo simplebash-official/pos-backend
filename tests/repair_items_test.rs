@@ -214,11 +214,11 @@ async fn repair_services(app: &common::TestApp, admin: &str, manager: &str, staf
     let mut hidden = service.clone();
     hidden["active"] = json!(false);
     hidden["laborCents"] = json!(3_000);
-    let (status, saved) = send(
+    let (status, saved) = common::put_versioned(
         app,
-        "PUT",
         &format!("/api/repair-services/{key}"),
-        Some(hidden),
+        &hidden,
+        Some(1),
         manager,
     )
     .await;
@@ -245,11 +245,11 @@ async fn repair_services(app: &common::TestApp, admin: &str, manager: &str, staf
     .await;
     assert_eq!(status, StatusCode::OK, "{list}");
     assert_eq!(list["data"][0]["active"], false);
-    let (status, _) = send(
+    let (status, _) = common::put_versioned(
         app,
-        "PUT",
         "/api/repair-services/rst_missing",
-        Some(service),
+        &service,
+        Some(1),
         admin,
     )
     .await;

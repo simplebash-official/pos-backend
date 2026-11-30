@@ -44,6 +44,15 @@ where
 #[derive(Debug, Clone, Copy, Default)]
 pub struct IfMatch(pub Option<i64>);
 
+impl IfMatch {
+    /// The version, for a route that refuses to write over a copy the caller has not named.
+    pub fn required(self) -> Result<i64, AppError> {
+        self.0.ok_or_else(|| {
+            AppError::validation("Reload the page and try again, then save your change.")
+        })
+    }
+}
+
 impl<S> FromRequestParts<S> for IfMatch
 where
     S: Send + Sync,

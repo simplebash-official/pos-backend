@@ -3,6 +3,7 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::logging::domain::tracked;
+use crate::core::utils::shop_day;
 use crate::domain::cash_categories::{ReportGroup, normalize_name};
 use crate::domain::incomes::{
     CreateIncomeRequest, IncomeListQuery, IncomeListResponse, IncomeRow, IncomeSource, IncomeStats,
@@ -35,7 +36,7 @@ fn drawer_row(m: &CashMovementDocument, category: &ResolvedCategory) -> IncomeRo
         key: m.key.clone(),
         source: IncomeSource::Drawer,
         number: m.movement_number.clone(),
-        date: created.format("%Y-%m-%d").to_string(),
+        date: shop_day(created).format("%Y-%m-%d").to_string(),
         category_key: m.category_key.clone(),
         category_name: category.name.clone(),
         report_group: category.report_group,
@@ -206,7 +207,7 @@ pub async fn get_income(db: &Db, key: &str) -> AppResult<IncomeRow> {
 /// Headline figures: this month's and last month's other income.
 pub async fn get_stats(db: &Db) -> AppResult<IncomeStats> {
     let rows = all_rows(db, None, None).await?;
-    let today = Utc::now().date_naive();
+    let today = shop_day(Utc::now());
     let month = today.format("%Y-%m").to_string();
     let last_month = (today - Months::new(1)).format("%Y-%m").to_string();
     let mut stats = IncomeStats {

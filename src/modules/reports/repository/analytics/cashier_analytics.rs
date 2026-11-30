@@ -1,7 +1,7 @@
 //! Cashier performance and commission series.
 
 use super::super::commissions::{JobMoney, job_money};
-use super::super::sales::{get_i64_flexible, recorded_cents};
+use super::super::sales::get_i64_flexible;
 use super::analytics_shared::{align_bucket_instant, date_match, invoices, trunc};
 
 use crate::clients::db::Db;
@@ -21,7 +21,6 @@ pub(crate) async fn aggregate_cashier_performance(
         Db::Mongo(db) => {
             let source_type = doc! { "$ifNull": ["$items.sourceType", "$items.source_type"] };
             let line_total = doc! { "$ifNull": ["$items.totalCents", "$items.total_cents"] };
-            let unit_cost = doc! { "$ifNull": ["$items.unitCostCents", "$items.unit_cost_cents"] };
 
             let pipeline = vec![
                 doc! { "$match": date_match(start, end) },
@@ -49,14 +48,6 @@ pub(crate) async fn aggregate_cashier_performance(
                                     "_id": "$cid",
                                     "units": { "$sum": { "$ifNull": ["$items.quantity", 0] } },
                                     "retailRevenue": { "$sum": line_total.clone() },
-                                    "cogs": {
-                                        "$sum": {
-                                            "$multiply": [
-                                                { "$ifNull": [unit_cost.clone(), 0] },
-                                                { "$ifNull": ["$items.quantity", 0] },
-                                            ]
-                                        }
-                                    },
                                 }
                             }
                         ],
@@ -97,8 +88,6 @@ pub(crate) async fn aggregate_cashier_performance(
                         entry.cashier_id = cid;
                         entry.items_sold += get_i64_flexible(row, "units")?;
                         entry.retail_revenue_cents += get_i64_flexible(row, "retailRevenue")?;
-                        entry.gross_profit_cents += get_i64_flexible(row, "retailRevenue")?
-                            - get_i64_flexible(row, "cogs")?;
                     }
                 }
             }
@@ -153,14 +142,8 @@ pub(crate) async fn aggregate_cashier_performance(
                             } else {
                                 get_i64_flexible(item, "total_cents")?
                             };
-                            let unit_cost = if item.contains_key("unitCostCents") {
-                                recorded_cents(item, "unitCostCents")?
-                            } else {
-                                recorded_cents(item, "unit_cost_cents")?
-                            };
                             entry.items_sold += qty;
                             entry.retail_revenue_cents += line_total;
-                            entry.gross_profit_cents += line_total - (unit_cost * qty);
                         }
                     }
                 }
@@ -295,5 +278,4 @@ pub(crate) struct CashierAggRow {
     pub items_sold: i64,
     pub discount_given_cents: i64,
     pub credit_invoice_count: u64,
-    pub gross_profit_cents: i64,
 }

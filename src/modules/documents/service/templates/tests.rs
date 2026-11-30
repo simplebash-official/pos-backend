@@ -206,9 +206,9 @@ fn a_kind_without_a_published_default_is_a_server_fault() {
 }
 
 #[test]
-fn cache_key_is_historic_for_the_default_and_per_template_otherwise() {
+fn cache_key_names_the_variant_the_design_and_the_render_revision() {
     let default = resolve_in(&catalog(), "a4-invoice", None, &DesignSettings::default()).unwrap();
-    assert_eq!(cache_key("a4-invoice", &default), "a4-invoice");
+    assert_eq!(cache_key("a4-invoice", &default), "a4-invoice--r2");
     let other = resolve_in(
         &catalog(),
         "a4-invoice",
@@ -218,7 +218,7 @@ fn cache_key_is_historic_for_the_default_and_per_template_otherwise() {
     .unwrap();
     assert_eq!(
         cache_key("a4-invoice", &other),
-        "a4-invoice--doc_temp_modern"
+        "a4-invoice--doc_temp_modern--r2"
     );
 }
 

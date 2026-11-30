@@ -6,15 +6,18 @@ use crate::domain::settings::{
 use crate::modules::documents::kinds;
 use std::collections::HashMap;
 
-/// The `generated_documents` cache key for a print. The built-in default keeps
-/// the kind's historical key, so every PDF cached before designs were
-/// selectable stays valid; any other template gets its own key (per design
-/// *version*, because the name is immutable), so a design is never served
-/// from another design's cache. A design with options also carries a digest of
-/// the option values, so changing a setting renders afresh instead of serving
+/// Ends every stored cache key. Raise it when the same data must draw a different PDF (`r2`:
+/// printed times in the shop's time zone), so the next print renders afresh while every file
+/// printed before stays as the original.
+pub(crate) const RENDER_REVISION: &str = "--r2";
+
+/// The `generated_documents` cache key for a print: the variant's own key for the built-in
+/// default design; any other template gets its own key (per design *version*, because the name
+/// is immutable), so a design is never served from another's cache. A design with options also
+/// carries a digest of the option values, so changing a setting renders afresh instead of serving
 /// the PDF cached under the old values.
 pub(crate) fn cache_key(legacy_key: &str, resolved: &ResolvedTemplate) -> String {
-    if resolved.is_default {
+    let design = if resolved.is_default {
         legacy_key.to_string()
     } else if resolved.option_values.is_empty() {
         format!("{legacy_key}--{}", resolved.info.name)
@@ -27,7 +30,8 @@ pub(crate) fn cache_key(legacy_key: &str, resolved: &ResolvedTemplate) -> String
         );
         let short: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
         format!("{legacy_key}--{}--{short}", resolved.info.name)
-    }
+    };
+    format!("{design}{RENDER_REVISION}")
 }
 
 /// The kind's built-in default template.

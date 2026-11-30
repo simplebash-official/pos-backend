@@ -281,6 +281,17 @@ impl ReviewStatus {
     }
 }
 
+/// A kind of payment the caller may add a category for, as `GET /cash-categories/kinds` lists
+/// it: where such a category is reported unless a manager chooses otherwise.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CashCategoryKind {
+    pub movement_type: CashMovementType,
+    pub report_group: ReportGroup,
+    /// Whether such a category can be picked for an expense.
+    pub for_expenses: bool,
+}
+
 /// Query for `GET /cash-categories/similar`.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]

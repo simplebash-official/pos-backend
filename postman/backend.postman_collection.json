@@ -625,7 +625,7 @@
                 "void"
               ]
             },
-            "description": "Voids an invoice — reverses stock and customer balance where applicable, with a mandatory `reason` for the audit trail. Blocked with 409 `INVOICE_ALREADY_VOIDED` if already voided, or `INVOICE_HAS_PAYMENTS_CANNOT_VOID` if any payment beyond the original sale-time one has been recorded. A repair or print job the invoice billed loses its billing mark (so it can be billed again); its status and any parts used are not reverted, and the response says so in a warning.\n\n**Requires Admin JWT** (`role: admin` claim) or the API returns 403 `ADMIN_REQUIRED`. Requires a non-empty `reason` or 400."
+            "description": "Voids an invoice — reverses stock and customer balance where applicable, with a mandatory `reason` for the audit trail. Blocked with 409 `INVOICE_ALREADY_VOIDED` if already voided, `INVOICE_HAS_RETURN_CANNOT_VOID` if the bill has a return that has not been voided (an exchange with no money counts too), or `INVOICE_HAS_PAYMENTS_CANNOT_VOID` if any payment beyond the original sale-time one has been recorded. A repair or print job the invoice billed loses its billing mark (so it can be billed again); its status and any parts used are not reverted, and the response says so in a warning.\n\n**Requires Admin JWT** (`role: admin` claim) or the API returns 403 `ADMIN_REQUIRED`. Requires a non-empty `reason` or 400."
           },
           "response": []
         },
@@ -869,7 +869,7 @@
                 "credit-notes"
               ]
             },
-            "description": "Creates a credit note against an existing invoice (or, with `noReceipt: true` + `overrideReason` + an Admin token, without one): adjusts stock per returned line's `condition`/`disposition`, calculates net cashback or extra amount due (capped at what was actually paid, allocated across payment methods via `refundBreakdown` for a split-paid invoice), updates customer financials, and updates the invoice's returned quantity / `refundedCents` / `creditNoteCount`.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim. No-receipt and past-return-window requests additionally require the caller to hold `Role::Admin`, with a non-empty `overrideReason`. Returns 401 without token, 403 `PERMISSION_DENIED`/`MANAGER_OVERRIDE_REQUIRED`, 400 if return quantity exceeds purchased quantity or a `damaged` line has no `disposition`, 404 if invoice/product not found, 409 `INVOICE_NOT_ELIGIBLE_FOR_CREDIT_NOTE` if the invoice is voided, `RETURN_WINDOW_EXPIRED` if past the window without override.\n\nReturned units go back into the stock batches the invoice line sold them from (newest first). A product sold at two prices is on two invoice lines; send the line's price as `sellingPriceCents` so the return lands on the right one (a price the invoice never sold it at is a 400). A no-receipt product line must also send `sellingPriceCents` (the price it was sold at); it is valued at that price and restocked into the newest batch ever sold at it (409 `PRICE_TIER_UNAVAILABLE` if none). Exchange items are priced and drawn from batches exactly like sale lines. Optional `warrantyClaimKey` refunds a warranty claim decided as `refund`: the claim must be on this invoice and its serial must be among the returned ones, the return window does not apply, and creating the note resolves the claim and ends the warranty."
+            "description": "Creates a credit note against an existing invoice (or, with `noReceipt: true` + `overrideReason` + an Admin token, without one): adjusts stock per returned line's `condition`/`disposition`, calculates net cashback or extra amount due (capped at what was actually paid, allocated across payment methods via `refundBreakdown` for a split-paid invoice), updates customer financials, and updates the invoice's returned quantity / `refundedCents` / `creditNoteCount`.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim. No-receipt and past-return-window requests additionally require the caller to hold `Role::Admin`, with a non-empty `overrideReason`. Returns 401 without token, 403 `PERMISSION_DENIED`/`MANAGER_OVERRIDE_REQUIRED`, 400 if return quantity exceeds purchased quantity or a `damaged` line has no `disposition`, 404 if invoice/product not found, 409 `INVOICE_NOT_ELIGIBLE_FOR_CREDIT_NOTE` if the invoice is voided, `RETURN_WINDOW_EXPIRED` if past the window without override.\n\nReturned units go back into the stock batches the invoice line sold them from (newest first). A product sold at two prices is on two invoice lines; send the line's price as `sellingPriceCents` so the return lands on the right one (a price the invoice never sold it at is a 400). A no-receipt product line must also send `sellingPriceCents` (the price it was sold at); it is valued at that price and restocked into the newest batch ever sold at it (409 `PRICE_TIER_UNAVAILABLE` if none). Exchange items are priced and drawn from batches exactly like sale lines. Optional `warrantyClaimKey` refunds a warranty claim decided as `refund`: the claim must be on this invoice and its serial must be among the returned ones, the return window does not apply, and creating the note resolves the claim and ends the warranty.\n\nExchange items cannot be a repair or print job (400 `EXCHANGE_JOB_NOT_ALLOWED`): bill the job on a new sale."
           },
           "response": []
         },
@@ -2278,6 +2278,25 @@
           "response": []
         },
         {
+          "name": "List Category Kinds",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/cash-categories/kinds",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cash-categories",
+                "kinds"
+              ]
+            },
+            "description": "The kinds of payment the caller may add a category for (needs `cash_categories:create`; without `cash_categories:manage` only the low-risk kinds), each with the report group a new category inherits and whether it can be picked for an expense."
+          }
+        },
+        {
           "name": "Create Cash Category",
           "request": {
             "method": "POST",
@@ -3533,7 +3552,7 @@
                     }
                   ]
                 },
-                "description": "Sales (after discounts, voided bills left out) less returns and what the sold items cost, plus other income, less running costs and staff pay, for the period. A cost counts on its own date whether or not it is paid yet. Supplier stock payments, owner drawings, cash drops and loan repayments are not costs. `netProfitCents` is negative for a loss.\n\n**Requires `reports:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`). Nothing is stored: every figure is worked out from the ledgers when asked."
+                "description": "Sales (after discounts, voided bills left out) less returns and what the sold items cost, plus other income, less running costs and staff pay, for the period. A cost counts on its own date whether or not it is paid yet. Supplier stock payments, owner drawings, cash drops and loan repayments are not costs. `netProfitCents` is negative for a loss.\n\n**Requires `reports:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`). Nothing is stored: every figure is worked out from the ledgers when asked.\n\nDays are shop days (+05:30). Cost of goods counts with the sale: each bill line's cost, plus exchange goods, less goods returned to the shelf, plus delivered jobs no bill charges for. Every report that shows gross profit uses the same figure."
               },
               "response": []
             },
@@ -6066,6 +6085,11 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "Required: the `version` of the copy being saved over."
               }
             ],
             "url": {
@@ -6079,7 +6103,7 @@
                 "{{repairServiceKey}}"
               ]
             },
-            "description": "Replaces the whole service; `active: false` hides it; leaving out `laborCostCents` forgets the saved cost. 404 `REPAIR_SERVICE_NOT_FOUND`, 409 on a taken name or `VERSION_CONFLICT`. Needs `repair_services:manage`.",
+            "description": "Replaces the whole service; `active: false` hides it; leaving out `laborCostCents` forgets the saved cost. 404 `REPAIR_SERVICE_NOT_FOUND`, 409 on a taken name or `VERSION_CONFLICT`. Needs `repair_services:manage`.\n\nNeeds the `If-Match` header with the service's `version`: without it 400, and 409 `VERSION_CONFLICT` (with the stored service in `details.server`) when the service changed since that version. A new name that a renamed service was first added under is refused with a 409 naming that service.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"Screen replacement\",\n  \"laborCents\": 300000,\n  \"laborCostCents\": 120000,\n  \"warranty\": {\n    \"coverage\": {\n      \"kind\": \"limited\",\n      \"value\": 6,\n      \"unit\": \"months\"\n    },\n    \"warrantyType\": \"shop\"\n  },\n  \"active\": true\n}",
@@ -6166,6 +6190,11 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "Required: the `version` of the copy being saved over."
               }
             ],
             "url": {
@@ -6179,7 +6208,7 @@
                 "{{printServiceKey}}"
               ]
             },
-            "description": "Replaces the whole service; `active: false` hides it; leaving out `unitCostCents` forgets the saved cost. 404 `PRINT_SERVICE_NOT_FOUND`, 409 on a taken name or `VERSION_CONFLICT`. Needs `print_services:manage`.",
+            "description": "Replaces the whole service; `active: false` hides it; leaving out `unitCostCents` forgets the saved cost. 404 `PRINT_SERVICE_NOT_FOUND`, 409 on a taken name or `VERSION_CONFLICT`. Needs `print_services:manage`.\n\nNeeds the `If-Match` header with the service's `version`: without it 400, and 409 `VERSION_CONFLICT` (with the stored service in `details.server`) when the service changed since that version. A new name that a renamed service was first added under is refused with a 409 naming that service.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"Mug printing\",\n  \"unitPriceCents\": 300000,\n  \"unitCostCents\": 120000,\n  \"warranty\": {\n    \"coverage\": {\n      \"kind\": \"limited\",\n      \"value\": 6,\n      \"unit\": \"months\"\n    },\n    \"warrantyType\": \"shop\"\n  },\n  \"active\": true\n}",
@@ -6525,7 +6554,7 @@
                 }
               ]
             },
-            "description": "Monthly profit and financial intelligence report with revenue streams, estimated COGS, gross profit, commission payouts, return refunds, and net profit.\n\n**Requires reports:view permission** (Admin and Manager roles)."
+            "description": "Monthly profit and financial intelligence report with revenue streams, estimated COGS, gross profit, commission payouts, return refunds, and net profit.\n\n**Requires reports:view permission** (Admin and Manager roles).\n\nGross profit is sales less refunds and cost, by the same rule as profit and loss; net is gross less staff commission. `dailyBreakdown` rows are shop days."
           },
           "response": []
         },

@@ -480,6 +480,19 @@ pub async fn void_invoice(
             ));
         }
 
+        // A return already took money off this bill and put goods back; voiding the bill too
+        // would do both a second time.
+        let has_return = existing.items.iter().any(|item| item.returned_quantity > 0)
+            || repository::credit_notes::count_open_credit_notes_for_invoice(db, &existing.key)
+                .await?
+                > 0;
+        if has_return {
+            return Err(AppError::conflict(
+                codes::INVOICE_HAS_RETURN_CANNOT_VOID,
+                "This bill has a return on it, so it cannot be voided.",
+            ));
+        }
+
         // How many payment rows `complete_sale` itself would have inserted —
         // for a credit sale, one if a deposit was taken at checkout else zero;
         // one per split leg for a split payment; otherwise exactly one. Any

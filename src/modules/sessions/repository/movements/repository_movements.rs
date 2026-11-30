@@ -3,8 +3,10 @@ use crate::clients::sqlite::{bson_to_iso, generate_id_hex, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
+use crate::core::utils::shop_midnight;
 use crate::domain::sessions::{CashDirection, CashMovementListQuery, CashMovementType};
 use crate::modules::sessions::model::CashMovementDocument;
+use chrono::NaiveDate;
 use futures_util::TryStreamExt;
 use mongodb::bson::doc;
 use mongodb::bson::oid::ObjectId;
@@ -386,7 +388,7 @@ pub async fn list_movements_by_receipt_key(
     }
 }
 
-/// Movements of the given types recorded on or between two days (`YYYY-MM-DD`, UTC, inclusive;
+/// Movements of the given types recorded on or between two shop days (`YYYY-MM-DD`, inclusive;
 /// `None` is open-ended), oldest first. For the expense ledger, which reads drawer payments
 /// straight from here.
 pub async fn list_movements_of_types(
@@ -396,29 +398,30 @@ pub async fn list_movements_of_types(
     to: Option<&str>,
 ) -> AppResult<Vec<CashMovementDocument>> {
     let type_names: Vec<&str> = types.iter().map(CashMovementType::as_str).collect();
+    let day = |text: &str| {
+        NaiveDate::parse_from_str(text, "%Y-%m-%d")
+            .map_err(|_| AppError::validation("Please pick a valid date."))
+    };
+    let since = from.map(day).transpose()?.map(shop_midnight);
+    // The end day is inclusive: everything before the next day begins.
+    let before = to
+        .map(day)
+        .transpose()?
+        .map(|last| {
+            last.succ_opt()
+                .ok_or_else(|| AppError::validation("Please pick a valid date."))
+        })
+        .transpose()?
+        .map(shop_midnight);
     match db {
         Db::Mongo(mongo_db) => {
             let mut filter = doc! { "movement_type": { "$in": &type_names } };
             let mut range = doc! {};
-            let day_start = |day: &str| -> AppResult<mongodb::bson::DateTime> {
-                let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
-                    .map_err(|_| AppError::validation("Please pick a valid date."))?;
-                Ok(mongodb::bson::DateTime::from_chrono(
-                    date.and_hms_opt(0, 0, 0)
-                        .expect("midnight exists")
-                        .and_utc(),
-                ))
-            };
-            if let Some(from) = from {
-                range.insert("$gte", day_start(from)?);
+            if let Some(since) = since {
+                range.insert("$gte", mongodb::bson::DateTime::from_chrono(since));
             }
-            if let Some(to) = to {
-                // Inclusive end day: everything before the next midnight.
-                let next = chrono::NaiveDate::parse_from_str(to, "%Y-%m-%d")
-                    .map_err(|_| AppError::validation("Please pick a valid date."))?
-                    .succ_opt()
-                    .ok_or_else(|| AppError::validation("Please pick a valid date."))?;
-                range.insert("$lt", day_start(&next.format("%Y-%m-%d").to_string())?);
+            if let Some(before) = before {
+                range.insert("$lt", mongodb::bson::DateTime::from_chrono(before));
             }
             if !range.is_empty() {
                 filter.insert("created_at", range);
@@ -438,22 +441,19 @@ pub async fn list_movements_of_types(
             let mut sql = format!(
                 "SELECT * FROM cash_movements WHERE deleted_at IS NULL AND movement_type IN ({placeholders})"
             );
-            if from.is_some() {
-                sql.push_str(" AND substr(created_at, 1, 10) >= ?");
+            if since.is_some() {
+                sql.push_str(" AND created_at >= ?");
             }
-            if to.is_some() {
-                sql.push_str(" AND substr(created_at, 1, 10) <= ?");
+            if before.is_some() {
+                sql.push_str(" AND created_at < ?");
             }
             sql.push_str(" ORDER BY created_at ASC");
             let mut query = sqlx::query(&sql);
             for name in &type_names {
                 query = query.bind(*name);
             }
-            if let Some(from) = from {
-                query = query.bind(from);
-            }
-            if let Some(to) = to {
-                query = query.bind(to);
+            for bound in [since, before].into_iter().flatten() {
+                query = query.bind(bound.to_rfc3339());
             }
             let rows = query.fetch_all(pool).await?;
             rows.iter().map(movement_from_sqlite_row).collect()

@@ -3,6 +3,7 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::logging::domain::tracked;
+use crate::core::utils::shop_day;
 use crate::domain::balances::{
     AdvanceGiven, AdvanceRecovery, BalanceSubject, CreateAdvanceRecoveryRequest,
     SetBalanceOpeningRequest, StaffAdvance, StaffAdvanceDetail, StaffAdvancesResponse,
@@ -380,7 +381,7 @@ pub async fn set_opening(
             }
         }
         let as_of = parse_day(&body.as_of_date)?;
-        if as_of > Utc::now().date_naive() {
+        if as_of > shop_day(Utc::now()) {
             return Err(AppError::validation("The date cannot be in the future."));
         }
         let as_of_date = as_of.format("%Y-%m-%d").to_string();

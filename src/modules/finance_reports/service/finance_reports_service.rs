@@ -1,6 +1,7 @@
 use crate::clients::db::Db;
 use crate::core::calculations::share_basis_points;
 use crate::core::error::{AppError, AppResult};
+use crate::core::utils::{shop_day, shop_midnight};
 use crate::domain::accounts::AccountKind;
 use crate::domain::cash_categories::{ReportGroup, category_key};
 use crate::domain::expenses::PaidFrom;
@@ -416,7 +417,7 @@ pub async fn payables(db: &Db) -> AppResult<PayablesResponse> {
     let suppliers_cents = suppliers.iter().map(|s| s.balance_cents).sum::<i64>();
 
     Ok(PayablesResponse {
-        as_of: Utc::now().date_naive().format("%Y-%m-%d").to_string(),
+        as_of: shop_day(Utc::now()).format("%Y-%m-%d").to_string(),
         bills,
         bills_cents,
         overdue_cents,
@@ -424,10 +425,6 @@ pub async fn payables(db: &Db) -> AppResult<PayablesResponse> {
         suppliers_cents,
         total_cents: bills_cents + suppliers_cents,
     })
-}
-
-fn start_of(d: NaiveDate) -> chrono::DateTime<Utc> {
-    d.and_hms_opt(0, 0, 0).expect("midnight exists").and_utc()
 }
 
 /// Per category key: its name and its running total.
@@ -451,23 +448,23 @@ fn sorted_totals(map: CategorySums) -> Vec<CategoryTotal> {
     list
 }
 
-/// Profit and loss for a period: sales less returns and what the sold items cost, plus other income, less
-/// running costs and staff pay. A cost counts on its own date whether or not it is paid yet; supplier stock
-/// payments, owner drawings, cash moves and loan repayments are not costs (see `ReportGroup`).
+/// Profit and loss for a period of shop days: sales less returns and what the items and jobs had cost (see
+/// `reports::service::gross_profit`), plus other income, less running costs and staff pay. A cost counts on
+/// its own date whether or not it is paid yet; supplier stock payments, owner drawings, cash moves and loan
+/// repayments are not costs (see `ReportGroup`).
 pub async fn profit_loss(db: &Db, from: &str, to: &str) -> AppResult<ProfitLossResponse> {
     let (start, end) = parse_range(from, to)?;
     let after_end = end
         .succ_opt()
         .ok_or_else(|| AppError::validation("Please pick a valid end date."))?;
-    let (sales_cents, cost_of_goods_cents, refunds_cents) =
-        reports::service::monthly_profit::sales_cost_and_refunds(
-            db,
-            start_of(start),
-            start_of(after_end),
-        )
-        .await?;
-    let net_sales_cents = sales_cents - refunds_cents;
-    let gross_profit_cents = net_sales_cents - cost_of_goods_cents;
+    let events = reports::service::gross_profit::events_between(
+        db,
+        shop_midnight(start),
+        shop_midnight(after_end),
+    )
+    .await?;
+    let sold = reports::service::gross_profit::totals(&events);
+    let gross_profit_cents = sold.gross_profit_cents();
 
     let mut income = CategorySums::new();
     for row in incomes::service::rows_between(db, from, to).await? {
@@ -512,10 +509,10 @@ pub async fn profit_loss(db: &Db, from: &str, to: &str) -> AppResult<ProfitLossR
     Ok(ProfitLossResponse {
         from: day(start),
         to: day(end),
-        sales_cents,
-        refunds_cents,
-        net_sales_cents,
-        cost_of_goods_cents,
+        sales_cents: sold.sales_cents,
+        refunds_cents: sold.refunds_cents,
+        net_sales_cents: sold.net_sales_cents(),
+        cost_of_goods_cents: sold.cost_cents,
         gross_profit_cents,
         other_income,
         other_income_cents,

@@ -136,6 +136,8 @@ pub struct InventoryValuationResponse {
 pub struct MonthlyProfitDayEntry {
     pub date: String,
     pub revenue_cents: i64,
+    /// Given back by returns made that day, net of their exchanges.
+    pub refunds_cents: i64,
     pub cogs_cents: i64,
     pub gross_profit_cents: i64,
     pub commissions_cents: i64,

@@ -153,22 +153,19 @@ pub(crate) async fn aggregate_employee_commissions(
             let start_iso = start.to_rfc3339();
             let end_iso = end.to_rfc3339();
 
-            let (filter_repair_clause, filter_print_clause) = match filter_employee_key {
-                Some(k) => (
-                    format!(" AND assigned_employee_id = '{k}'"),
-                    format!(" AND assigned_employee_id = '{k}'"),
-                ),
-                None => ("".to_string(), "".to_string()),
+            let employee_clause = match filter_employee_key {
+                Some(_) => " AND assigned_employee_id = ?",
+                None => "",
             };
 
             let repair_query = format!(
-                "SELECT * FROM repairs WHERE deleted_at IS NULL AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ?{filter_repair_clause}"
+                "SELECT * FROM repairs WHERE deleted_at IS NULL AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ?{employee_clause}"
             );
-            let repair_rows = sqlx::query(&repair_query)
-                .bind(&start_iso)
-                .bind(&end_iso)
-                .fetch_all(pool)
-                .await?;
+            let mut repair_select = sqlx::query(&repair_query).bind(&start_iso).bind(&end_iso);
+            if let Some(key) = filter_employee_key {
+                repair_select = repair_select.bind(key);
+            }
+            let repair_rows = repair_select.fetch_all(pool).await?;
             for row in repair_rows {
                 let doc = map_sqlite_row_to_document(&row);
                 accumulate(
@@ -181,13 +178,13 @@ pub(crate) async fn aggregate_employee_commissions(
             }
 
             let print_query = format!(
-                "SELECT * FROM print_jobs WHERE deleted_at IS NULL AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ?{filter_print_clause}"
+                "SELECT * FROM print_jobs WHERE deleted_at IS NULL AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ?{employee_clause}"
             );
-            let print_rows = sqlx::query(&print_query)
-                .bind(&start_iso)
-                .bind(&end_iso)
-                .fetch_all(pool)
-                .await?;
+            let mut print_select = sqlx::query(&print_query).bind(&start_iso).bind(&end_iso);
+            if let Some(key) = filter_employee_key {
+                print_select = print_select.bind(key);
+            }
+            let print_rows = print_select.fetch_all(pool).await?;
             for row in print_rows {
                 let doc = map_sqlite_row_to_document(&row);
                 accumulate(

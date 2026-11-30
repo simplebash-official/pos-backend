@@ -14,6 +14,7 @@ pub(crate) use cash_categories_service::category_for_movement;
 use cash_categories_service::clean_name;
 #[cfg(test)]
 use cash_categories_service::clean_name_si;
+pub(crate) use cash_categories_service::creatable_kinds;
 pub use cash_categories_service::create_category;
 pub(crate) use cash_categories_service::display_names;
 pub use cash_categories_service::ensure_system_categories;

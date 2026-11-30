@@ -11,6 +11,7 @@ use axum::http::{Request, StatusCode};
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use serde_json::{Value, json};
 use simplebash_pos_backend::core::constants::roles;
+use simplebash_pos_backend::core::utils::shop_day;
 use simplebash_pos_backend::domain::cash_categories::category_key;
 use simplebash_pos_backend::domain::sessions::CashMovementType;
 use simplebash_pos_backend::domain::users::Role;
@@ -61,10 +62,7 @@ fn cat(t: CashMovementType, name: &str) -> String {
 }
 
 fn today() -> String {
-    chrono::Utc::now()
-        .date_naive()
-        .format("%Y-%m-%d")
-        .to_string()
+    shop_day(chrono::Utc::now()).format("%Y-%m-%d").to_string()
 }
 
 fn account<'a>(body: &'a Value, kind: &str) -> &'a Value {

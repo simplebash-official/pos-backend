@@ -69,6 +69,7 @@ pub(crate) async fn restore_backup(
         super::print_job_status_upgrade::upgrade_pre_print_job_status_backup(&mut backup.tables);
         super::print_job_items_upgrade::upgrade_pre_print_job_items_backup(&mut backup.tables);
         super::ticket_billing_upgrade::upgrade_pre_ticket_billing_backup(&mut backup.tables);
+        super::job_cost_history_upgrade::upgrade_pre_job_cost_history_backup(&mut backup.tables);
 
         if backup.version != BACKUP_SCHEMA_VERSION {
             return Err(AppError::validation(format!(

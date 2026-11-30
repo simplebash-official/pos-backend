@@ -1,3 +1,4 @@
+use crate::core::utils::shop_local;
 use crate::domain::billing::{CreditNote, Invoice, ItemCondition, ItemDisposition};
 use crate::domain::quotations::Quotation;
 use crate::domain::sessions::ZReportResponse;
@@ -112,7 +113,9 @@ fn disposition_label(disposition: Option<ItemDisposition>) -> &'static str {
 pub(crate) fn build_credit_note_data(credit_note: &CreditNote, invoice: Option<&Invoice>) -> Value {
     let empty_shop = json!({});
     let shop = invoice.map_or(&empty_shop, |inv| &inv.shop_profile_snapshot);
-    let formatted_date = credit_note.created_at.format("%d %b %Y").to_string();
+    let formatted_date = shop_local(credit_note.created_at)
+        .format("%d %b %Y")
+        .to_string();
     let cashier_name = credit_note.cashier_name_snapshot.clone();
     let customer_name = credit_note
         .customer_name_snapshot
@@ -192,7 +195,7 @@ pub(crate) fn build_quotation_data(quotation: &Quotation, shop: &Value) -> Value
     let mut data = json!({
         "logoUrl": shop_field_or_empty(shop, "logoBase64"),
         "quotationNumber": quotation.quotation_number,
-        "formattedDate": quotation.created_at.format("%d %b %Y").to_string(),
+        "formattedDate": shop_local(quotation.created_at).format("%d %b %Y").to_string(),
         "validUntil": valid_until,
         "isCancelled": quotation.status == crate::domain::quotations::STATUS_CANCELLED,
         "customerName": quotation.customer_name,
@@ -283,12 +286,11 @@ pub(crate) fn build_thermal_receipt_data(
 /// documented in `doc_temp_ZRep0rtV1Std000.schema.json`.
 pub(crate) fn build_z_report_data(report: &ZReportResponse, shop: &Value) -> Value {
     let session = &report.session;
-    let opened_at = session.opened_at.format("%d %b %Y %H:%M").to_string();
-    let closed_at = session
-        .closed_at
-        .map(|dt| dt.format("%d %b %Y %H:%M").to_string())
-        .unwrap_or_default();
-    let generated_at = report.generated_at.format("%d %b %Y %H:%M").to_string();
+    let moment =
+        |at: chrono::DateTime<chrono::Utc>| shop_local(at).format("%d %b %Y %H:%M").to_string();
+    let opened_at = moment(session.opened_at);
+    let closed_at = session.closed_at.map(moment).unwrap_or_default();
+    let generated_at = moment(report.generated_at);
 
     let payment_methods: Vec<Value> = report
         .payment_methods
@@ -330,7 +332,7 @@ pub(crate) fn build_z_report_data(report: &ZReportResponse, shop: &Value) -> Val
                 "reason": cm.custom_label.clone().unwrap_or_else(|| cm.category_name.clone()),
                 "recipientOrSource": cm.payee_name.clone().unwrap_or_default(),
                 "recordedByNameSnapshot": cm.recorded_by_name_snapshot,
-                "createdAt": cm.created_at.format("%d %b %Y %H:%M").to_string(),
+                "createdAt": moment(cm.created_at),
             })
         })
         .collect();
@@ -407,8 +409,9 @@ pub(crate) fn build_z_report_data(report: &ZReportResponse, shop: &Value) -> Val
 }
 
 pub(super) fn formatted_date_time(invoice: &Invoice) -> (String, String) {
-    let formatted_date = invoice.created_at.format("%d %b %Y").to_string();
-    let formatted_time = invoice.created_at.format("%H:%M").to_string();
+    let issued = shop_local(invoice.created_at);
+    let formatted_date = issued.format("%d %b %Y").to_string();
+    let formatted_time = issued.format("%H:%M").to_string();
     (formatted_date, formatted_time)
 }
 

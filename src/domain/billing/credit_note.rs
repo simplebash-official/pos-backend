@@ -2,7 +2,7 @@
 
 use super::invoice::InvoiceItem;
 use super::sale::CreateSaleItemRequest;
-use crate::domain::inventory::BatchAllocation;
+use crate::domain::inventory::{BatchAllocation, allocated_cost_cents};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -256,6 +256,25 @@ pub struct CreditNoteItem {
     /// back for a restockable condition; voiding the credit note takes them
     /// out of these same batches again.
     pub batch_allocations: Vec<BatchAllocation>,
+}
+
+impl CreditNoteItem {
+    /// The cost that came back to the shop with this line: that of the units returned to the
+    /// shelf. Only a product in a sellable condition goes back; damaged goods, goods still
+    /// waiting for inspection and returned job work give nothing back. Call it on the effective
+    /// item (`apply_resolution`) for a line decided after inspection.
+    #[must_use]
+    pub fn restocked_cost_cents(&self) -> i64 {
+        let sellable = matches!(
+            self.condition,
+            ItemCondition::Resalable | ItemCondition::OpenBoxDiscount
+        );
+        if sellable && self.product_key.is_some() {
+            allocated_cost_cents(&self.batch_allocations)
+        } else {
+            0
+        }
+    }
 }
 
 /// Query parameters for listing and filtering credit note records.
