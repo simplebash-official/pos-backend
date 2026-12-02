@@ -141,7 +141,9 @@ pub async fn apply_batch(db: &Db, config: &Config, req: ApplyRequest) -> AppResu
             .bind(cursor)
             .execute(&mut *tx)
             .await?;
-            if req.mode == ApplyMode::Bootstrap {
+            // The desktop sends later snapshot pages as `incremental`, and only the final page
+            // carries the cloud's flag, so key off the flag and not the page's mode.
+            if req.setup_completed.is_some() {
                 adopt_cloud_setup(&mut tx, config, req.setup_completed, req.sample_data_loaded)
                     .await?;
             }

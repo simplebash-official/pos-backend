@@ -415,6 +415,34 @@ async fn a_half_downloaded_shop_is_not_marked_as_set_up() {
     assert_eq!(setup_status(&joining).await["setupCompleted"], true);
 }
 
+/// The desktop sends every snapshot page after the first as `incremental`, and only the last
+/// page carries the cloud's flag: a shop of more than one page must still be marked set up.
+#[tokio::test]
+async fn a_shop_downloaded_over_several_pages_still_completes_setup() {
+    let changes = cloud_shop_with_admin().await;
+    let (rest, users) = split_users_last(&changes);
+
+    let joining = Device::new().await;
+    joining
+        .sync(
+            "POST",
+            "/api/sync/apply",
+            Some(json!({ "mode": "bootstrap", "changes": rest })),
+        )
+        .await;
+    joining
+        .sync(
+            "POST",
+            "/api/sync/apply",
+            Some(json!({
+                "mode": "incremental", "changes": users,
+                "advanceCursorTo": 9, "setupCompleted": true
+            })),
+        )
+        .await;
+    assert_eq!(setup_status(&joining).await["setupCompleted"], true);
+}
+
 #[tokio::test]
 async fn downloading_a_shop_without_an_admin_leaves_the_setup_to_the_owner() {
     let cloud = Device::new().await;
