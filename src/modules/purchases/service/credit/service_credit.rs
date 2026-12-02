@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
+use crate::core::utils::shop_day;
 use crate::domain::inventory::PaginationMeta;
 use crate::domain::supplier_credits::{
     CreateSupplierCreditRequest, SupplierCredit, SupplierCreditListQuery,
@@ -103,7 +104,9 @@ pub(crate) async fn credits_of_supplier(
         .into_iter()
         .map(|c| {
             (
-                c.created_at.to_chrono().format("%Y-%m-%d").to_string(),
+                shop_day(c.created_at.to_chrono())
+                    .format("%Y-%m-%d")
+                    .to_string(),
                 c.amount_cents,
             )
         })

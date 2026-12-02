@@ -1,5 +1,6 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
+use crate::core::utils::shop_day;
 use crate::domain::inventory::PaginationMeta;
 use crate::domain::purchases::{
     ProductSummary, Purchase, PurchaseListQuery, PurchaseListResponse, SupplierSummary,
@@ -19,7 +20,9 @@ pub(crate) async fn costs_of_supplier(
     db: &Db,
     supplier_key: &str,
 ) -> AppResult<Vec<(String, i64)>> {
-    let day = |date: mongodb::bson::DateTime| date.to_chrono().format("%Y-%m-%d").to_string();
+    // The shop's day, not the UTC day: balances compare it with a shop-day opening date.
+    let day =
+        |date: mongodb::bson::DateTime| shop_day(date.to_chrono()).format("%Y-%m-%d").to_string();
     let mut costs: Vec<(String, i64)> = repository::list_purchases_by_supplier(db, supplier_key)
         .await?
         .into_iter()
