@@ -342,7 +342,7 @@ async fn a_print_job_goes_received_in_production_ready_delivered_and_no_other_wa
     let key = created["data"]["key"].as_str().expect("the job has a key");
 
     // "In production" is stored as in_repair, the value the dashboard already counts.
-    for next in ["in_repair", "ready", "delivered"] {
+    for next in ["in_repair", "ready"] {
         let (status, updated) = send_authed(
             &app.router,
             "PATCH",
@@ -354,6 +354,37 @@ async fn a_print_job_goes_received_in_production_ready_delivered_and_no_other_wa
         assert_eq!(status, StatusCode::OK, "{next}: {updated}");
         assert_eq!(updated["data"]["status"], next);
     }
+
+    // A ready job is handed back with its bill.
+    let (status, sold) = send_authed(
+        &app.router,
+        "POST",
+        "/api/billing/sales",
+        Some(json!({
+            "staff": { "cashierName": "Cashier Kamal" },
+            "customer": { "customerKey": created["data"]["customerKey"] },
+            "items": [{ "quantity": 1, "discountCents": 0, "sourceType": "print",
+                        "sourceTicketKey": key, "handover": "now" }],
+            "payment": { "paymentMethod": "cash", "isCredit": false,
+                         "amountReceivedCents": 240000 },
+            "shopProfileSnapshot": { "tradingName": "Print Test Shop" },
+        })),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "Body: {sold}");
+    let (_, delivered) = send_authed(
+        &app.router,
+        "GET",
+        &format!("/api/print-jobs/{key}"),
+        None,
+        &token,
+    )
+    .await;
+    assert_eq!(
+        delivered["data"]["status"], "delivered",
+        "Body: {delivered}"
+    );
 
     // `diagnosing` belongs to repairs and `in_progress` was never a print job status.
     for refused in ["diagnosing", "in_progress"] {

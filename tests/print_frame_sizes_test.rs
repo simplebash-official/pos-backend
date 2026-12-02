@@ -463,12 +463,12 @@ async fn a_handed_back_job_keeps_its_frames(
     narrow: &str,
 ) {
     let one = format!("{JOBS}/{job}");
-    let delivered = ok(
+    let ready = ok(
         app,
         "PATCH",
         &one,
         Some(json!({
-            "status": "delivered",
+            "status": "ready",
             "items": [{
                 "description": "Framing", "quantity": 1,
                 "source": { "type": "service", "unitPriceCents": 50_000 },
@@ -478,6 +478,25 @@ async fn a_handed_back_job_keeps_its_frames(
         &tokens.staff,
     )
     .await;
+    // Billed and handed over in one step.
+    ok(
+        app,
+        "POST",
+        "/api/billing/sales",
+        Some(json!({
+            "staff": { "cashierName": "Cashier Kamal" },
+            "customer": { "customerKey": ready["customerKey"] },
+            "items": [{ "quantity": 1, "discountCents": 0, "sourceType": "print",
+                        "sourceTicketKey": job, "handover": "now" }],
+            "payment": { "paymentMethod": "cash", "isCredit": false,
+                         "amountReceivedCents": 50_000 },
+            "shopProfileSnapshot": { "tradingName": "Frame Test Shop" },
+        })),
+        &tokens.staff,
+    )
+    .await;
+    let delivered = ok(app, "GET", &one, None, &tokens.staff).await;
+    assert_eq!(delivered["status"], "delivered", "{delivered}");
     assert_eq!(delivered["frames"][0]["quantity"], 3);
     assert_eq!(delivered["priceCents"], 50_000, "only the item is charged");
     refused(

@@ -58,20 +58,29 @@ async fn the_commission_report_filter_is_a_value_not_sql() {
     let app = common::spawn_app_sqlite().await;
     let shop = Shop::new(&app).await;
     let customer = common::register_customer(&app, "Kamal Perera", "0771234567").await;
-    shop.ok(
-        "POST",
-        "/api/print-jobs",
-        Some(json!({
-            "customer": { "customerKey": customer },
-            "jobType": "mug",
-            "quantity": 1,
-            "status": "delivered",
-            "items": [{
-                "description": "Mug", "quantity": 1,
-                "warranty": { "coverage": { "kind": "none" } },
-                "source": { "type": "service", "unitPriceCents": 1_000, "unitCostCents": 400 },
-            }],
-        })),
+    let job = shop
+        .ok(
+            "POST",
+            "/api/print-jobs",
+            Some(json!({
+                "customer": { "customerKey": customer },
+                "jobType": "mug",
+                "quantity": 1,
+                "status": "ready",
+                "items": [{
+                    "description": "Mug", "quantity": 1,
+                    "warranty": { "coverage": { "kind": "none" } },
+                    "source": { "type": "service", "unitPriceCents": 1_000, "unitCostCents": 400 },
+                }],
+            })),
+        )
+        .await;
+    shop.sell_to(
+        &customer,
+        json!([{
+            "sourceType": "print", "sourceTicketKey": job["key"], "handover": "now",
+            "name": "Mug", "unitPriceCents": 1_000, "quantity": 1, "discountCents": 0,
+        }]),
     )
     .await;
 

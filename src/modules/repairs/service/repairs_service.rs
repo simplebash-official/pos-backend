@@ -9,7 +9,7 @@ use crate::domain::billing::Handover;
 use crate::domain::inventory::StockMovementType;
 use crate::domain::repairs::{
     CreateRepairRequest, Repair, RepairAssignment, RepairItem, RepairKind, RepairListQuery,
-    RepairListResponse, RepairPart, RepairStats, UpdateRepairRequest,
+    RepairListResponse, RepairStats, UpdateRepairRequest,
 };
 use crate::domain::sequences::ReserveSequenceRequest;
 use crate::modules::employees::service::Assignment;
@@ -39,7 +39,8 @@ pub async fn create_repair(
         let priced = price_items(db, body.items, &[], &kind).await?;
         validate_price_required_for_status(&status, &kind, &priced.items)?;
         if status == "delivered" {
-            refuse_handing_back_unbilled_parts(&kind, &priced.items, None)?;
+            // A new job has no bill yet.
+            refuse_handing_back_unbilled(&kind, None)?;
         }
 
         let assignment = body.assignment.unwrap_or_default();
@@ -61,7 +62,6 @@ pub async fn create_repair(
         let ticket_number = next_ticket_number(db, device_id.clone()).await?;
 
         let now = BsonDateTime::now();
-        let delivered_at = (status == "delivered").then_some(now);
         let document = RepairDocument {
             id: None,
             key: generate_id(prefixes::REPAIR),
@@ -84,7 +84,7 @@ pub async fn create_repair(
             split_value,
             billed_invoice_key: None,
             billed_invoice_number: None,
-            delivered_at,
+            delivered_at: None,
             version: 1,
             created_at: now,
             updated_at: now,
@@ -369,12 +369,13 @@ pub(crate) async fn mark_billed(
     .await
 }
 
-/// Cross-module hook, called by `billing::service::sale::void_invoice`: removes the billing mark
-/// the voided invoice left on a repair job, so the job can be billed again. Leaves the status and
-/// the parts alone. Returns whether the job still carried that invoice's mark.
-pub(crate) async fn clear_billed(db: &Db, key: &str, invoice_key: &str) -> AppResult<bool> {
+/// Cross-module hook, called by `billing::service::sale::void_invoice`: takes back what the voided
+/// invoice did to a repair job, while the job still names that invoice. The billing mark goes and a
+/// handed-back job is ready for pickup again, so it can be billed again; any other status is kept.
+/// A job deleted since is left alone. Its parts return with the invoice's stock movements.
+pub(crate) async fn undo_billing(db: &Db, key: &str, invoice_key: &str) -> AppResult<()> {
     crate::core::logging::domain::tracked("repairs.unbilled", async move {
-        repository::clear_billed_stamp(db, key, invoice_key).await
+        repository::undo_billing(db, key, invoice_key).await
     })
     .await
 }
@@ -441,7 +442,7 @@ pub(crate) async fn update_repair(
         let handing_back = status == "delivered" && !was_delivered;
         let taken_back = was_delivered && status != "delivered";
         if handing_back {
-            refuse_handing_back_unbilled_parts(&existing.kind, items, billed_invoice_key)?;
+            refuse_handing_back_unbilled(&existing.kind, billed_invoice_key)?;
         }
 
         let mut set_doc = doc! {
@@ -571,21 +572,17 @@ pub(crate) async fn update_repair(
     .await
 }
 
-/// A job's stock parts leave stock with its invoice, so a job that has parts from stock is handed
-/// back only once it is billed (or by billing it with the hand-over now). Marking an unbilled job
-/// delivered by hand would leave its parts in stock forever.
-fn refuse_handing_back_unbilled_parts(
+/// Every job that costs the customer something leaves the shop on a bill, so it is handed back only
+/// once it is billed (or by billing it with the hand-over now). A warranty rework is free and is
+/// never billed.
+fn refuse_handing_back_unbilled(
     kind: &RepairKind,
-    items: &[RepairItem],
     billed_invoice_key: Option<&str>,
 ) -> AppResult<()> {
-    let has_stock_part = items
-        .iter()
-        .any(|item| matches!(item.part, Some(RepairPart::Stock { .. })));
-    if !kind.is_rework() && has_stock_part && billed_invoice_key.is_none() {
+    if !kind.is_rework() && billed_invoice_key.is_none() {
         return Err(AppError::validation_with_code(
-            "Bill this job to hand it back: its parts from stock leave stock with the invoice.",
-            codes::REPAIR_PART_INVALID,
+            "Bill this job to hand it back.",
+            codes::TICKET_NOT_BILLED,
         ));
     }
     Ok(())
