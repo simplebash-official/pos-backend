@@ -6,6 +6,7 @@ use super::billing_shared::payments;
 use crate::clients::db::Db;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex};
 use crate::core::error::AppResult;
+use crate::core::utils::shop_midnight;
 use crate::modules::billing::model::PaymentDocument;
 use futures_util::TryStreamExt;
 use mongodb::bson::oid::ObjectId;
@@ -139,7 +140,15 @@ pub(crate) async fn list_payments_for_invoice(
     }
 }
 
-/// What customers paid, by method, from `since` (`YYYY-MM-DD`, UTC) on, as
+/// The UTC instant the shop day `since` (`YYYY-MM-DD`) begins; `recorded_at` is a UTC instant, so
+/// comparing it with the bare day would drop the first 5h30 of every shop day.
+fn shop_day_start(since: &str) -> AppResult<chrono::DateTime<chrono::Utc>> {
+    chrono::NaiveDate::parse_from_str(since, "%Y-%m-%d")
+        .map(shop_midnight)
+        .map_err(|_| crate::core::error::AppError::validation("Invalid date."))
+}
+
+/// What customers paid, by method, from the start of shop day `since` (`YYYY-MM-DD`) on, as
 /// `(method, received, refunded)`. A refund is a negative payment row; payments on voided invoices
 /// and deleted payments are left out, like the shift totals.
 ///
@@ -149,6 +158,7 @@ pub(crate) async fn payment_totals_by_method(
     db: &Db,
     since: &str,
 ) -> AppResult<Vec<(String, i64, i64)>> {
+    let from = shop_day_start(since)?;
     let mut totals: std::collections::BTreeMap<String, (i64, i64)> =
         std::collections::BTreeMap::new();
     let mut add = |method: String, amount: i64| {
@@ -161,11 +171,6 @@ pub(crate) async fn payment_totals_by_method(
     };
     match db {
         Db::Mongo(db) => {
-            let from = chrono::NaiveDate::parse_from_str(since, "%Y-%m-%d")
-                .map_err(|_| crate::core::error::AppError::validation("Invalid date."))?
-                .and_hms_opt(0, 0, 0)
-                .expect("midnight exists")
-                .and_utc();
             let voided: std::collections::HashSet<String> = {
                 let mut cursor = invoices(db)
                     .find(
@@ -193,7 +198,7 @@ pub(crate) async fn payment_totals_by_method(
                  WHERE deleted_at IS NULL AND recorded_at >= ?
                    AND invoice_key NOT IN (SELECT key FROM invoices WHERE status = 'voided' OR voided_at IS NOT NULL)",
             )
-            .bind(since)
+            .bind(from.to_rfc3339())
             .fetch_all(pool)
             .await?;
             for row in rows {
@@ -205,4 +210,20 @@ pub(crate) async fn payment_totals_by_method(
         .into_iter()
         .map(|(method, (received, refunded))| (method, received, refunded))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shop_day_starts_at_the_previous_utc_evening() {
+        // 00:00 Sri Lanka (+05:30) on 2 December is 18:30 UTC on 1 December.
+        let start = shop_day_start("2026-12-02").expect("a valid day");
+        assert_eq!(start.to_rfc3339(), "2026-12-01T18:30:00+00:00");
+        // A payment at 00:10 shop time (18:40 UTC the day before) falls inside the day.
+        let payment = "2026-12-01T18:40:00+00:00";
+        assert!(payment >= start.to_rfc3339().as_str());
+        assert!(shop_day_start("nope").is_err());
+    }
 }
