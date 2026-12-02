@@ -561,31 +561,40 @@ pub(crate) async fn stamp_billed(
     }
 }
 
-/// Removes the billing mark from a job, but only while it still names `invoice_key`, so voiding an
-/// old invoice never erases the mark of a newer one. Returns whether a mark was removed.
-pub(crate) async fn clear_billed_stamp(db: &Db, key: &str, invoice_key: &str) -> AppResult<bool> {
+/// While the job still names `invoice_key` (so voiding an old invoice never touches the mark of a
+/// newer one), removes the billing mark and, when the job was handed back, makes it `ready` with no
+/// hand-back time, in one write. Does nothing to a deleted job or one that names another invoice.
+pub(crate) async fn undo_billing(db: &Db, key: &str, invoice_key: &str) -> AppResult<()> {
     match db {
-        Db::Mongo(db) => Ok(print_jobs(db)
-            .find_one_and_update(
-                doc! {
-                    "key": key,
-                    "deleted_at": { "$exists": false },
-                    "billed_invoice_key": invoice_key,
+        Db::Mongo(db) => {
+            let handed_back = doc! { "$eq": ["$status", "delivered"] };
+            let reopen = vec![doc! {
+                "$set": {
+                    "status": { "$cond": [handed_back.clone(), "ready", "$status"] },
+                    "delivered_at": { "$cond": [handed_back, Bson::Null, "$delivered_at"] },
+                    "billed_invoice_key": Bson::Null,
+                    "billed_invoice_number": Bson::Null,
+                    "updated_at": BsonDateTime::now(),
+                    "version": { "$add": ["$version", 1] },
                 },
-                doc! {
-                    "$set": {
-                        "billed_invoice_key": Bson::Null,
-                        "billed_invoice_number": Bson::Null,
-                        "updated_at": BsonDateTime::now(),
+            }];
+            print_jobs(db)
+                .find_one_and_update(
+                    doc! {
+                        "key": key,
+                        "deleted_at": { "$exists": false },
+                        "billed_invoice_key": invoice_key,
                     },
-                    "$inc": { "version": 1 },
-                },
-            )
-            .await?
-            .is_some()),
+                    reopen,
+                )
+                .await?;
+        }
         Db::Sqlite(pool) => {
-            let res = sqlx::query(
+            // Every right-hand side reads the row as it was before this statement.
+            sqlx::query(
                 "UPDATE print_jobs SET billed_invoice_key = NULL, billed_invoice_number = NULL, \
+                 status = CASE WHEN status = 'delivered' THEN 'ready' ELSE status END, \
+                 delivered_at = CASE WHEN status = 'delivered' THEN NULL ELSE delivered_at END, \
                  version = version + 1, updated_at = ? \
                  WHERE key = ? AND deleted_at IS NULL AND billed_invoice_key = ?",
             )
@@ -594,9 +603,9 @@ pub(crate) async fn clear_billed_stamp(db: &Db, key: &str, invoice_key: &str) ->
             .bind(invoice_key)
             .execute(pool)
             .await?;
-            Ok(res.rows_affected() > 0)
         }
     }
+    Ok(())
 }
 
 /// Everything `service::get_print_job_stats` needs from `print_jobs`,

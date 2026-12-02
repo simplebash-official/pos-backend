@@ -187,15 +187,6 @@ pub(crate) async fn resolve_sale_item(
                         ),
                     ));
                 }
-                if ticket.status == "delivered" {
-                    return Err(AppError::conflict(
-                        codes::INVALID_JOB_STATUS,
-                        format!(
-                            "Repair ticket {} has already been handed back",
-                            ticket.ticket_number
-                        ),
-                    ));
-                }
                 if ticket.items.is_empty() {
                     return Err(AppError::validation_with_code(
                         format!(
@@ -203,6 +194,15 @@ pub(crate) async fn resolve_sale_item(
                             ticket.ticket_number
                         ),
                         codes::REPAIR_PRICE_REQUIRED,
+                    ));
+                }
+                if ticket.status != "ready" {
+                    return Err(AppError::conflict(
+                        codes::INVALID_JOB_STATUS,
+                        format!(
+                            "Repair ticket {} can be billed only when it is ready for pickup",
+                            ticket.ticket_number
+                        ),
                     ));
                 }
                 // A part sold in the meantime stops the sale before anything is written.
@@ -275,15 +275,6 @@ pub(crate) async fn resolve_sale_item(
                         ),
                     ));
                 }
-                if ticket.status == "delivered" {
-                    return Err(AppError::conflict(
-                        codes::INVALID_JOB_STATUS,
-                        format!(
-                            "Print job {} has already been handed back",
-                            ticket.ticket_number
-                        ),
-                    ));
-                }
                 if ticket.items.is_empty() {
                     return Err(AppError::validation_with_code(
                         format!(
@@ -291,6 +282,15 @@ pub(crate) async fn resolve_sale_item(
                             ticket.ticket_number
                         ),
                         codes::PRINT_JOB_PRICE_REQUIRED,
+                    ));
+                }
+                if ticket.status != "ready" {
+                    return Err(AppError::conflict(
+                        codes::INVALID_JOB_STATUS,
+                        format!(
+                            "Print job {} can be billed only when it is ready for pickup",
+                            ticket.ticket_number
+                        ),
                     ));
                 }
                 print_jobs::service::check_parts_in_stock(db, &ticket).await?;
@@ -446,12 +446,11 @@ pub(crate) async fn resolve_sale_items(
 /// `status: Voided` with a mandatory reason and audit trail. This is the
 /// single "invalidated after the fact" action — see
 /// `InvoiceStatus::Voided`'s doc comment for why there is no separate
-/// zero-impact "Cancelled" status in this codebase. Does **not** touch
-/// repair/print-job ticket status (ambiguous what "un-delivering" a ticket
-/// should mean — flagged as a warning for manual follow-up instead); it only
-/// removes the billing mark the invoice left on the ticket, so it can be billed again and
-/// refuses to run at all if any payment beyond the original sale-time one
-/// has been recorded (reversing partial credit repayments is out of scope
+/// zero-impact "Cancelled" status in this codebase. A repair or print job on
+/// the invoice can be billed again: its billing mark is removed, a handed-back
+/// job is ready for pickup again, and the parts the invoice took return to
+/// stock. Refuses to run at all if any payment beyond the original sale-time
+/// one has been recorded (reversing partial credit repayments is out of scope
 /// for this version).
 pub async fn void_invoice(
     db: &Db,
@@ -525,22 +524,16 @@ pub async fn void_invoice(
         for item in &existing.items {
             if item.source_type != "retail" {
                 if let Some(ticket_key) = item.source_ticket_key.as_deref() {
-                    let cleared = if item.source_type == "repair" {
-                        repairs::service::clear_billed(db, ticket_key, &existing.key).await
+                    let undone = if item.source_type == "repair" {
+                        repairs::service::undo_billing(db, ticket_key, &existing.key).await
                     } else {
-                        print_jobs::service::clear_billed(db, ticket_key, &existing.key).await
+                        print_jobs::service::undo_billing(db, ticket_key, &existing.key).await
                     };
-                    match cleared {
-                        Ok(_) => warnings.push(format!(
-                            "Invoice voided: '{}' can be billed again, but its status and any \
-                             parts used were not reverted and may need manual review",
+                    if let Err(err) = undone {
+                        warnings.push(format!(
+                            "Invoice voided, but '{}' could not be made ready to bill again: {err}",
                             item.name
-                        )),
-                        Err(err) => warnings.push(format!(
-                            "Invoice voided, but the billing mark on '{}' could not be \
-                             removed: {err}",
-                            item.name
-                        )),
+                        ));
                     }
                 }
                 continue;
@@ -590,6 +583,22 @@ pub async fn void_invoice(
         {
             warnings.push(format!(
                 "Units given as warranty replacements could not be put back in stock: {err}"
+            ));
+        }
+
+        if existing
+            .items
+            .iter()
+            .any(|item| matches!(item.source_type.as_str(), "repair" | "print"))
+            && let Err(err) = inventory::service::job_parts::return_job_parts(
+                db,
+                &existing.key,
+                &existing.invoice_number,
+            )
+            .await
+        {
+            warnings.push(format!(
+                "Parts used by jobs on this bill could not all be put back in stock: {err}"
             ));
         }
 

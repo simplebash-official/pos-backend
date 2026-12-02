@@ -109,8 +109,15 @@ async fn ready_made_service(app: &common::TestApp, uri: &str, price: &str, cost:
     assert!(listed[0].get(cost).is_none(), "{listed}");
 }
 
-/// Bills one ticket and returns the invoice line's recorded unit cost.
+/// Marks one ticket ready, bills it and returns the invoice line's recorded unit cost.
 async fn billed_unit_cost(app: &common::TestApp, customer: &str, kind: &str, key: &str) -> Value {
+    let collection = match kind {
+        "repair" => "repairs",
+        "print" => "print-jobs",
+        other => panic!("{other} is not a kind of ticket"),
+    };
+    let uri = format!("/api/{collection}/{key}");
+    ok(app, "PATCH", &uri, Some(json!({ "status": "ready" }))).await;
     let invoice = ok(
         app,
         "POST",

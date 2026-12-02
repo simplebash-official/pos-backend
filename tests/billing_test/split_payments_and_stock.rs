@@ -31,6 +31,7 @@ async fn seed_repair(app: &common::TestApp) -> SeededRepair {
             "customer": { "customerKey": customer_key },
             "deviceModel": "iPhone 14",
             "issueDescription": "Cracked screen",
+            "status": "ready",
             "items": [{ "description": "Repair work", "laborCents": 850000, "warranty": { "coverage": { "kind": "none" } } }],
         })),
         &token,

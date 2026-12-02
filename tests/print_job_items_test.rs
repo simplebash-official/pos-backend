@@ -585,7 +585,16 @@ async fn bill_then_hand_back(app: &common::TestApp, shop: &Shop, key: &str) -> V
         &uri,
         Some(json!({ "status": "delivered" })),
         &shop.staff,
-        (StatusCode::BAD_REQUEST, "PRINT_JOB_PART_INVALID"),
+        (StatusCode::BAD_REQUEST, "TICKET_NOT_BILLED"),
+    )
+    .await;
+    // Only a job that is ready for pickup is billed.
+    ok(
+        app,
+        "PATCH",
+        &uri,
+        Some(json!({ "status": "ready" })),
+        &shop.staff,
     )
     .await;
     let price = shop.read(app, key).await["priceCents"]
@@ -826,14 +835,9 @@ async fn rejected_claim_becomes_a_paid_print_job(
 
 /// A covered serialized line billed with the hand-over now, then wholly refunded.
 async fn a_refunded_print_line_loses_its_warranties(app: &common::TestApp, shop: &Shop) {
-    let created = ok(
-        app,
-        "POST",
-        "/api/print-jobs",
-        Some(shop.job(json!([shop.framed(&shop.serials[1], 1, months(6))]))),
-        &shop.staff,
-    )
-    .await;
+    let mut job = shop.job(json!([shop.framed(&shop.serials[1], 1, months(6))]));
+    job["status"] = json!("ready");
+    let created = ok(app, "POST", "/api/print-jobs", Some(job), &shop.staff).await;
     let key = text(&created["key"]);
     let sold = ok(
         app,
