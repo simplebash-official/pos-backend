@@ -11,7 +11,8 @@ use crate::domain::customers::Customer;
 use crate::domain::inventory::StockMovementType;
 use crate::domain::print_jobs::{
     CreatePrintJobRequest, PrintJob, PrintJobAssignment, PrintJobFrame, PrintJobItem, PrintJobKind,
-    PrintJobListQuery, PrintJobListResponse, PrintJobStats, UpdatePrintJobRequest,
+    PrintJobListQuery, PrintJobListResponse, PrintJobStats, PrintJobType, UnknownPrintJobType,
+    UpdatePrintJobRequest,
 };
 use crate::domain::sequences::ReserveSequenceRequest;
 use crate::modules::employees::service::Assignment;
@@ -384,9 +385,12 @@ pub async fn list_print_jobs(db: &Db, query: PrintJobListQuery) -> AppResult<Pri
         let mut or_clauses = vec![
             doc! { "ticket_number": { "$regex": pattern.clone() } },
             doc! { "customer_name": { "$regex": pattern.clone() } },
-            doc! { "customer_phone": { "$regex": pattern.clone() } },
-            doc! { "job_type": { "$regex": pattern } },
+            doc! { "customer_phone": { "$regex": pattern } },
         ];
+        // A job type is searched by the name the shop reads, not by its stored code.
+        or_clauses.extend(
+            PrintJobType::matching(search.trim()).map(|kind| doc! { "job_type": kind.code() }),
+        );
 
         let digits: String = search.chars().filter(|c| c.is_ascii_digit()).collect();
         if let Ok(num) = digits.parse::<u64>() {
@@ -809,26 +813,16 @@ fn clean_note(typed: &str) -> AppResult<Option<String>> {
     Ok((!note.is_empty()).then(|| note.to_string()))
 }
 
-const VALID_JOB_TYPES: &[&str] = &[
-    "mug",
-    "t-shirt",
-    "handbill",
-    "banner",
-    "photo-framing",
-    "custom",
-];
-
 pub(super) fn validate_job_type(job_type: &str) -> AppResult<()> {
-    if VALID_JOB_TYPES.contains(&job_type) {
-        Ok(())
-    } else {
-        Err(AppError::validation_with_code(
+    match job_type.parse::<PrintJobType>() {
+        Ok(_) => Ok(()),
+        Err(UnknownPrintJobType) => Err(AppError::validation_with_code(
             format!(
                 "Invalid job type '{job_type}'. Must be one of: {}",
-                VALID_JOB_TYPES.join(", ")
+                PrintJobType::ALL.map(PrintJobType::code).join(", ")
             ),
             codes::INVALID_JOB_TYPE,
-        ))
+        )),
     }
 }
 

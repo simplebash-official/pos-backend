@@ -17,9 +17,11 @@ use crate::clients::sqlite::map_sqlite_row_to_document;
 
 use crate::core::calculations::{commission_cents, job_profit_cents};
 
-use crate::core::error::AppResult;
+use crate::core::error::{AppError, AppResult};
 
 use crate::domain::employees::EmployeeEarningRecord;
+
+use crate::domain::print_jobs::print_job_title;
 
 use crate::modules::reports::repository::commissions::{JobMoney, job_money};
 
@@ -77,6 +79,14 @@ fn to_record(
     })
 }
 
+/// What a print job is called in the list: the name of its type.
+fn print_description(doc: &Document) -> AppResult<String> {
+    let job_type = doc
+        .get_str("job_type")
+        .map_err(|err| AppError::internal(format!("a print job has no job type: {err}")))?;
+    Ok(print_job_title(job_type)?.to_string())
+}
+
 /// Every completed/delivered repair and print job assigned to `employee_key`
 /// within `[start, end)`, newest first.
 pub(crate) async fn list_employee_earnings(
@@ -124,8 +134,7 @@ pub(crate) async fn list_employee_earnings(
                 .sort(doc! { "created_at": -1 })
                 .await?;
             while let Some(doc) = cursor.try_next().await? {
-                let description = doc.get_str("job_type").unwrap_or_default().to_string();
-                records.push(to_record(&doc, "print", description)?);
+                records.push(to_record(&doc, "print", print_description(&doc)?)?);
             }
         }
         Db::Sqlite(pool) => {
@@ -157,8 +166,7 @@ pub(crate) async fn list_employee_earnings(
                 .await?;
             for row in print_rows {
                 let doc = map_sqlite_row_to_document(&row);
-                let description = doc.get_str("job_type").unwrap_or_default().to_string();
-                records.push(to_record(&doc, "print", description)?);
+                records.push(to_record(&doc, "print", print_description(&doc)?)?);
             }
         }
     }

@@ -2,13 +2,14 @@ use super::reminders_raw::RemindersRaw;
 use crate::clients::db::Db;
 use crate::clients::sqlite::map_sqlite_row_to_document;
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
-use crate::core::error::AppResult;
+use crate::core::error::{AppError, AppResult};
+use crate::domain::print_jobs::print_job_title;
 use crate::domain::reports::{ReminderEntry, ReminderKind};
 use crate::modules::reports::repository::commissions::job_money;
 use chrono::{NaiveDate, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::oid::ObjectId;
-use mongodb::bson::{Document, doc};
+use mongodb::bson::{Bson, Document, doc};
 use sqlx::Row;
 use std::collections::HashMap;
 
@@ -41,6 +42,17 @@ fn classify(days: i64, due_within_days: i64) -> Option<Bucket> {
 pub(super) enum Bucket {
     Overdue,
     DueSoon,
+}
+
+/// How many were ordered: a 32-bit number in MongoDB, a 64-bit one in a SQLite row.
+fn print_quantity(doc: &Document, key: &str) -> AppResult<i64> {
+    match doc.get("quantity") {
+        Some(Bson::Int32(quantity)) => Ok(i64::from(*quantity)),
+        Some(Bson::Int64(quantity)) => Ok(*quantity),
+        _ => Err(AppError::internal(format!(
+            "print job {key} has no quantity"
+        ))),
+    }
 }
 
 /// Merges the credit and job reminders worked out here with `late_claims` (warranty claims
@@ -258,9 +270,11 @@ pub(crate) async fn list_reminders(
             let title = if is_repair {
                 doc.get_str("device_model").unwrap_or_default().to_string()
             } else {
-                let job_type = doc.get_str("job_type").unwrap_or_default();
-                let qty = doc.get_i32("quantity").unwrap_or(0);
-                format!("{job_type} x{qty}")
+                let kind = print_job_title(doc.get_str("job_type").map_err(|err| {
+                    AppError::internal(format!("print job {key} has no job type: {err}"))
+                })?)?;
+                let qty = print_quantity(&doc, &key)?;
+                format!("{kind} x{qty}")
             };
             let customer_name = doc.get_str("customer_name").ok().map(String::from);
             let entry = ReminderEntry {
