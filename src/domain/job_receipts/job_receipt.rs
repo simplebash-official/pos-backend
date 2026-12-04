@@ -6,6 +6,7 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::domain::print_jobs::PrintJob;
 use crate::domain::print_jobs::PrintJobFrame;
+use crate::domain::print_jobs::print_job_title;
 use crate::domain::repairs::Repair;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -162,21 +163,6 @@ pub struct JobReceiptSource {
     pub job: JobReceiptJob,
 }
 
-/// The print job type as the receipt names it. The stored type is one of a fixed set.
-fn print_job_title(job_type: &str) -> AppResult<&'static str> {
-    match job_type {
-        "mug" => Ok("Mug"),
-        "t-shirt" => Ok("T-shirt"),
-        "handbill" => Ok("Handbill"),
-        "banner" => Ok("Banner"),
-        "photo-framing" => Ok("Photo & Framing"),
-        "custom" => Ok("Custom print"),
-        other => Err(AppError::internal(format!(
-            "print job is stored with the unknown type `{other}`"
-        ))),
-    }
-}
-
 impl JobReceiptSource {
     /// A repair job on a slip. A job with no work on it yet has no estimate, and a warranty
     /// rework is free.
@@ -326,15 +312,7 @@ fn total_estimate(jobs: &[JobReceiptJob]) -> AppResult<Option<i64>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{JobReceiptKey, JobReceiptKind, MAX_RECEIPT_JOBS, print_job_title};
-
-    #[test]
-    fn photo_framing_is_named_on_the_receipt() {
-        assert_eq!(
-            print_job_title("photo-framing").ok(),
-            Some("Photo & Framing")
-        );
-    }
+    use super::{JobReceiptKey, JobReceiptKind, MAX_RECEIPT_JOBS};
 
     #[test]
     fn the_jobs_parameter_names_both_kinds_in_order() {

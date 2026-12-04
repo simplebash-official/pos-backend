@@ -10,8 +10,8 @@ use crate::domain::billing::Handover;
 use crate::domain::customers::Customer;
 use crate::domain::inventory::StockMovementType;
 use crate::domain::print_jobs::{
-    CreatePrintJobRequest, PrintItemSource, PrintJob, PrintJobAssignment, PrintJobFrame,
-    PrintJobItem, PrintJobKind, PrintJobListQuery, PrintJobListResponse, PrintJobStats,
+    CreatePrintJobRequest, PrintJob, PrintJobAssignment, PrintJobFrame, PrintJobItem, PrintJobKind,
+    PrintJobListQuery, PrintJobListResponse, PrintJobStats, PrintJobType, UnknownPrintJobType,
     UpdatePrintJobRequest,
 };
 use crate::domain::sequences::ReserveSequenceRequest;
@@ -55,7 +55,8 @@ pub async fn create_print_job(
         let priced = price_items(db, body.items, &[], &kind).await?;
         validate_price_required_for_status(&status, &kind, &priced.items)?;
         if status == "delivered" {
-            refuse_handing_back_unbilled_parts(&kind, &priced.items, None)?;
+            // A new job has no bill yet.
+            refuse_handing_back_unbilled(&kind, None)?;
         }
 
         let assignment = body.assignment.unwrap_or_default();
@@ -158,7 +159,6 @@ async fn insert_job(db: &Db, job: NewJob) -> AppResult<PrintJob> {
     );
 
     let now = BsonDateTime::now();
-    let delivered_at = (job.status == "delivered").then_some(now);
     let document = PrintJobDocument {
         id: None,
         key: generate_id(prefixes::PRINT_JOB),
@@ -182,7 +182,7 @@ async fn insert_job(db: &Db, job: NewJob) -> AppResult<PrintJob> {
         split_value: job.split_value,
         billed_invoice_key: None,
         billed_invoice_number: None,
-        delivered_at,
+        delivered_at: None,
         version: 1,
         created_at: now,
         updated_at: now,
@@ -385,9 +385,12 @@ pub async fn list_print_jobs(db: &Db, query: PrintJobListQuery) -> AppResult<Pri
         let mut or_clauses = vec![
             doc! { "ticket_number": { "$regex": pattern.clone() } },
             doc! { "customer_name": { "$regex": pattern.clone() } },
-            doc! { "customer_phone": { "$regex": pattern.clone() } },
-            doc! { "job_type": { "$regex": pattern } },
+            doc! { "customer_phone": { "$regex": pattern } },
         ];
+        // A job type is searched by the name the shop reads, not by its stored code.
+        or_clauses.extend(
+            PrintJobType::matching(search.trim()).map(|kind| doc! { "job_type": kind.code() }),
+        );
 
         let digits: String = search.chars().filter(|c| c.is_ascii_digit()).collect();
         if let Ok(num) = digits.parse::<u64>() {
@@ -483,11 +486,11 @@ pub(crate) async fn mark_billed(
     .await
 }
 
-/// Cross-module hook, called by `billing::service::sale::void_invoice`: removes the billing mark
-/// the voided invoice left on a print job. Returns whether the job still carried that mark.
-pub(crate) async fn clear_billed(db: &Db, key: &str, invoice_key: &str) -> AppResult<bool> {
+/// Cross-module hook, called by `billing::service::sale::void_invoice`. Same contract as
+/// `repairs::service::undo_billing`.
+pub(crate) async fn undo_billing(db: &Db, key: &str, invoice_key: &str) -> AppResult<()> {
     crate::core::logging::domain::tracked("print_jobs.unbilled", async move {
-        repository::clear_billed_stamp(db, key, invoice_key).await
+        repository::undo_billing(db, key, invoice_key).await
     })
     .await
 }
@@ -567,7 +570,7 @@ pub(crate) async fn update_print_job(
         let handing_back = status == "delivered" && !was_delivered;
         let taken_back = was_delivered && status != "delivered";
         if handing_back {
-            refuse_handing_back_unbilled_parts(&existing.kind, items, billed_invoice_key)?;
+            refuse_handing_back_unbilled(&existing.kind, billed_invoice_key)?;
         }
 
         let mut set_doc = doc! {
@@ -705,21 +708,17 @@ pub(crate) async fn update_print_job(
     .await
 }
 
-/// A job's stock parts leave stock with its invoice, so a job that has parts from stock is handed
-/// back only once it is billed (or by billing it with the hand-over now). Marking an unbilled job
-/// delivered by hand would leave its parts in stock forever.
-fn refuse_handing_back_unbilled_parts(
+/// Every job that costs the customer something leaves the shop on a bill, so it is handed back only
+/// once it is billed (or by billing it with the hand-over now). A warranty rework is free and is
+/// never billed.
+fn refuse_handing_back_unbilled(
     kind: &PrintJobKind,
-    items: &[PrintJobItem],
     billed_invoice_key: Option<&str>,
 ) -> AppResult<()> {
-    let has_stock_part = items
-        .iter()
-        .any(|item| matches!(item.source, PrintItemSource::Stock { .. }));
-    if !kind.is_rework() && has_stock_part && billed_invoice_key.is_none() {
+    if !kind.is_rework() && billed_invoice_key.is_none() {
         return Err(AppError::validation_with_code(
-            "Bill this job to hand it back: its parts from stock leave stock with the invoice.",
-            codes::PRINT_JOB_PART_INVALID,
+            "Bill this job to hand it back.",
+            codes::TICKET_NOT_BILLED,
         ));
     }
     Ok(())
@@ -814,26 +813,16 @@ fn clean_note(typed: &str) -> AppResult<Option<String>> {
     Ok((!note.is_empty()).then(|| note.to_string()))
 }
 
-const VALID_JOB_TYPES: &[&str] = &[
-    "mug",
-    "t-shirt",
-    "handbill",
-    "banner",
-    "photo-framing",
-    "custom",
-];
-
 pub(super) fn validate_job_type(job_type: &str) -> AppResult<()> {
-    if VALID_JOB_TYPES.contains(&job_type) {
-        Ok(())
-    } else {
-        Err(AppError::validation_with_code(
+    match job_type.parse::<PrintJobType>() {
+        Ok(_) => Ok(()),
+        Err(UnknownPrintJobType) => Err(AppError::validation_with_code(
             format!(
                 "Invalid job type '{job_type}'. Must be one of: {}",
-                VALID_JOB_TYPES.join(", ")
+                PrintJobType::ALL.map(PrintJobType::code).join(", ")
             ),
             codes::INVALID_JOB_TYPE,
-        ))
+        )),
     }
 }
 

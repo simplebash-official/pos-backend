@@ -496,7 +496,7 @@ async fn scenario(app: &common::TestApp) {
     );
     assert_eq!(updated["data"]["costCents"], 6_000);
 
-    // A job with stock parts is handed back by billing it, never by hand.
+    // A job is handed back by billing it, never by hand.
     let (status, body) = send(
         app,
         "PATCH",
@@ -506,7 +506,7 @@ async fn scenario(app: &common::TestApp) {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(body["code"], "REPAIR_PART_INVALID");
+    assert_eq!(body["code"], "TICKET_NOT_BILLED");
     assert_eq!(
         stock_of(app, &staff, &screen_product).await,
         3,

@@ -16,6 +16,7 @@ use crate::core::constants::modules;
 use crate::core::error::{AppError, AppResult};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::core::tenancy::{Tenant, with_tenant};
+use crate::domain::print_jobs::print_job_title;
 use crate::modules::billing::model::{CreditNoteDocument, InvoiceDocument};
 use crate::modules::print_jobs::model::PrintJobDocument;
 use crate::modules::repairs::model::RepairDocument;
@@ -305,7 +306,9 @@ pub(super) async fn shop_activities(
                     amount_cents: Some(prn.price_cents),
                     description: format!(
                         "Print job {} (qty: {}, status: {})",
-                        prn.job_type, prn.quantity, prn.status
+                        print_job_title(&prn.job_type)?,
+                        prn.quantity,
+                        prn.status
                     ),
                     created_at: prn.created_at.to_chrono(),
                 });

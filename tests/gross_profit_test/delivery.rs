@@ -49,12 +49,14 @@ async fn the_hand_back_time_follows_the_delivered_status() {
     let shop = Shop::new(&app).await;
     let customer = common::register_customer(&app, "Kamal Perera", "0771234567").await;
 
-    let delivered = print_job(&shop, &customer, "delivered").await;
-    assert!(delivered["deliveredAt"].is_string(), "{delivered}");
-
     let job = print_job(&shop, &customer, "ready").await;
     assert!(job.get("deliveredAt").is_none(), "{job}");
     let uri = format!("/api/print-jobs/{}", text(&job["key"]));
+    let mut later = billing(&job);
+    later[0]["handover"] = json!("later");
+    shop.sell_to(&customer, later).await;
+    let waiting = shop.ok("GET", &uri, None).await;
+    assert!(waiting.get("deliveredAt").is_none(), "{waiting}");
     let handed = shop
         .ok("PATCH", &uri, Some(json!({ "status": "delivered" })))
         .await;

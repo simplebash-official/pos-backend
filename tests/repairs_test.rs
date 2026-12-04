@@ -239,15 +239,42 @@ async fn repair_promised_ready_at_round_trips_and_drives_is_overdue() {
     assert_eq!(body["data"]["promisedReadyAt"], "2999-12-31");
     assert_eq!(body["data"]["isOverdue"], false);
 
-    // Delivering a past-promised job also clears overdue.
+    // Handing back a past-promised job, with its bill, also clears overdue.
     let (_, body) = send_authed(
         &app.router,
         "PATCH",
         &format!("/api/repairs/{key}"),
-        Some(json!({ "promisedReadyAt": "2000-01-01", "status": "delivered" })),
+        Some(json!({ "promisedReadyAt": "2000-01-01", "status": "ready" })),
         &token,
     )
     .await;
+    assert_eq!(body["data"]["isOverdue"], true);
+    let (status, sold) = send_authed(
+        &app.router,
+        "POST",
+        "/api/billing/sales",
+        Some(json!({
+            "staff": { "cashierName": "Cashier Kamal" },
+            "customer": { "customerKey": body["data"]["customerKey"] },
+            "items": [{ "quantity": 1, "discountCents": 0, "sourceType": "repair",
+                        "sourceTicketKey": key, "handover": "now" }],
+            "payment": { "paymentMethod": "cash", "isCredit": false,
+                         "amountReceivedCents": 850000 },
+            "shopProfileSnapshot": { "tradingName": "Repair Test Shop" },
+        })),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "Body: {sold}");
+    let (_, body) = send_authed(
+        &app.router,
+        "GET",
+        &format!("/api/repairs/{key}"),
+        None,
+        &token,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "delivered", "Body: {body}");
     assert_eq!(body["data"]["isOverdue"], false);
 }
 

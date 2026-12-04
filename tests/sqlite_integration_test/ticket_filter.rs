@@ -31,6 +31,7 @@ async fn sqlite_lists_invoices_by_the_ticket_they_billed() {
                 "customer": { "customerKey": customer_key },
                 "deviceModel": "iPhone 14",
                 "issueDescription": "Cracked screen",
+                "status": "ready",
                 "items": [{ "description": "Repair work", "laborCents": 850000,
                             "warranty": { "coverage": { "kind": "none" } } }],
             })),

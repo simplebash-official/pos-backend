@@ -1,9 +1,10 @@
 //! Billing a repair job or print job and handing it back are two separate facts, end to end on
 //! SQLite and on a throwaway Atlas database: every ticket line on a sale says whether it is
-//! handed over now or later, billing marks the ticket with its invoice (and, for "now", delivers
-//! it), a billed ticket cannot be billed again and its work is locked, a job billed with the
-//! hand-over later gets its warranties the day it is handed back, voiding the invoice removes the
-//! mark, a job billed to anyone but its own customer must be confirmed (and its warranty stays
+//! handed over now or later, only a job that is ready for pickup can be billed, a job is handed
+//! back by hand only once it is billed, billing marks the ticket with its invoice (and, for "now",
+//! delivers it), a billed ticket cannot be billed again and its work is locked, a job billed with
+//! the hand-over later gets its warranties the day it is handed back, voiding the invoice removes
+//! the mark, a job billed to anyone but its own customer must be confirmed (and its warranty stays
 //! with that customer), and the one-time migration marks tickets billed before the mark existed.
 
 mod common;
@@ -211,7 +212,8 @@ impl Shop {
             "/api/print-jobs",
             Some(json!({
                 "customer": { "customerKey": self.customer },
-                "jobType": "t-shirt", "quantity": 12, "items": [{ "description": "Printing", "quantity": 1,
+                "jobType": "t-shirt", "quantity": 12, "status": "ready",
+                "items": [{ "description": "Printing", "quantity": 1,
                     "source": { "type": "service", "unitPriceCents": 240_000 },
                     "warranty": { "coverage": { "kind": "none" } } }],
             })),
@@ -323,6 +325,44 @@ async fn refusals(app: &common::TestApp, shop: &Shop) {
     assert_eq!(shop.stock(app).await, 6, "nothing left stock");
 }
 
+/// A job goes on a bill only while it is ready for pickup.
+async fn only_ready_jobs_are_billed(app: &common::TestApp, shop: &Shop) {
+    let repair = shop.repair(app, true).await;
+    let print = shop.print_job(app).await;
+    let before = shop.stock(app).await;
+    for (path, ticket_type, key, statuses) in [
+        (
+            "repairs",
+            "repair",
+            &repair,
+            &["received", "diagnosing", "in_repair", "cancelled"][..],
+        ),
+        (
+            "print-jobs",
+            "print",
+            &print,
+            &["received", "in_repair", "cancelled"][..],
+        ),
+    ] {
+        for status in statuses {
+            let (code, body) = shop
+                .patch(app, path, key, json!({ "status": status }))
+                .await;
+            assert_eq!(code, StatusCode::OK, "{body}");
+            for handover in ["now", "later"] {
+                let (code, body) = shop
+                    .bill(app, json!([line(ticket_type, key, Some(handover))]), false)
+                    .await;
+                assert_eq!(code, StatusCode::CONFLICT, "{status}: {body}");
+                assert_eq!(body["code"], "INVALID_JOB_STATUS", "{status}: {body}");
+            }
+        }
+        let job = shop.get(app, path, key).await;
+        assert!(job.get("billedInvoiceKey").is_none(), "{job}");
+    }
+    assert_eq!(shop.stock(app).await, before, "nothing left stock");
+}
+
 async fn later_then_hand_back(app: &common::TestApp, shop: &Shop) {
     let repair = shop.repair(app, true).await;
     let (status, sold) = shop
@@ -403,25 +443,69 @@ async fn now_delivers_at_once(app: &common::TestApp, shop: &Shop) {
 }
 
 async fn hand_back_rules(app: &common::TestApp, shop: &Shop) {
-    // Unbilled with a stock part: still only by billing it.
+    // Unbilled, with or without a part from stock: never handed back by hand.
     let stocked = shop.repair(app, true).await;
-    let (status, body) = shop
-        .patch(app, "repairs", &stocked, json!({ "status": "delivered" }))
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(body["code"], "REPAIR_PART_INVALID");
-
-    // Handed back by hand with no stock part: cannot then be billed.
     let outside = shop.repair(app, false).await;
-    let (status, body) = shop
-        .patch(app, "repairs", &outside, json!({ "status": "delivered" }))
+    let print = shop.print_job(app).await;
+    for (path, key) in [
+        ("repairs", &stocked),
+        ("repairs", &outside),
+        ("print-jobs", &print),
+    ] {
+        let (status, body) = shop
+            .patch(app, path, key, json!({ "status": "delivered" }))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "TICKET_NOT_BILLED");
+        let job = shop.get(app, path, key).await;
+        assert_eq!(job["status"], "ready", "{job}");
+        assert!(job.get("deliveredAt").is_none(), "{job}");
+    }
+
+    // Nor can a job be created already handed back.
+    let fee = json!([{ "description": "Check", "laborCents": 0,
+                       "warranty": { "coverage": { "kind": "none" } } }]);
+    let repair_body = |status: &str| {
+        json!({
+            "customer": { "customerKey": shop.customer },
+            "deviceModel": "Galaxy A55", "issueDescription": "No sound",
+            "status": status, "items": fee,
+        })
+    };
+    let print_body = json!({
+        "customer": { "customerKey": shop.customer },
+        "jobType": "mug", "quantity": 1, "status": "delivered",
+        "items": [{ "description": "Printing", "quantity": 1,
+                    "source": { "type": "service", "unitPriceCents": 500 },
+                    "warranty": { "coverage": { "kind": "none" } } }],
+    });
+    for (uri, body) in [
+        ("/api/repairs", repair_body("delivered")),
+        ("/api/print-jobs", print_body),
+    ] {
+        let (status, answer) = send(app, "POST", uri, Some(body), &shop.staff).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["code"], "TICKET_NOT_BILLED");
+    }
+
+    // A job that costs the customer nothing leaves the same way: it is billed, at zero.
+    let (status, created) = send(
+        app,
+        "POST",
+        "/api/repairs",
+        Some(repair_body("ready")),
+        &shop.staff,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let free = text(&created["data"]["key"]);
+    let (status, sold) = shop
+        .bill(app, json!([line("repair", &free, Some("now"))]), false)
         .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, body) = shop
-        .bill(app, json!([line("repair", &outside, Some("now"))]), false)
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["code"], "INVALID_JOB_STATUS");
+    assert_eq!(status, StatusCode::OK, "{sold}");
+    no_warnings(&sold);
+    assert_eq!(sold["data"]["invoice"]["totalCents"], 0);
+    assert_eq!(shop.get(app, "repairs", &free).await["status"], "delivered");
 }
 
 async fn voiding_removes_the_mark(app: &common::TestApp, shop: &Shop) {
@@ -443,7 +527,7 @@ async fn voiding_removes_the_mark(app: &common::TestApp, shop: &Shop) {
     let job = shop.get(app, "repairs", &repair).await;
     assert!(job.get("billedInvoiceKey").is_none(), "{job}");
     assert!(job.get("billedInvoiceNumber").is_none(), "{job}");
-    assert_eq!(job["status"], "ready", "the status is not reverted");
+    assert_eq!(job["status"], "ready", "a job kept in the shop stays ready");
 
     // It can be billed again.
     let (status, sold) = shop
@@ -462,7 +546,7 @@ async fn print_jobs(app: &common::TestApp, shop: &Shop) {
     assert_eq!(status, StatusCode::OK, "{sold}");
     no_warnings(&sold);
     let job = shop.get(app, "print-jobs", &later).await;
-    assert_eq!(job["status"], "received", "the status is kept");
+    assert_eq!(job["status"], "ready", "the status is kept");
     assert_eq!(job["billedInvoiceKey"], sold["data"]["invoice"]["key"]);
     let (status, body) = shop
         .bill(app, json!([line("print", &later, Some("now"))]), false)
@@ -483,23 +567,6 @@ async fn print_jobs(app: &common::TestApp, shop: &Shop) {
     assert_eq!(job["status"], "delivered");
     assert_eq!(job["billedInvoiceKey"], sold["data"]["invoice"]["key"]);
 
-    // Delivered by hand, it cannot be billed.
-    let by_hand = shop.print_job(app).await;
-    let (status, body) = shop
-        .patch(
-            app,
-            "print-jobs",
-            &by_hand,
-            json!({ "status": "delivered" }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, body) = shop
-        .bill(app, json!([line("print", &by_hand, Some("now"))]), false)
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["code"], "INVALID_JOB_STATUS");
-
     // Voiding removes the mark.
     let invoice_key = text(&sold["data"]["invoice"]["key"]);
     let (status, body) = send(
@@ -513,6 +580,8 @@ async fn print_jobs(app: &common::TestApp, shop: &Shop) {
     assert_eq!(status, StatusCode::OK, "{body}");
     let job = shop.get(app, "print-jobs", &now).await;
     assert!(job.get("billedInvoiceKey").is_none(), "{job}");
+    assert_eq!(job["status"], "ready", "a handed-back job is ready again");
+    assert!(job.get("deliveredAt").is_none(), "{job}");
 }
 
 /// A sale of `lines` to `buyer`; `None` is a walk-in.
@@ -673,7 +742,7 @@ async fn another_customers_job(app: &common::TestApp, shop: &Shop) {
             "/api/print-jobs",
             Some(json!({
                 "customer": { "customerKey": shop.customer },
-                "jobType": "mug", "quantity": 2,
+                "jobType": "mug", "quantity": 2, "status": "ready",
                 "items": [{ "description": "Printing", "quantity": 2,
                     "source": { "type": "service", "unitPriceCents": 40_000 },
                     "warranty": months(1) }],
@@ -805,6 +874,7 @@ async fn backfill(app: &common::TestApp, shop: &Shop) {
 async fn scenario(app: &common::TestApp) {
     let shop = Shop::open(app).await;
     refusals(app, &shop).await;
+    only_ready_jobs_are_billed(app, &shop).await;
     later_then_hand_back(app, &shop).await;
     now_delivers_at_once(app, &shop).await;
     hand_back_rules(app, &shop).await;

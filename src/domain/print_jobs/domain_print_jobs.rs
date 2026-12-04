@@ -47,10 +47,7 @@ pub struct PrintJob {
     pub customer_name: String,
     /// Customer contact phone.
     pub customer_phone: String,
-    /// `"mug" | "t-shirt" | "handbill" | "banner" | "photo-framing" | "custom"`, validated
-    /// against that fixed set in `service`, not modeled as a Rust enum so
-    /// the frontend's `PrintJobType` union stays the single source of truth
-    /// without a serde-rename mapping to keep in sync.
+    /// The stored code of a [`PrintJobType`](super::PrintJobType), validated in `service`.
     pub job_type: String,
     /// Quantity of printed items.
     pub quantity: i32,

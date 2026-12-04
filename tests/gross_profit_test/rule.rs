@@ -12,10 +12,10 @@ use simplebash_pos_backend::core::utils::{shop_day, shop_midnight};
 
 const SALES: i64 = 5_000;
 const REFUNDS: i64 = 900;
-const COST: i64 = 2_011;
+const COST: i64 = 1_921;
 const GROSS: i64 = SALES - REFUNDS - COST;
-/// The free job and the job whose bill was voided: nobody rang them up.
-const UNBILLED_JOB_COST: i64 = 120 + 90;
+/// A job handed back with no bill, as older versions allowed: nobody rang it up.
+const UNBILLED_JOB_COST: i64 = 120;
 /// Product bill lines less returns plus exchanges, and their cost.
 const PRODUCT_REVENUE: i64 = 1_800;
 const PRODUCT_COST: i64 = 901;
@@ -84,6 +84,33 @@ async fn void(shop: &Shop<'_>, kind: &str, key: &str) {
     .await;
 }
 
+/// Hands a print job back with no bill, as only an older version could: written straight to the
+/// database.
+async fn hand_back_unbilled(app: &common::TestApp, job_key: &str) {
+    match &app.db_handle {
+        Db::Sqlite(pool) => {
+            sqlx::query(
+                "UPDATE print_jobs SET status = 'delivered', delivered_at = ? WHERE key = ?",
+            )
+            .bind(Utc::now().to_rfc3339())
+            .bind(job_key)
+            .execute(pool)
+            .await
+            .expect("the job is handed back");
+        }
+        Db::Mongo(_) => {
+            app.mongo()
+                .collection::<Document>("print_jobs")
+                .update_one(
+                    doc! { "key": job_key },
+                    doc! { "$set": { "status": "delivered", "delivered_at": BsonDateTime::now() } },
+                )
+                .await
+                .expect("the job is handed back");
+        }
+    }
+}
+
 /// Moves a bill to 01:30 shop time today, which is yesterday in UTC.
 async fn ring_up_after_midnight(app: &common::TestApp, invoice_key: &str) {
     let at = shop_midnight(shop_day(Utc::now())) + Duration::minutes(90);
@@ -133,9 +160,10 @@ async fn trade(app: &common::TestApp, shop: &Shop<'_>) {
         None,
     )
     .await;
-    // Handed over free of charge.
-    print_job(shop, &customer, "delivered", 1_000, 120).await;
-    // Its bill is voided: the job stays handed over, with nothing charging for it.
+    // Handed over with no bill, before every job had to have one.
+    let unbilled = print_job(shop, &customer, "ready", 1_000, 120).await;
+    hand_back_unbilled(app, &text(&unbilled["key"])).await;
+    // Its bill is voided: the job is ready again, so nothing counts its cost until it is billed.
     let voided_job = print_job(shop, &customer, "ready", 700, 90).await;
     let bill = shop
         .sell_to(&customer, job_line("print", &voided_job, 700, "now"))

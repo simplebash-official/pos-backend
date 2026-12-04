@@ -11,6 +11,7 @@ mod domain_print_jobs;
 mod print_frame_size;
 mod print_job_frame;
 mod print_job_item;
+mod print_job_type;
 mod print_service;
 
 pub use domain_print_jobs::CreatePrintJobRequest;
@@ -35,6 +36,9 @@ pub use print_job_item::PrintItemSourceInput;
 pub use print_job_item::PrintJobItem;
 pub use print_job_item::PrintJobItemInput;
 pub use print_job_item::PrintJobKind;
+pub use print_job_type::PrintJobType;
+pub use print_job_type::UnknownPrintJobType;
+pub use print_job_type::print_job_title;
 pub use print_service::PrintService;
 pub use print_service::PrintServiceListQuery;
 pub use print_service::SavePrintServiceRequest;

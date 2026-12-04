@@ -190,6 +190,7 @@ async fn sqlite_search_filters_the_sales_documents() {
             "customer": { "customerKey": customer_key },
             "deviceModel": "iPhone 14",
             "issueDescription": "Cracked screen",
+            "status": "ready",
             "items": [{ "description": "Repair work", "laborCents": 850000,
                         "warranty": { "coverage": { "kind": "none" } } }],
         });
@@ -304,6 +305,7 @@ async fn sqlite_sorts_customers_by_every_offered_field() {
         "customer": { "customerKey": b },
         "deviceModel": "iPhone 14",
         "issueDescription": "Cracked screen",
+        "status": "ready",
         "items": [{ "description": "Repair work", "laborCents": 5000,
                     "warranty": { "coverage": { "kind": "none" } } }],
     });

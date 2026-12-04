@@ -7,7 +7,7 @@ use crate::domain::notifications::{
     NewNotification, NotificationAudience, NotificationCategory, NotificationLink,
     NotificationSeverity, NotificationSource,
 };
-use crate::domain::print_jobs::PrintJob;
+use crate::domain::print_jobs::{PrintJob, print_job_title};
 use crate::modules::notifications;
 
 /// Tells everyone who works on print jobs that `job` just became ready or was handed back.
@@ -20,13 +20,14 @@ pub(super) async fn announce_status_change(
     if job.status == previous_status {
         return Ok(());
     }
+    let kind = print_job_title(&job.job_type)?;
     let (severity, title, body) = match job.status.as_str() {
         "ready" => (
             NotificationSeverity::Success,
             "Print job ready",
             format!(
                 "The {} order for {} ({}) is ready for pickup.",
-                job.job_type, job.customer_name, job.ticket_number
+                kind, job.customer_name, job.ticket_number
             ),
         ),
         "delivered" => (
@@ -34,7 +35,7 @@ pub(super) async fn announce_status_change(
             "Print job handed back",
             format!(
                 "The {} order ({}) was handed back to {}.",
-                job.job_type, job.ticket_number, job.customer_name
+                kind, job.ticket_number, job.customer_name
             ),
         ),
         _ => return Ok(()),
