@@ -20,7 +20,7 @@ pub struct PrintJobDocument {
     pub customer_name: String,
     /// Customer phone number snapshot.
     pub customer_phone: String,
-    /// Type of print job ("mug", "t-shirt", "handbill", "banner", "photo-framing", "custom").
+    /// Stored code of the type of print job (`domain::print_jobs::PrintJobType`).
     pub job_type: String,
     /// Number of items to print.
     pub quantity: i32,

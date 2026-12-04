@@ -5427,7 +5427,7 @@
                 {
                   "key": "search",
                   "value": "mug",
-                  "description": "Free-text search across ticketNumber/customer name/phone/jobType",
+                  "description": "Free-text search across ticketNumber, customer name and phone, and the job type's name (for example `photo copy`)",
                   "disabled": true
                 },
                 {
@@ -5607,7 +5607,7 @@
           "response": []
         }
       ],
-      "description": "Print job ticket CRUD (mug/t-shirt/handbill/banner/photo-framing/custom jobs). `GET /` is now the real list endpoint, not a status stub — see List Print Jobs' description."
+      "description": "Print job ticket CRUD. `jobType` is one of `mug`, `t-shirt`, `handbill`, `banner`, `photo-framing`, `photo-copy`, `print-out`, `custom`. `GET /` is now the real list endpoint, not a status stub — see List Print Jobs' description."
     },
     {
       "name": "Quotations",

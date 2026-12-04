@@ -330,13 +330,12 @@ fn build_print_job_where_clause(filter: &Document) -> SqlFilter {
                         or_parts.push("ticket_number = ?".to_string());
                         bindings.push(ticket.to_string());
                     }
+                    if let Ok(job_type) = or_doc.get_str("job_type") {
+                        or_parts.push("job_type = ?".to_string());
+                        bindings.push(job_type.to_string());
+                    }
 
-                    for column in [
-                        "ticket_number",
-                        "customer_name",
-                        "customer_phone",
-                        "job_type",
-                    ] {
+                    for column in ["ticket_number", "customer_name", "customer_phone"] {
                         if let Ok(clause) = or_doc.get_document(column)
                             && let Some(pattern) = like_pattern(clause)
                         {
