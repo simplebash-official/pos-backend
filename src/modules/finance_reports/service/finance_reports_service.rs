@@ -87,9 +87,9 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
         (x.0 - y.0, x.1 - y.1)
     };
 
-    // Ledger payments and receipts by account.
+    // Ledger payments by how they were paid, and receipts by account.
     let (pa, pb) = between(&from_day, &after_end, |d| async move {
-        expenses::service::account_payments_since(db, &d).await
+        expenses::service::ledger_payments_since(db, &d).await
     })
     .await?;
     let paid = |from_account: PaidFrom| -> i64 {
@@ -153,6 +153,7 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
     Ok(CashFlowResponse {
         from: from_day,
         to: day(end),
+        cash_outside_drawer_cents: paid(PaidFrom::Cash),
         accounts: vec![
             flow(
                 AccountKind::Drawer,

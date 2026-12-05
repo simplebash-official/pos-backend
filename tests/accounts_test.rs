@@ -253,6 +253,20 @@ async fn scenario(app: &common::TestApp) {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
+    // Cash that did not come from the drawer moves no account.
+    let (status, body) = send(
+        app,
+        "POST",
+        "/api/expenses",
+        Some(json!({
+            "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
+            "amountCents": 7_000, "paidFrom": "cash"
+        })),
+        &manager,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
     let (status, body) = send(app, "GET", "/api/accounts", None, &manager).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let bank = account(&body, "bank");

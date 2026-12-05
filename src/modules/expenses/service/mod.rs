@@ -6,12 +6,12 @@ mod expenses_service;
 mod tests;
 
 pub(crate) use expenses_service::PreparedExpense;
-pub(crate) use expenses_service::account_payments_since;
 pub use expenses_service::add_payment;
 pub(crate) use expenses_service::counted_month;
 pub use expenses_service::create_expense;
 pub use expenses_service::get_expense;
 pub use expenses_service::get_stats;
+pub(crate) use expenses_service::ledger_payments_since;
 pub(crate) use expenses_service::ledger_payouts;
 pub use expenses_service::list_expenses;
 #[cfg(test)]
