@@ -128,6 +128,17 @@ pub const SESSION_REVOKED: &str = "SESSION_REVOKED";
 pub const PERMISSION_DENIED: &str = "PERMISSION_DENIED";
 pub const ADMIN_ALREADY_EXISTS: &str = "ADMIN_ALREADY_EXISTS";
 
+// Mobile sign-in (refresh tokens)
+/// 404 — the mobile sign-in routes answer this while `MOBILE_AUTH=disabled`.
+pub const MOBILE_AUTH_DISABLED: &str = "MOBILE_AUTH_DISABLED";
+/// 401 — the refresh token is unknown or malformed; the app signs in again.
+pub const REFRESH_TOKEN_INVALID: &str = "REFRESH_TOKEN_INVALID";
+/// 401 — the refresh token, or the whole sign-in it belongs to, has run its course.
+pub const REFRESH_TOKEN_EXPIRED: &str = "REFRESH_TOKEN_EXPIRED";
+/// 401 — an already used refresh token was presented again, so every token of that sign-in
+/// was revoked.
+pub const REFRESH_TOKEN_REUSED: &str = "REFRESH_TOKEN_REUSED";
+
 // Employees Status Codes
 pub const EMPLOYEE_NOT_FOUND: &str = "EMPLOYEE_NOT_FOUND";
 pub const EMPLOYEE_HAS_LOGIN: &str = "EMPLOYEE_HAS_LOGIN";

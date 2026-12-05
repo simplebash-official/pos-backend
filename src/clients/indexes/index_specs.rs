@@ -575,6 +575,18 @@ pub fn index_specs(tenant_mode: TenantMode) -> Vec<IndexSpec> {
     ] {
         specs.add("notification_reads", name, keys, unique);
     }
+    // Refresh tokens: looked up by the hash of the raw token, revoked by family or by account.
+    for (name, keys, unique) in [
+        (
+            "refresh_tokens_token_hash_unique",
+            doc! { "token_hash": 1 },
+            true,
+        ),
+        ("refresh_tokens_user_id", doc! { "user_id": 1 }, false),
+        ("refresh_tokens_family_key", doc! { "family_key": 1 }, false),
+    ] {
+        specs.add("refresh_tokens", name, keys, unique);
+    }
     // Warranty condition templates: condition checklist options per shop.
     specs.add(
         "warranty_condition_templates",

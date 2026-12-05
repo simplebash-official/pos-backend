@@ -54,6 +54,11 @@ use tower::ServiceExt;
 const PUBLIC_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/health"),
     ("POST", "/api/auth/login"),
+    // The mobile app's sign-in: login issues the tokens, refresh and logout are authenticated by
+    // the refresh token in the body.
+    ("POST", "/api/auth/mobile/login"),
+    ("POST", "/api/auth/refresh"),
+    ("POST", "/api/auth/logout"),
     ("GET", "/api/auth/shop/{code}"),
     ("POST", "/api/auth/forgot-password"),
     ("GET", "/api/auth/verify-reset-token"),

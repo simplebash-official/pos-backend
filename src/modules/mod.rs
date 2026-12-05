@@ -27,6 +27,7 @@ pub mod print_jobs;
 pub mod purchases;
 pub mod quotations;
 pub mod recurring_expenses;
+pub mod refresh_tokens;
 pub mod repairs;
 pub mod reports;
 pub mod sequences;

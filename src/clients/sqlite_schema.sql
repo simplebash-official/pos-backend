@@ -551,6 +551,30 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_token_hash ON password_reset_tokens(token_hash);
 CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_key ON password_reset_tokens(user_key);
 
+-- Mobile sign-ins: one row per refresh token, a family per login. Only the SHA-256 hash of the
+-- raw token is stored. Not synced: a sign-in belongs to the replica that issued it.
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    key TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    family_key TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    install_id TEXT NOT NULL,
+    device_name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    role_at_issue TEXT NOT NULL,
+    password_fingerprint_at_issue TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    family_expires_at TEXT NOT NULL,
+    rotated_at TEXT,
+    revoked_at TEXT,
+    revoked_reason TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_family_key ON refresh_tokens(family_key);
+
 CREATE TABLE IF NOT EXISTS sku_counters (
     prefix TEXT PRIMARY KEY,
     seq INTEGER NOT NULL DEFAULT 0
