@@ -446,6 +446,7 @@ async fn analytics_summary_and_timeseries_use_cost_snapshot_and_shop_local_bucke
                 "stock_quantity": 0_i64,
                 "min_stock_threshold": 0_i64,
                 "is_serialized": false,
+                "is_service": false,
                 "warranty": { "coverage": { "kind": "none" } },
                 "version": 1_i64,
                 "created_at": now,
