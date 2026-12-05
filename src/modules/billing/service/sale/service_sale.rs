@@ -62,6 +62,36 @@ pub async fn close_invoice(db: &Db, id_or_key: &str, closed_by: String) -> AppRe
     .await
 }
 
+/// The price a service item's line is sold at: the item's own, which the cart must still be
+/// showing. Nothing else of a stocked line (serials, a warranty) applies to it.
+fn service_line_price(product: &Product, item: &CreateSaleItemRequest) -> AppResult<i64> {
+    if item.serial_numbers.as_ref().is_some_and(|s| !s.is_empty())
+        || item.warranty_override.is_some()
+    {
+        return Err(AppError::validation(format!(
+            "'{}' is a service item: it has no serial numbers or warranty",
+            product.name
+        )));
+    }
+    let price = item.selling_price_cents.ok_or_else(|| {
+        AppError::validation(format!(
+            "Pick the price '{}' is sold at — sellingPriceCents is required",
+            product.name
+        ))
+    })?;
+    if product.service_price_cents != Some(price) {
+        return Err(AppError::conflict_with_details(
+            codes::PRICE_TIER_UNAVAILABLE,
+            format!(
+                "The price of {} has changed. Remove it and add it again.",
+                product.name
+            ),
+            serde_json::json!({ "sellingPriceCents": price }),
+        ));
+    }
+    Ok(price)
+}
+
 pub(crate) async fn resolve_sale_item(
     db: &Db,
     item: &CreateSaleItemRequest,
@@ -88,7 +118,10 @@ pub(crate) async fn resolve_sale_item(
                 // units' batch, any other line at the tier the cashier picked
                 // (consumed oldest batch first). Planned here, before any
                 // write; applied in `apply_line_item_side_effects`.
-                let (unit_price_cents, allocations) = if product.is_serialized {
+                // A service item draws on no stock and is sold at its own price.
+                let (unit_price_cents, allocations) = if product.is_service {
+                    (service_line_price(product, item)?, Vec::new())
+                } else if product.is_serialized {
                     let serial_numbers = item.serial_numbers.clone().unwrap_or_default();
                     if serial_numbers.len() as i64 != item.quantity {
                         return Err(AppError::validation(format!(

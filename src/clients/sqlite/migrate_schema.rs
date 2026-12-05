@@ -38,6 +38,15 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
                 .await?;
         }
     }
+    // Service items (sold without counting stock) arrived after warranties.
+    let product_cols = table_columns(pool, "products").await?;
+    if !product_cols.is_empty() && !product_cols.iter().any(|c| c == "is_service") {
+        tracing::info!("Migrating 'products' table: adding the service item columns");
+        pool.execute("ALTER TABLE products ADD COLUMN is_service INTEGER NOT NULL DEFAULT 0")
+            .await?;
+        pool.execute("ALTER TABLE products ADD COLUMN service_price_cents INTEGER")
+            .await?;
+    }
     // `categories.warranty_template` arrived with warranty records.
     let category_cols = table_columns(pool, "categories").await?;
     if !category_cols.is_empty() && !category_cols.iter().any(|c| c == "warranty_template") {

@@ -122,6 +122,21 @@ pub(crate) async fn attach_price_tiers<'a>(
     }
 
     for product in products {
+        // A service item has no batches: its own price is its one tier, with no units.
+        if product.is_service {
+            let price = product.service_price_cents.ok_or_else(|| {
+                AppError::internal(format!("service item {} has no selling price", product.key))
+            })?;
+            product.price_tiers = vec![PriceTier {
+                selling_price_cents: price,
+                quantity: 0,
+                min_unit_cost_cents: Some(0),
+                max_unit_cost_cents: Some(0),
+                oldest_received_at: product.created_at,
+            }];
+            product.last_selling_price_cents = Some(price);
+            continue;
+        }
         let tiers = by_product
             .get(product.key.as_str())
             .map(|batches| tiers_from_batches(batches.iter().copied()))

@@ -595,7 +595,11 @@ async fn a_sqlite_database_from_before_batches_is_migrated() {
         .fetch_all(&pool)
         .await
         .expect("the awaited step succeeds");
-    assert!(!columns.iter().any(|c| c.contains("price")));
+    assert!(
+        !columns
+            .iter()
+            .any(|c| c == "cost_price_cents" || c == "selling_price_cents")
+    );
     // The capture triggers come back after the migration dropped them.
     let triggers: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'sync_stock_batches_upd'",
@@ -656,6 +660,7 @@ async fn a_mongo_database_from_before_batches_is_migrated() {
             "category_key": "cat_1", "subcategory_key": "subcat_1",
             "cost_price_cents": 1000_i64, "selling_price_cents": 1200_i64,
             "stock_quantity": 5_i64, "min_stock_threshold": 0_i64, "is_serialized": false,
+            "is_service": false,
             "warranty": { "coverage": { "kind": "none" } },
             "version": 1_i64, "created_at": created, "updated_at": created,
         },
@@ -700,6 +705,7 @@ async fn a_mongo_database_from_before_batches_is_migrated() {
             "category_key": "cat_1", "subcategory_key": "subcat_1", "tenant_id": "tnt_b",
             "cost_price_cents": 0_i64, "selling_price_cents": 0_i64,
             "stock_quantity": 0_i64, "min_stock_threshold": 0_i64, "is_serialized": false,
+            "is_service": false,
             "warranty": { "coverage": { "kind": "none" } },
             "version": 1_i64, "created_at": created, "updated_at": created,
         },

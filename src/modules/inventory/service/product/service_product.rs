@@ -7,6 +7,7 @@ use crate::domain::inventory::{
     BarcodeSource, BatchSource, CreateProductRequest, PaginationMeta, Product, ProductListQuery,
     ProductListResponse, StockMovementType, UpdateProductRequest,
 };
+use crate::domain::warranties::ProductWarranty;
 use crate::modules::inventory::model::ProductDocument;
 use crate::modules::inventory::repository;
 use axum::http::StatusCode;
@@ -60,6 +61,18 @@ pub async fn create_product(db: &Db, body: CreateProductRequest) -> AppResult<Pr
         }
         validate_min_stock_threshold(body.min_stock_threshold)?;
         let warranty = body.warranty.validated()?;
+        validate_item_kind(
+            body.is_service,
+            body.service_price_cents,
+            body.min_stock_threshold,
+            body.is_serialized,
+            &warranty,
+        )?;
+        if body.is_service && (body.opening_stock.is_some() || !body.suppliers.is_empty()) {
+            return Err(AppError::validation(
+                "A service item has no stock: leave out the starting stock and suppliers",
+            ));
+        }
         if let Some(opening) = &body.opening_stock {
             if opening.quantity < 1 {
                 return Err(AppError::validation(
@@ -130,6 +143,8 @@ pub async fn create_product(db: &Db, body: CreateProductRequest) -> AppResult<Pr
             min_stock_threshold: body.min_stock_threshold,
             is_serialized: body.is_serialized,
             warranty,
+            is_service: body.is_service,
+            service_price_cents: body.service_price_cents,
             version: 1,
             created_at: now,
             updated_at: now,
@@ -738,6 +753,11 @@ pub(crate) async fn update_product(
             {
                 conflicting.push("barcode");
             }
+            if let Some(price) = body.service_price_cents
+                && Some(price) != existing.service_price_cents
+            {
+                conflicting.push("servicePriceCents");
+            }
 
             let (category_name, subcategory_name) =
                 resolve_display_names(db, &existing.category_key, &existing.subcategory_key)
@@ -800,6 +820,16 @@ pub(crate) async fn update_product(
         };
 
         validate_min_stock_threshold(min_stock_threshold)?;
+        let warranty = body.warranty.map(ProductWarranty::validated).transpose()?;
+        validate_item_kind(
+            existing.is_service,
+            body.service_price_cents.or(existing.service_price_cents),
+            min_stock_threshold,
+            body.is_serialized == Some(true) || existing.is_serialized,
+            warranty
+                .as_ref()
+                .map_or(&existing.warranty, |changed| changed),
+        )?;
         let (category_name, subcategory_name) =
             ensure_valid_category(db, &category_key, &subcategory_key).await?;
 
@@ -815,8 +845,10 @@ pub(crate) async fn update_product(
         if let Some(is_serialized) = body.is_serialized {
             set_doc.insert("is_serialized", is_serialized);
         }
-        if let Some(warranty) = body.warranty {
-            let warranty = warranty.validated()?;
+        if let Some(price) = body.service_price_cents {
+            set_doc.insert("service_price_cents", price);
+        }
+        if let Some(warranty) = warranty {
             set_doc.insert(
                 "warranty",
                 mongodb::bson::serialize_to_document(&warranty)
@@ -863,6 +895,36 @@ pub(super) fn validate_manual_barcode(value: &str) -> AppResult<()> {
         || !(8..=14).contains(&trimmed.len())
     {
         return Err(AppError::validation("Barcode must be 8-14 numeric digits"));
+    }
+    Ok(())
+}
+
+/// A service item has one price and nothing that belongs to counted stock; a stocked product
+/// has no price of its own.
+fn validate_item_kind(
+    is_service: bool,
+    service_price_cents: Option<i64>,
+    min_stock_threshold: Option<i64>,
+    is_serialized: bool,
+    warranty: &ProductWarranty,
+) -> AppResult<()> {
+    if !is_service {
+        return match service_price_cents {
+            Some(_) => Err(AppError::validation(
+                "Only a service item has its own selling price; stock is priced per delivery",
+            )),
+            None => Ok(()),
+        };
+    }
+    if !service_price_cents.is_some_and(|price| price > 0) {
+        return Err(AppError::validation(
+            "A service item needs a selling price greater than 0",
+        ));
+    }
+    if min_stock_threshold.is_some() || is_serialized || warranty.is_covered() {
+        return Err(AppError::validation(
+            "A service item cannot have a low-stock alert, serial numbers or a warranty",
+        ));
     }
     Ok(())
 }

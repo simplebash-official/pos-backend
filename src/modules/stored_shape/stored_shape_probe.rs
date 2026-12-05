@@ -148,6 +148,7 @@ const BACKFILLABLE: &[(&str, &[&str])] = &[
             "category_key",
             "created_at",
             "is_serialized",
+            "is_service",
             "name",
             "sku",
             "stock_quantity",
@@ -301,6 +302,7 @@ fn backfill_value(field: &str, object: &Document) -> Option<Bson> {
         | "is_manager_override"
         | "is_overdue"
         | "is_serialized"
+        | "is_service"
         | "no_receipt"
         | "recorded_late" => Bson::Boolean(false),
         "account_name"

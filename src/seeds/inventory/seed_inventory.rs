@@ -142,6 +142,8 @@ async fn seed_category(db: &Db, cat: SeedCategory) -> Result<CategoryOutcome, Ap
                 suppliers: Vec::new(),
                 is_serialized: false,
                 warranty: ProductWarranty::none(),
+                is_service: false,
+                service_price_cents: None,
             };
 
             pending_products.push(req);

@@ -141,14 +141,14 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
     }
 }
 
-/// The oldest desktop app that may sync with this cloud: 1.40.0 is the first release that records
-/// when a repair or print job was handed back. An older app saves a delivered job without that
-/// time, and profit reports then cannot date its cost, so it is held back until it updates.
-/// (1.38.0 was print jobs as lists of items, with print services, frame sizes, work costs and
-/// credit note customers; 1.36.0 the money ledgers and shop rules; 1.31.0 shared shop sessions
-/// and drawer state; 1.24.0 lot-priced purchase lines and receipt charges; 1.23.0 supplier
-/// receipts; 1.14.0 stock batches.)
-pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (1, 40, 0);
+/// The oldest desktop app that may sync with this cloud: 1.43.0 is the first release that knows
+/// service items and the photo copy and print out job types. An older app would erase a service
+/// item's price by editing it, and cannot save those jobs, so it is held back until it updates.
+/// (1.40.0 records when a repair or print job was handed back; 1.38.0 was print jobs as lists of
+/// items, with print services, frame sizes, work costs and credit note customers; 1.36.0 the money
+/// ledgers and shop rules; 1.31.0 shared shop sessions and drawer state; 1.24.0 lot-priced
+/// purchase lines and receipt charges; 1.23.0 supplier receipts; 1.14.0 stock batches.)
+pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (1, 43, 0);
 
 /// `"1.13.0"` (a `-suffix` such as `-dev` is ignored) as comparable numbers;
 /// `None` for anything that is not three dot-separated numbers.

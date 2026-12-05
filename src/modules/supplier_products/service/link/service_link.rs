@@ -113,7 +113,9 @@ pub(crate) async fn replace_links_for_supplier(
 ) -> AppResult<Vec<SupplierProductLink>> {
     supplier_service::get_supplier_by_key(db, &supplier_key).await?;
     for product_key in &body.product_keys {
-        inventory_product::get_product_by_key(db, product_key).await?;
+        inventory_product::get_product_by_key(db, product_key)
+            .await?
+            .require_stocked()?;
     }
 
     let existing_by_product: HashMap<String, SupplierProductLinkDocument> =
@@ -178,7 +180,9 @@ pub async fn upsert_link(
     }
 
     supplier_service::get_supplier_by_key(db, &body.supplier_key).await?;
-    inventory_product::get_product_by_key(db, &body.product_key).await?;
+    inventory_product::get_product_by_key(db, &body.product_key)
+        .await?
+        .require_stocked()?;
 
     let existing = repository::find_link(db, &body.supplier_key, &body.product_key).await?;
 

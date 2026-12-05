@@ -173,6 +173,7 @@ pub fn map_sqlite_row_to_document(row: &sqlx::sqlite::SqliteRow) -> mongodb::bso
                 if matches!(
                     name,
                     "is_serialized"
+                        | "is_service"
                         | "is_credit"
                         | "no_receipt"
                         | "is_manager_override"

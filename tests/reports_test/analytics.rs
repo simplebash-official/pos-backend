@@ -128,6 +128,8 @@ async fn inventory_valuation_and_top_products_report() {
         updated_at: BsonDateTime::from_chrono(now),
         deleted_at: None,
         updated_by_device: None,
+        is_service: false,
+        service_price_cents: None,
     };
 
     let prod2 = ProductDocument {
@@ -148,6 +150,8 @@ async fn inventory_valuation_and_top_products_report() {
         updated_at: BsonDateTime::from_chrono(now),
         deleted_at: None,
         updated_by_device: None,
+        is_service: false,
+        service_price_cents: None,
     };
 
     // Stock is valued per batch: each product's units sit in one batch here.
@@ -442,6 +446,7 @@ async fn analytics_summary_and_timeseries_use_cost_snapshot_and_shop_local_bucke
                 "stock_quantity": 0_i64,
                 "min_stock_threshold": 0_i64,
                 "is_serialized": false,
+                "is_service": false,
                 "warranty": { "coverage": { "kind": "none" } },
                 "version": 1_i64,
                 "created_at": now,

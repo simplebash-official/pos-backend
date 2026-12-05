@@ -364,6 +364,7 @@ pub async fn record_receipt(
                 ));
             }
             let product = inventory_product::get_product_by_key(db, &line.product_key).await?;
+            product.require_stocked()?;
 
             let serials = line.serial_numbers.clone().unwrap_or_default();
             if product.is_serialized {

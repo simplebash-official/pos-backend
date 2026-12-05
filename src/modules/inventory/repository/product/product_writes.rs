@@ -211,9 +211,10 @@ pub(crate) async fn insert_product(
                 r#"
                 INSERT INTO products (
                     key, id, sku, barcode, barcode_source, name, category_key, subcategory_key,
-                    stock_quantity, min_stock_threshold, is_serialized, warranty, version,
-                    created_at, updated_at, deleted_at, updated_by_device
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    stock_quantity, min_stock_threshold, is_serialized, warranty, is_service,
+                    service_price_cents, version, created_at, updated_at, deleted_at,
+                    updated_by_device
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#,
             )
             .bind(&document.key)
@@ -228,6 +229,8 @@ pub(crate) async fn insert_product(
             .bind(document.min_stock_threshold)
             .bind(if document.is_serialized { 1 } else { 0 })
             .bind(&warranty_json)
+            .bind(if document.is_service { 1 } else { 0 })
+            .bind(document.service_price_cents)
             .bind(document.version)
             .bind(&created_at_iso)
             .bind(&updated_at_iso)
@@ -305,6 +308,9 @@ pub(crate) async fn update_product(
                 doc.warranty = mongodb::bson::deserialize_from_document(warranty.clone())
                     .map_err(|err| AppError::internal(format!("product warranty: {err}")))?;
             }
+            if let Ok(price) = set_doc.get_i64("service_price_cents") {
+                doc.service_price_cents = Some(price);
+            }
             if let Ok(dt) = set_doc.get_datetime("updated_at") {
                 doc.updated_at = *dt;
             } else {
@@ -322,7 +328,8 @@ pub(crate) async fn update_product(
                 UPDATE products SET
                     name = ?, sku = ?, barcode = ?, barcode_source = ?,
                     category_key = ?, subcategory_key = ?, min_stock_threshold = ?,
-                    is_serialized = ?, warranty = ?, version = ?, updated_at = ?
+                    is_serialized = ?, warranty = ?, service_price_cents = ?, version = ?,
+                    updated_at = ?
                 WHERE id = ?
                 "#,
             )
@@ -335,6 +342,7 @@ pub(crate) async fn update_product(
             .bind(doc.min_stock_threshold)
             .bind(if doc.is_serialized { 1 } else { 0 })
             .bind(&warranty_json)
+            .bind(doc.service_price_cents)
             .bind(doc.version)
             .bind(&updated_at_iso)
             .bind(&id_str)

@@ -50,7 +50,8 @@ pub(crate) async fn aggregate_inventory_valuation(
     match db {
         Db::Mongo(db) => {
             let pipeline = vec![
-                doc! { "$match": { "deleted_at": null } },
+                // Service items hold no stock, so they are no part of what the stock is worth.
+                doc! { "$match": { "deleted_at": null, "is_service": { "$ne": true } } },
                 doc! { "$lookup": {
                     "from": "stock_batches",
                     "localField": "key",
@@ -209,7 +210,7 @@ pub(crate) async fn aggregate_inventory_valuation(
                     COALESCE(SUM(CASE WHEN stock_quantity <= 0 THEN 1 ELSE 0 END), 0) as out_of_stock_count
                 FROM products p
                 LEFT JOIN ({BATCH_VALUES}) b ON b.product_key = p.key
-                WHERE p.deleted_at IS NULL"#,
+                WHERE p.deleted_at IS NULL AND p.is_service = 0"#,
             ))
             .fetch_one(pool)
             .await?;
@@ -244,7 +245,7 @@ pub(crate) async fn aggregate_inventory_valuation(
                 FROM products p
                 LEFT JOIN categories c ON p.category_key = c.key
                 LEFT JOIN ({BATCH_VALUES}) b ON b.product_key = p.key
-                WHERE p.deleted_at IS NULL
+                WHERE p.deleted_at IS NULL AND p.is_service = 0
                 GROUP BY p.category_key"#,
             ))
             .fetch_all(pool)

@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS products (
     is_serialized INTEGER NOT NULL DEFAULT 0,
     -- The warranty each unit comes with (`domain::warranties::ProductWarranty` as JSON).
     warranty TEXT NOT NULL,
+    -- Work sold without counting stock (a photocopy); it has one price of its own.
+    is_service INTEGER NOT NULL DEFAULT 0,
+    service_price_cents INTEGER,
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,

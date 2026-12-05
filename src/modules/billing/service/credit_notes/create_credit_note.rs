@@ -40,6 +40,33 @@ pub(super) fn validate_condition_disposition(
     }
 }
 
+/// A charge or service item has nothing physical to inspect or scrap: its return is only the
+/// refund, so the line is "resalable" with no disposition and moves no stock.
+fn require_refund_only(
+    name: &str,
+    condition: ItemCondition,
+    disposition: Option<ItemDisposition>,
+) -> AppResult<()> {
+    if matches!(condition, ItemCondition::Resalable) && disposition.is_none() {
+        return Ok(());
+    }
+    Err(AppError::validation(format!(
+        "'{name}' is not a physical item: return it as resalable with no disposition"
+    )))
+}
+
+/// Whether a sold line's product is a service item. A product deleted since the sale is not
+/// found and counts as stock.
+async fn is_service_item(db: &Db, product_key: Option<&String>) -> AppResult<bool> {
+    let Some(product_key) = product_key else {
+        return Ok(false);
+    };
+    let found =
+        inventory::service::product::get_products_by_keys(db, std::slice::from_ref(product_key))
+            .await?;
+    Ok(found.iter().any(|product| product.is_service))
+}
+
 /// Resolves a no-receipt line. With no invoice line to read the original
 /// price from, a product line is valued at the price the cashier picked
 /// (`sellingPriceCents`) and its units belong back in the newest batch of the
@@ -63,29 +90,42 @@ async fn resolve_no_receipt_item(
                     product.name
                 ))
             })?;
-            let batch =
-                inventory::service::stock_batch::newest_batch_at_price(db, &product.key, price)
-                    .await?
-                    .ok_or_else(|| {
-                        AppError::conflict_with_details(
-                            codes::PRICE_TIER_UNAVAILABLE,
-                            format!("{} has never been sold at this price.", product.name),
-                            serde_json::json!({ "sellingPriceCents": price }),
-                        )
-                    })?;
-            (
-                Some(product.key.clone()),
-                product.name.clone(),
-                Some(product.sku.clone()),
-                price,
-                Some("retail".to_string()),
+            let batch_allocations = if product.is_service {
+                require_refund_only(&product.name, item_req.condition, item_req.disposition)?;
+                if product.service_price_cents != Some(price) {
+                    return Err(AppError::conflict_with_details(
+                        codes::PRICE_TIER_UNAVAILABLE,
+                        format!("{} is not sold at this price.", product.name),
+                        serde_json::json!({ "sellingPriceCents": price }),
+                    ));
+                }
+                Vec::new()
+            } else {
+                let batch =
+                    inventory::service::stock_batch::newest_batch_at_price(db, &product.key, price)
+                        .await?
+                        .ok_or_else(|| {
+                            AppError::conflict_with_details(
+                                codes::PRICE_TIER_UNAVAILABLE,
+                                format!("{} has never been sold at this price.", product.name),
+                                serde_json::json!({ "sellingPriceCents": price }),
+                            )
+                        })?;
                 vec![BatchAllocation {
                     batch_key: batch.key,
                     quantity: item_req.quantity,
                     unit_cost_cents: batch
                         .unit_cost_cents
                         .expect("a batch read from the store carries its cost"),
-                }],
+                }]
+            };
+            (
+                Some(product.key.clone()),
+                product.name.clone(),
+                Some(product.sku.clone()),
+                price,
+                Some("retail".to_string()),
+                batch_allocations,
             )
         }
         None => (
@@ -660,16 +700,10 @@ pub async fn create_credit_note(
                     ));
                 }
 
-                // A charge has no physical item to inspect or scrap: its return is only the
-                // refund, so the item is "resalable" with no disposition and moves no stock.
                 if inv_item.source_type == "charge"
-                    && (!matches!(item_req.condition, ItemCondition::Resalable)
-                        || item_req.disposition.is_some())
+                    || is_service_item(db, inv_item.product_key.as_ref()).await?
                 {
-                    return Err(AppError::validation(format!(
-                        "'{}' is a charge, not a physical item: return it as resalable with no disposition",
-                        inv_item.name
-                    )));
+                    require_refund_only(&inv_item.name, item_req.condition, item_req.disposition)?;
                 }
 
                 let unit_price_cents = calculations::returned_unit_price_cents(

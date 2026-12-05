@@ -223,6 +223,8 @@ async fn negative_stock_rejection_returns_409_insufficient_stock() {
         updated_at: now,
         deleted_at: None,
         updated_by_device: None,
+        is_service: false,
+        service_price_cents: None,
     };
     let insert_res = app
         .mongo()
@@ -338,6 +340,8 @@ async fn optimistic_concurrency_product_version_conflict() {
         updated_at: now,
         deleted_at: None,
         updated_by_device: Some("pos-terminal-1".to_string()),
+        is_service: false,
+        service_price_cents: None,
     };
     let insert_res = app
         .mongo()
@@ -627,6 +631,8 @@ async fn sync_changes_items_match_the_rest_dto_shape() {
             updated_at: now,
             deleted_at: None,
             updated_by_device: None,
+            is_service: false,
+            service_price_cents: None,
         })
         .await
         .expect("the awaited step succeeds");

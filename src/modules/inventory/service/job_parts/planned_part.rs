@@ -108,6 +108,12 @@ pub(crate) async fn plan_job_parts(
             )));
         }
         let found = product::get_product_by_key(db, pick.product_key).await?;
+        if found.is_service {
+            return Err(invalid(format!(
+                "{} is a service item and cannot be used as a part.",
+                found.name
+            )));
+        }
         match (
             found.is_serialized,
             pick.serial_number,

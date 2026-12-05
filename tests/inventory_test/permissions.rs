@@ -55,6 +55,8 @@ async fn seed_product_with(
             updated_at: now,
             deleted_at: if deleted { Some(now) } else { None },
             updated_by_device: None,
+            is_service: false,
+            service_price_cents: None,
         })
         .await
         .expect("failed to seed product");

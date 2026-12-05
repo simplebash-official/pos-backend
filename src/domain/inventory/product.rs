@@ -45,10 +45,12 @@ impl std::str::FromStr for BarcodeSource {
 /// client-supplied. `category_key`/`subcategory_key` must be the system-
 /// generated `key` of an existing category/subcategory (see `GET
 /// /categories` or `GET /categories/valid`) — never the display name.
-/// A product carries no price of its own: every unit it starts with comes in
-/// as a stock batch with its own cost and selling price — `openingStock` for
-/// units on hand, or one purchase per `suppliers` entry. A product created
-/// with neither has no stock and no price until its first purchase.
+/// A stocked product carries no price of its own: every unit it starts with
+/// comes in as a stock batch with its own cost and selling price —
+/// `openingStock` for units on hand, or one purchase per `suppliers` entry. A
+/// product created with neither has no stock and no price until its first
+/// purchase. A service item (`isService`) is the opposite: one
+/// `servicePriceCents` and no stock at all.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateProductRequest {
@@ -78,6 +80,12 @@ pub struct CreateProductRequest {
     pub is_serialized: bool,
     /// The warranty each unit comes with; send coverage `none` for no warranty.
     pub warranty: ProductWarranty,
+    /// Work the shop sells without counting stock, such as a photocopy. Fixed for the
+    /// life of the product.
+    #[serde(default)]
+    pub is_service: bool,
+    /// The price of a service item, in cents. Required for one, refused otherwise.
+    pub service_price_cents: Option<i64>,
 }
 
 /// Body for `DELETE /products` (batch delete). Any id that fails to parse
@@ -207,6 +215,11 @@ pub struct Product {
     /// (see `warranties::service::issue_for_sale_line`), so changing it later never changes a
     /// warranty already given.
     pub warranty: ProductWarranty,
+    /// True for work sold without counting stock: it never runs out and has one price.
+    pub is_service: bool,
+    /// The price of a service item, in cents; null on a stocked product, which is priced
+    /// by its batches. Both kinds list what they sell at in `price_tiers`.
+    pub service_price_cents: Option<i64>,
     /// Timestamp when product was created.
     pub created_at: DateTime<Utc>,
     /// Timestamp when product was last modified.
@@ -222,6 +235,21 @@ pub struct Product {
 }
 
 impl Product {
+    /// Refuses a service item where the work is about counted stock.
+    ///
+    /// # Errors
+    ///
+    /// A validation error naming the item.
+    pub fn require_stocked(&self) -> Result<(), AppError> {
+        if self.is_service {
+            return Err(AppError::validation(format!(
+                "{} is a service item: it has no stock",
+                self.name
+            )));
+        }
+        Ok(())
+    }
+
     /// The product as a caller who may not see what the shop paid for it gets it.
     #[must_use]
     pub fn without_cost(mut self) -> Self {
@@ -327,4 +355,6 @@ pub struct UpdateProductRequest {
     pub is_serialized: Option<bool>,
     /// Replaces the product's warranty for units sold from now on.
     pub warranty: Option<ProductWarranty>,
+    /// Changes a service item's price. Refused on a stocked product.
+    pub service_price_cents: Option<i64>,
 }

@@ -134,7 +134,7 @@ fn pending_stock_quotations_are_tracked_and_flagged_ready_when_replenished() {
         "categoryKey": "cat_1", "category": "Accessories",
         "subcategoryKey": "sub_1", "subcategory": "Protectors",
         "stockQuantity": 0, "minStockThreshold": 5,
-        "priceTiers": [], "isSerialized": false, "warranty": { "coverage": { "kind": "none" } },
+        "priceTiers": [], "isSerialized": false, "isService": false, "warranty": { "coverage": { "kind": "none" } },
         "createdAt": NOW, "updatedAt": NOW, "version": 1
     }));
 
@@ -153,7 +153,7 @@ fn pending_stock_quotations_are_tracked_and_flagged_ready_when_replenished() {
         "categoryKey": "cat_1", "category": "Accessories",
         "subcategoryKey": "sub_1", "subcategory": "Protectors",
         "stockQuantity": 5, "minStockThreshold": 5,
-        "priceTiers": [], "isSerialized": false, "warranty": { "coverage": { "kind": "none" } },
+        "priceTiers": [], "isSerialized": false, "isService": false, "warranty": { "coverage": { "kind": "none" } },
         "createdAt": NOW, "updatedAt": NOW, "version": 1
     }));
     inp.products = std::slice::from_ref(&replenished_product);
@@ -170,7 +170,7 @@ fn stocked_product(id: &str, stock: i64, alert_level: Option<i64>) -> Product {
         "categoryKey": "cat_1", "category": "Accessories",
         "subcategoryKey": "sub_1", "subcategory": "Protectors",
         "stockQuantity": stock, "minStockThreshold": alert_level,
-        "priceTiers": [], "isSerialized": false, "warranty": { "coverage": { "kind": "none" } },
+        "priceTiers": [], "isSerialized": false, "isService": false, "warranty": { "coverage": { "kind": "none" } },
         "createdAt": NOW, "updatedAt": NOW, "version": 1
     }))
 }
