@@ -9,6 +9,8 @@ use crate::domain::users::{
     UpdateMyPreferencesRequest, UpdateUserRequest, User, UserListQuery, UsersResponse,
 };
 use crate::modules::employees;
+use crate::modules::refresh_tokens;
+use crate::modules::refresh_tokens::service::Revocation;
 use crate::modules::users::model::UserDocument;
 use crate::modules::users::repository;
 use argon2::Argon2;
@@ -512,6 +514,7 @@ pub async fn reset_admin_credentials(db: &Db, password: &str) -> AppResult<User>
     let user = updated.into_user();
     // Existing tokens for this account must be re-checked on their next use.
     crate::core::middleware::auth::invalidate_account_status(&user.id);
+    refresh_tokens::service::revoke_all_for_user(db, &user.id, Revocation::AccountChanged).await?;
     Ok(user)
 }
 
@@ -526,6 +529,7 @@ pub async fn update_admin_password_and_bump_version(
         .ok_or_else(|| AppError::not_found_with_code("User not found", codes::USER_NOT_FOUND))?;
     let user = updated.into_user();
     crate::core::middleware::auth::invalidate_account_status(&user.id);
+    refresh_tokens::service::revoke_all_for_user(db, &user.id, Revocation::AccountChanged).await?;
     Ok(user)
 }
 

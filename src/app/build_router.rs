@@ -82,6 +82,9 @@ pub fn build_router(state: AppState) -> Router {
     // The complete set of intentionally-public routes is:
     //   GET  /api/health              liveness probe, static payload
     //   POST /api/auth/login          issues the token
+    //   POST /api/auth/mobile/login   issues the mobile app's access and refresh tokens
+    //   POST /api/auth/refresh        exchanges a refresh token (the token is the credential)
+    //   POST /api/auth/logout         ends a mobile sign-in (the refresh token is the credential)
     //   GET  /api/auth/shop/{code}    public shop lookup for multi-tenant branding
     //   POST /api/auth/forgot-password initiate admin password reset
     //   GET  /api/auth/verify-reset-token verify reset token validity

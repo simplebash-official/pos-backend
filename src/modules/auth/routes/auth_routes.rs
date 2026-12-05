@@ -6,7 +6,8 @@ use crate::core::middleware::sync_headers::DeviceId;
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::auth::{
     ForgotPasswordRequest, LoginRequest, LoginResponse, LoginSessionListQuery,
-    LoginSessionsResponse, ResetPasswordRequest, ShopLookupResponse, VerifyResetTokenQuery,
+    LoginSessionsResponse, LogoutRequest, MobileLoginRequest, MobileLoginResponse, RefreshRequest,
+    RefreshResponse, ResetPasswordRequest, ShopLookupResponse, VerifyResetTokenQuery,
 };
 use crate::domain::sessions::{SetPinRequest, VerifyPinRequest, VerifyPinResponse};
 use crate::domain::users::{Role, UpdateMyPreferencesRequest, User};
@@ -97,6 +98,65 @@ pub(super) async fn login(
     Ok(Json(ApiResponse::success(response, "Login successful")))
 }
 
+#[utoipa::path(post, path = "/mobile/login", tag = modules::AUTH, request_body = MobileLoginRequest,
+    responses(
+        (status = 200, description = "Login successful: a short-lived access token and a refresh token", body = ApiResponse<MobileLoginResponse>),
+        (status = 400, description = "Validation error (including a missing shopCode when TENANT_MODE=multi, or a missing or oversized installId/deviceName)", body = ErrorResponse),
+        (status = 401, description = "Invalid username or password, or account deactivated (in multi-tenant mode also an unknown shopCode)", body = ErrorResponse),
+        (status = 403, description = "ADMIN_REQUIRED: only the shop owner's admin account may use the mobile app; or ACCOUNT_SUSPENDED", body = ErrorResponse),
+        (status = 404, description = "MOBILE_AUTH_DISABLED: this server does not offer mobile sign-in", body = ErrorResponse),
+        (status = 429, description = "TOO_MANY_LOGIN_ATTEMPTS or RATE_LIMITED", body = ErrorResponse),
+    )
+)]
+pub(super) async fn mobile_login(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<MobileLoginRequest>,
+) -> AppResult<Json<ApiResponse<MobileLoginResponse>>> {
+    let ip_address = extract_ip_address(&headers);
+    let user_agent = extract_user_agent(&headers);
+
+    let response =
+        service::mobile_login(&state.db, &state.config, body, ip_address, user_agent).await?;
+
+    Ok(Json(ApiResponse::success(response, "Login successful")))
+}
+
+#[utoipa::path(post, path = "/refresh", tag = modules::AUTH, request_body = RefreshRequest,
+    responses(
+        (status = 200, description = "A new access token and a new refresh token; the refresh token sent no longer works", body = ApiResponse<RefreshResponse>),
+        (status = 400, description = "Validation error (a missing shopCode when TENANT_MODE=multi)", body = ErrorResponse),
+        (status = 401, description = "REFRESH_TOKEN_INVALID, REFRESH_TOKEN_EXPIRED, REFRESH_TOKEN_REUSED (the whole sign-in was revoked), SESSION_REVOKED or USER_INACTIVE: the app must sign in again", body = ErrorResponse),
+        (status = 403, description = "ACCOUNT_SUSPENDED", body = ErrorResponse),
+        (status = 404, description = "MOBILE_AUTH_DISABLED: this server does not offer mobile sign-in", body = ErrorResponse),
+    )
+)]
+pub(super) async fn refresh(
+    State(state): State<AppState>,
+    Json(body): Json<RefreshRequest>,
+) -> AppResult<Json<ApiResponse<RefreshResponse>>> {
+    let response = service::refresh(&state.db, &state.config, body).await?;
+
+    Ok(Json(ApiResponse::success(response, "Token refreshed")))
+}
+
+#[utoipa::path(post, path = "/logout", tag = modules::AUTH, request_body = LogoutRequest,
+    responses(
+        (status = 200, description = "The sign-in ended (also when it had already ended)", body = ApiResponse<bool>),
+        (status = 400, description = "Validation error (a missing shopCode when TENANT_MODE=multi)", body = ErrorResponse),
+        (status = 401, description = "REFRESH_TOKEN_INVALID: in multi-tenant mode, no shop has this shopCode", body = ErrorResponse),
+        (status = 404, description = "MOBILE_AUTH_DISABLED: this server does not offer mobile sign-in", body = ErrorResponse),
+    )
+)]
+pub(super) async fn logout(
+    State(state): State<AppState>,
+    Json(body): Json<LogoutRequest>,
+) -> AppResult<Json<ApiResponse<bool>>> {
+    service::logout(&state.db, &state.config, body).await?;
+
+    Ok(Json(ApiResponse::success(true, "Signed out")))
+}
+
 #[utoipa::path(get, path = "/shop/{code}", tag = modules::AUTH,
     params(
         ("code" = String, Path, description = "Shop code to look up")
@@ -140,6 +200,9 @@ pub(super) async fn me(
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(login))
+        .routes(routes!(mobile_login))
+        .routes(routes!(refresh))
+        .routes(routes!(logout))
         .routes(routes!(lookup_shop))
         .routes(routes!(forgot_password))
         .routes(routes!(verify_reset_token))

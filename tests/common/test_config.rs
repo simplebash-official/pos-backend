@@ -45,6 +45,7 @@ pub fn test_config(overrides: &[(&str, &str)]) -> Config {
         ("IDENTITY_AUTH", "disabled"),
         ("PROVISIONING", "disabled"),
         ("EMAIL_SERVICE", "disabled"),
+        ("MOBILE_AUTH", "disabled"),
         ("APP_ENV", "development"),
         ("RATE_LIMIT_BURST", "200"),
         ("RATE_LIMIT_REFILL_PER_SEC", "50"),

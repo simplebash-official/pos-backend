@@ -41,6 +41,8 @@ pub use constants_prefixes::QUOTATION;
 pub use constants_prefixes::RECEIPT_CHARGE;
 pub use constants_prefixes::RECEIPT_SETTLEMENT;
 pub use constants_prefixes::RECURRING_EXPENSE;
+pub use constants_prefixes::REFRESH_TOKEN;
+pub use constants_prefixes::REFRESH_TOKEN_FAMILY;
 pub use constants_prefixes::REGISTER_SESSION;
 pub use constants_prefixes::REPAIR;
 pub use constants_prefixes::REPAIR_ITEM;
