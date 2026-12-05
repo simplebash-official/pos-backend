@@ -9,7 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 #[serde(rename_all = "camelCase")]
 pub struct CreateExpensePaymentRequest {
     pub amount_cents: i64,
-    /// `bank`, `card` or `online`.
+    /// `cash`, `bank`, `card` or `online`.
     pub paid_from: PaidFrom,
     /// `YYYY-MM-DD`.
     pub paid_on: String,
@@ -27,7 +27,7 @@ pub struct CreateExpenseRequest {
     pub payee_key: Option<String>,
     pub payee_name: Option<String>,
     pub amount_cents: i64,
-    /// `bank`, `card`, `online` (paid now, in full) or `unpaid` (a bill to pay later).
+    /// `cash`, `bank`, `card`, `online` (paid now, in full) or `unpaid` (a bill to pay later).
     pub paid_from: PaidFrom,
     /// `YYYY-MM-DD`; only for an unpaid bill.
     pub due_date: Option<String>,
@@ -192,6 +192,8 @@ impl ExpenseStatus {
 pub enum PaidFrom {
     /// The cash drawer. Never entered here: a drawer payment is a cash movement.
     Drawer,
+    /// Cash that did not come from the drawer. No account balance is kept for it.
+    Cash,
     Bank,
     Card,
     Online,
@@ -205,6 +207,7 @@ impl PaidFrom {
     pub fn as_str(&self) -> &'static str {
         match self {
             PaidFrom::Drawer => "drawer",
+            PaidFrom::Cash => "cash",
             PaidFrom::Bank => "bank",
             PaidFrom::Card => "card",
             PaidFrom::Online => "online",
@@ -217,6 +220,7 @@ impl PaidFrom {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "drawer" => Some(PaidFrom::Drawer),
+            "cash" => Some(PaidFrom::Cash),
             "bank" => Some(PaidFrom::Bank),
             "card" => Some(PaidFrom::Card),
             "online" => Some(PaidFrom::Online),
@@ -225,9 +229,13 @@ impl PaidFrom {
         }
     }
 
-    /// Whether this is a real account money can leave from (everything but `Unpaid`).
+    /// Whether the expense ledger can record a payment made this way. Drawer cash is a cash
+    /// movement instead, and `Unpaid` is no payment.
     #[must_use]
-    pub fn is_account(&self) -> bool {
-        !matches!(self, PaidFrom::Unpaid)
+    pub fn pays_ledger(self) -> bool {
+        match self {
+            PaidFrom::Cash | PaidFrom::Bank | PaidFrom::Card | PaidFrom::Online => true,
+            PaidFrom::Drawer | PaidFrom::Unpaid => false,
+        }
     }
 }

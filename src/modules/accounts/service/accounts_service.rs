@@ -143,7 +143,7 @@ async fn activity_since(db: &Db, kind: AccountKind, since: &str) -> AppResult<Ac
         AccountKind::Online => ReceivedInto::Online,
         AccountKind::Drawer => unreachable!("the drawer has no opening balance"),
     };
-    activity.expenses_cents = expenses::service::account_payments_since(db, since)
+    activity.expenses_cents = expenses::service::ledger_payments_since(db, since)
         .await?
         .into_iter()
         .filter(|(from, _)| *from == paid_from)

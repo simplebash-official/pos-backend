@@ -24,12 +24,9 @@ use chrono::{NaiveDate, Utc};
 use mongodb::bson::DateTime as BsonDateTime;
 use std::collections::HashMap;
 
-/// What was paid out of the bank, a card or online on or after `since` (`YYYY-MM-DD`), as `(account, cents)`
-/// per payment. Drawer payments are cash movements and not counted here.
-pub(crate) async fn account_payments_since(
-    db: &Db,
-    since: &str,
-) -> AppResult<Vec<(PaidFrom, i64)>> {
+/// Every ledger payment on or after `since` (`YYYY-MM-DD`), as `(paid from, cents)` per payment.
+/// Drawer payments are cash movements and not counted here.
+pub(crate) async fn ledger_payments_since(db: &Db, since: &str) -> AppResult<Vec<(PaidFrom, i64)>> {
     Ok(repository::list_all_payments(db)
         .await?
         .into_iter()
@@ -38,7 +35,8 @@ pub(crate) async fn account_payments_since(
         .collect())
 }
 
-/// Records a payment against a bill, from the bank, a card or online. Never more than is still owed.
+/// Records a payment against a bill, in cash, from the bank, a card or online. Never more than is
+/// still owed.
 pub async fn add_payment(
     db: &Db,
     expense_key: &str,
@@ -47,9 +45,9 @@ pub async fn add_payment(
     body: CreateExpensePaymentRequest,
 ) -> AppResult<ExpenseDetail> {
     tracked("expenses.payment_recorded", async move {
-        if !body.paid_from.is_account() || body.paid_from == PaidFrom::Drawer {
+        if !body.paid_from.pays_ledger() {
             return Err(AppError::validation(
-                "Pick the bank, a card or online. Cash from the drawer is recorded as a cash movement.",
+                "Pick cash, the bank, a card or online. Cash from the drawer is recorded as a cash movement.",
             ));
         }
         if body.amount_cents <= 0 {
@@ -202,8 +200,8 @@ pub(crate) fn counted_month(row: &ExpenseRow) -> &str {
     &row.period_start.as_deref().unwrap_or(&row.date)[..7]
 }
 
-/// Enters a cost paid from the bank, a card or online (paid in full on its date), or a bill still
-/// to pay. Cash from the drawer is a cash movement, not an entry here.
+/// Enters a cost paid in cash, from the bank, a card or online (paid in full on its date), or a bill
+/// still to pay. Cash from the drawer is a cash movement, not an entry here.
 pub async fn create_expense(
     db: &Db,
     recorded_by_user_id: String,
@@ -340,7 +338,7 @@ pub(crate) struct LedgerPayout {
     pub amount_cents: i64,
 }
 
-/// Every payment made against a ledger expense (bank, card or online), with who it was for and what for.
+/// Every payment made against a ledger expense, with who it was for and what for.
 pub(crate) async fn ledger_payouts(db: &Db) -> AppResult<Vec<LedgerPayout>> {
     let expenses = repository::list_expenses(db, None, None).await?;
     let by_key: HashMap<&str, &ExpenseDocument> =
@@ -592,22 +590,25 @@ pub(crate) async fn prepare_expense(
             updated_by_device: None,
         };
 
-        let payment = body.paid_from.is_account().then(|| ExpensePaymentDocument {
-            id: None,
-            key: generate_id(prefixes::EXPENSE_PAYMENT),
-            expense_key: expense.key.clone(),
-            amount_cents: expense.amount_cents,
-            paid_from: body.paid_from,
-            paid_on: expense.expense_date.clone(),
-            reference_no: expense.reference_no.clone(),
-            note: None,
-            recorded_by_user_id,
-            recorded_by_name_snapshot: recorded_by_name,
-            version: 1,
-            created_at: now,
-            updated_at: now,
-            updated_by_device: None,
-        });
+        let payment = body
+            .paid_from
+            .pays_ledger()
+            .then(|| ExpensePaymentDocument {
+                id: None,
+                key: generate_id(prefixes::EXPENSE_PAYMENT),
+                expense_key: expense.key.clone(),
+                amount_cents: expense.amount_cents,
+                paid_from: body.paid_from,
+                paid_on: expense.expense_date.clone(),
+                reference_no: expense.reference_no.clone(),
+                note: None,
+                recorded_by_user_id,
+                recorded_by_name_snapshot: recorded_by_name,
+                version: 1,
+                created_at: now,
+                updated_at: now,
+                updated_by_device: None,
+            });
         Ok(PreparedExpense { expense, payment })
     }
 }

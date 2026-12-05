@@ -236,11 +236,12 @@ async fn scenario(app: &common::TestApp) {
         app,
         "POST",
         &format!("/api/expenses/{bill_key}/payments"),
-        Some(pay(60_000)),
+        Some(json!({ "amountCents": 60_000, "paidFrom": "cash", "paidOn": today() })),
         &manager,
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["expense"]["paidFrom"], "cash");
     assert_eq!(body["data"]["expense"]["status"], "paid");
     assert_eq!(body["data"]["expense"]["isOverdue"], false);
     assert_eq!(
