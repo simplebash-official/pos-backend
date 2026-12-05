@@ -249,6 +249,7 @@ pub async fn create_quotation(
             for item in &items {
                 if let Some(key) = &item.product_key
                     && let Some(p) = product_map.get(key)
+                    && !p.is_service
                     && p.stock_quantity < item.quantity
                 {
                     has_out_of_stock_items = true;

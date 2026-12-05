@@ -28,6 +28,12 @@ pub(crate) async fn adjust_stock(
             .ok_or_else(|| {
                 AppError::not_found_with_code("Product not found", codes::PRODUCT_NOT_FOUND)
             })?;
+        if product.is_service {
+            return Err(AppError::validation(format!(
+                "{} is a service item: it has no stock",
+                product.name
+            )));
+        }
 
         let (previous_stock_quantity, updated) = match body.delta {
             0 => return Err(AppError::validation("Adjustment delta cannot be 0")),

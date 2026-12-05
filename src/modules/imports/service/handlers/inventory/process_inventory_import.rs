@@ -608,6 +608,8 @@ pub(crate) async fn process_inventory_import(
             suppliers: Vec::new(),
             is_serialized,
             warranty,
+            is_service: false,
+            service_price_cents: None,
         };
 
         match service::product::create_product(db, create_req).await {

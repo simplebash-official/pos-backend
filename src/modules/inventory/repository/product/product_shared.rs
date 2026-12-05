@@ -126,6 +126,7 @@ pub(super) fn row_to_product_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<Pro
         })
         .transpose()?;
     let is_serialized_int: i64 = row.get("is_serialized");
+    let is_service_int: i64 = row.get("is_service");
     let created_at_str: String = row.get("created_at");
     let updated_at_str: String = row.get("updated_at");
     let deleted_at_str: Option<String> = row.get("deleted_at");
@@ -147,6 +148,8 @@ pub(super) fn row_to_product_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<Pro
         min_stock_threshold: row.get("min_stock_threshold"),
         is_serialized: is_serialized_int != 0,
         warranty,
+        is_service: is_service_int != 0,
+        service_price_cents: row.get("service_price_cents"),
         version: row.get("version"),
         created_at: to_bson_datetime(&created_at_str)?,
         updated_at: to_bson_datetime(&updated_at_str)?,
@@ -155,8 +158,10 @@ pub(super) fn row_to_product_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<Pro
     })
 }
 
-const MIN_PRICE_SQL: &str = "(SELECT MIN(b.selling_price_cents) FROM stock_batches b \
-     WHERE b.product_key = p.key AND b.remaining_quantity > 0 AND b.deleted_at IS NULL)";
+/// A service item has its own price; a stocked product's is its cheapest batch.
+const MIN_PRICE_SQL: &str = "COALESCE(p.service_price_cents, \
+     (SELECT MIN(b.selling_price_cents) FROM stock_batches b \
+     WHERE b.product_key = p.key AND b.remaining_quantity > 0 AND b.deleted_at IS NULL))";
 
 /// Builds a deterministic `ORDER BY` from a (whitelisted) Mongo-style sort
 /// document. Every key in the document is honoured in order; text columns

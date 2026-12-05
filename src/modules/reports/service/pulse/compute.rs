@@ -147,7 +147,7 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
                     sold_today_units: item.quantity,
                     selling_price_cents: item.unit_price_cents,
                     category: product.map(|p| p.category.clone()),
-                    remaining_stock: product.map(|p| p.stock_quantity),
+                    remaining_stock: product.filter(|p| !p.is_service).map(|p| p.stock_quantity),
                     min_threshold: product.and_then(|p| p.min_stock_threshold),
                 },
             ));
@@ -285,7 +285,8 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
             for item in &q.items {
                 let product = item.product_key.as_deref().and_then(|k| products.get(k));
                 let stock_qty = product.map_or(0, |p| p.stock_quantity);
-                let sufficient = stock_qty >= item.quantity;
+                let sufficient =
+                    product.is_some_and(|p| p.is_service) || stock_qty >= item.quantity;
                 if !sufficient {
                     has_out_of_stock = true;
                 }

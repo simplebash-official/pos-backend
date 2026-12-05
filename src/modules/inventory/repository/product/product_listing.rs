@@ -172,7 +172,8 @@ pub(super) fn min_price_stages() -> Vec<Document> {
             "foreignField": "product_key",
             "as": "_price_batches",
         } },
-        doc! { "$addFields": { MIN_SELLING_PRICE: { "$min": { "$map": {
+        // A service item has its own price; a stocked product's is its cheapest batch.
+        doc! { "$addFields": { MIN_SELLING_PRICE: { "$ifNull": ["$service_price_cents", { "$min": { "$map": {
             "input": { "$filter": {
                 "input": "$_price_batches",
                 "cond": { "$and": [
@@ -181,7 +182,7 @@ pub(super) fn min_price_stages() -> Vec<Document> {
                 ] },
             } },
             "in": "$$this.selling_price_cents",
-        } } } } },
+        } } }] } } },
         doc! { "$project": { "_price_batches": 0 } },
     ]
 }

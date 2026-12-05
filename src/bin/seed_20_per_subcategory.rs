@@ -5234,6 +5234,8 @@ async fn main() {
                     suppliers: Vec::new(),
                     is_serialized: false,
                     warranty: ProductWarranty::none(),
+                    is_service: false,
+                    service_price_cents: None,
                 };
 
                 match product::create_product(&db, req).await {

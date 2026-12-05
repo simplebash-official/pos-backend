@@ -4316,6 +4316,39 @@
               "response": []
             },
             {
+              "name": "Create Service Item",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Photocopy A4\",\n  \"categoryKey\": \"{{categoryKey}}\",\n  \"subcategoryKey\": \"{{subcategoryKey}}\",\n  \"isService\": true,\n  \"servicePriceCents\": 1000,\n  \"warranty\": {\n    \"coverage\": {\n      \"kind\": \"none\"\n    }\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/inventory/products",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "inventory",
+                    "products"
+                  ]
+                },
+                "description": "A service (photocopy, lamination): one fixed selling price and no stock. `isService` cannot be changed later; `openingStock`, `suppliers`, `isSerialized`, `minStockThreshold` and a warranty are refused. Change the price with Update Product (`servicePriceCents`)."
+              }
+            },
+            {
               "name": "Update Product",
               "request": {
                 "method": "PUT",

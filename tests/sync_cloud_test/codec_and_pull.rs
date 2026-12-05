@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use simplebash_pos_backend::core::tenancy::{Tenant, with_tenant};
 use simplebash_pos_backend::modules::cash_categories::service::ensure_system_categories;
+use simplebash_pos_backend::modules::inventory::service::category::ensure_uncategorized;
 
 use simplebash_pos_backend::modules::sync::apply_mongo::test_support::{
     encode_for_test, hydrate_for_test,
@@ -77,6 +78,27 @@ async fn codec_round_trips_real_documents() {
     .await
     .expect("the built-in categories are seeded");
     common::create_ledger_records(&app.router, &admin_token(&app, "tnt_codec")).await;
+    // A service item, so its two fields go through the round trip with a value.
+    with_tenant(
+        Tenant::id("tnt_codec").expect("the tenant id is valid"),
+        ensure_uncategorized(&app.db_handle),
+    )
+    .await
+    .expect("the built-in category is seeded");
+    let (status, body) = call(
+        &app.router,
+        "POST",
+        "/api/inventory/products",
+        Some(&admin_token(&app, "tnt_codec")),
+        Some(json!({
+            "name": "Photocopy A4", "categoryKey": "cat_uncategorized",
+            "subcategoryKey": "subcat_uncategorized_general",
+            "isService": true, "servicePriceCents": 1000,
+            "warranty": { "coverage": { "kind": "none" } }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "service item: {body}");
     let tenant = Tenant::id("tnt_codec").expect("the tenant id is valid");
 
     // Exactly the columns the merge rules manage themselves.
@@ -135,8 +157,9 @@ async fn codec_round_trips_real_documents() {
                     "{resource}.{field}: stored {stored:?} != encoded {value:?}"
                 );
             }
-            for (field, _) in &raw {
-                if MANAGED.contains(&field.as_str()) {
+            for (field, value) in &raw {
+                // A stored null and a missing field read the same, and the codec stores neither.
+                if MANAGED.contains(&field.as_str()) || matches!(value, Bson::Null) {
                     continue;
                 }
                 assert!(
@@ -583,7 +606,7 @@ async fn an_outdated_desktop_app_cannot_push_or_pull_until_it_updates() {
     assert_eq!(stored, 0, "nothing from the outdated app was applied");
 
     // After the update it registers its new version and syncs as usual.
-    let (status, body) = register("1.40.0").await;
+    let (status, body) = register("1.43.0").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     for (status, body) in try_all().await {
         assert_eq!(status, StatusCode::OK, "{body}");

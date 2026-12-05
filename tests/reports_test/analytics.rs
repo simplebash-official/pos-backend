@@ -128,6 +128,8 @@ async fn inventory_valuation_and_top_products_report() {
         updated_at: BsonDateTime::from_chrono(now),
         deleted_at: None,
         updated_by_device: None,
+        is_service: false,
+        service_price_cents: None,
     };
 
     let prod2 = ProductDocument {
@@ -148,6 +150,8 @@ async fn inventory_valuation_and_top_products_report() {
         updated_at: BsonDateTime::from_chrono(now),
         deleted_at: None,
         updated_by_device: None,
+        is_service: false,
+        service_price_cents: None,
     };
 
     // Stock is valued per batch: each product's units sit in one batch here.

@@ -105,6 +105,10 @@ pub struct ProductDocument {
     pub is_serialized: bool,
     /// The warranty each unit comes with (coverage `none` when it has none).
     pub warranty: ProductWarranty,
+    /// True for work sold without counting stock.
+    pub is_service: bool,
+    /// The price of a service item; `None` on a stocked product.
+    pub service_price_cents: Option<i64>,
     /// Version counter for optimistic locking.
     pub version: i64,
     /// Timestamp when product was created.
@@ -154,6 +158,8 @@ impl ProductDocument {
             min_stock_threshold: self.min_stock_threshold,
             is_serialized: self.is_serialized,
             warranty: self.warranty,
+            is_service: self.is_service,
+            service_price_cents: self.service_price_cents,
             created_at: self.created_at.to_chrono(),
             updated_at: self.updated_at.to_chrono(),
             version: self.version,
