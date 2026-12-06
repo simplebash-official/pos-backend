@@ -1,4 +1,4 @@
-// Receipt photos: attaching an image to a cash movement, expense or income, who may see and add
+// Receipt photos: attaching an image to a cash movement or an income, who may see and add
 // one, and refusing anything that is not a small real image. On SQLite and on a throwaway Atlas DB.
 
 mod common;
@@ -106,7 +106,7 @@ async fn scenario(app: &common::TestApp) {
         roles::default_permissions(Role::Manager),
     );
 
-    // A drawer movement by the cashier, a bank expense and an income by the manager.
+    // A drawer movement by the cashier, an income by the manager.
     for amount in [5_000_000] {
         let (status, body) = send(
             app,
@@ -137,18 +137,19 @@ async fn scenario(app: &common::TestApp) {
         .as_str()
         .expect("the value is a string")
         .to_string();
-    let (_, body) = send(
+    let (status, body) = send(
         app,
         "POST",
-        "/api/expenses",
+        "/api/incomes",
         Some(json!({
-            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": category_key(CashMovementType::RentAndBills, "Electricity"),
-            "amountCents": 100_000, "paidFrom": "bank"
+            "incomeDate": today(), "categoryKey": category_key(CashMovementType::AddCash, "Commission received"),
+            "amountCents": 100_000, "receivedInto": "bank"
         })),
         &manager,
     )
     .await;
-    let expense_key = body["data"]["expense"]["key"]
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let income_key = body["data"]["key"]
         .as_str()
         .expect("the value is a string")
         .to_string();
@@ -217,12 +218,12 @@ async fn scenario(app: &common::TestApp) {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // Who may touch an expense's photos follows the expense: a cashier may not.
+    // Who may touch an income's photos follows the income: a cashier may not.
     let (status, _) = send(
         app,
         "POST",
         "/api/attachments",
-        Some(upload("expense", &expense_key, &jpeg(), "image/jpeg")),
+        Some(upload("income", &income_key, &jpeg(), "image/jpeg")),
         &staff,
     )
     .await;
@@ -230,7 +231,7 @@ async fn scenario(app: &common::TestApp) {
     let (status, _) = send(
         app,
         "GET",
-        &format!("/api/attachments?ownerKind=expense&ownerKey={expense_key}"),
+        &format!("/api/attachments?ownerKind=income&ownerKey={income_key}"),
         None,
         &staff,
     )
@@ -240,7 +241,7 @@ async fn scenario(app: &common::TestApp) {
         app,
         "POST",
         "/api/attachments",
-        Some(upload("expense", &expense_key, &jpeg(), "image/jpeg")),
+        Some(upload("income", &income_key, &jpeg(), "image/jpeg")),
         &manager,
     )
     .await;
@@ -256,32 +257,32 @@ async fn scenario(app: &common::TestApp) {
     for (what, body, expected) in [
         (
             "a PDF",
-            upload("expense", &expense_key, b"%PDF-1.4 ...", "application/pdf"),
+            upload("income", &income_key, b"%PDF-1.4 ...", "application/pdf"),
             StatusCode::BAD_REQUEST,
         ),
         (
             "a PNG called a JPEG",
-            upload("expense", &expense_key, &png, "image/jpeg"),
+            upload("income", &income_key, &png, "image/jpeg"),
             StatusCode::BAD_REQUEST,
         ),
         (
             "something too big",
-            upload("expense", &expense_key, &big, "image/jpeg"),
+            upload("income", &income_key, &big, "image/jpeg"),
             StatusCode::BAD_REQUEST,
         ),
         (
             "not base64",
-            json!({ "ownerKind": "expense", "ownerKey": expense_key, "fileName": "a.jpg", "contentType": "image/jpeg", "dataBase64": "***" }),
+            json!({ "ownerKind": "income", "ownerKey": income_key, "fileName": "a.jpg", "contentType": "image/jpeg", "dataBase64": "***" }),
             StatusCode::BAD_REQUEST,
         ),
         (
             "no name",
-            json!({ "ownerKind": "expense", "ownerKey": expense_key, "fileName": " ", "contentType": "image/jpeg", "dataBase64": STANDARD.encode(jpeg()) }),
+            json!({ "ownerKind": "income", "ownerKey": income_key, "fileName": " ", "contentType": "image/jpeg", "dataBase64": STANDARD.encode(jpeg()) }),
             StatusCode::BAD_REQUEST,
         ),
         (
             "a record that does not exist",
-            upload("expense", "exp_nope", &jpeg(), "image/jpeg"),
+            upload("income", "inc_nope", &jpeg(), "image/jpeg"),
             StatusCode::NOT_FOUND,
         ),
     ] {
@@ -295,7 +296,7 @@ async fn scenario(app: &common::TestApp) {
             app,
             "POST",
             "/api/attachments",
-            Some(upload("expense", &expense_key, &jpeg(), "image/jpeg")),
+            Some(upload("income", &income_key, &jpeg(), "image/jpeg")),
             &manager,
         )
         .await;
@@ -304,7 +305,7 @@ async fn scenario(app: &common::TestApp) {
     let (_, body) = send(
         app,
         "GET",
-        &format!("/api/attachments?ownerKind=expense&ownerKey={expense_key}"),
+        &format!("/api/attachments?ownerKind=income&ownerKey={income_key}"),
         None,
         &manager,
     )
@@ -320,7 +321,7 @@ async fn scenario(app: &common::TestApp) {
         app,
         "POST",
         "/api/attachments",
-        Some(upload("expense", &expense_key, &jpeg(), "image/jpeg")),
+        Some(upload("income", &income_key, &jpeg(), "image/jpeg")),
         &manager,
     )
     .await;
@@ -329,12 +330,32 @@ async fn scenario(app: &common::TestApp) {
         app,
         "POST",
         "/api/attachments",
-        Some(upload("expense", &expense_key, &jpeg(), "image/jpeg")),
+        Some(upload("income", &income_key, &jpeg(), "image/jpeg")),
         &manager,
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "ATTACHMENT_LIMIT");
+
+    // Photos on an expense no longer exist: the kind is not accepted, to add or to list.
+    let (status, _, _) = raw(
+        app,
+        "POST",
+        "/api/attachments",
+        Some(upload("expense", "exp_any", &jpeg(), "image/jpeg")),
+        &manager,
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+    let (status, _, _) = raw(
+        app,
+        "GET",
+        "/api/attachments?ownerKind=expense&ownerKey=exp_any",
+        None,
+        &manager,
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
 }
 
 #[tokio::test]

@@ -31,7 +31,6 @@ pub struct AttachmentListQuery {
 #[serde(rename_all = "snake_case")]
 pub enum AttachmentOwner {
     CashMovement,
-    Expense,
     Income,
     WarrantyClaim,
 }
@@ -42,7 +41,6 @@ impl AttachmentOwner {
     pub fn as_str(&self) -> &'static str {
         match self {
             AttachmentOwner::CashMovement => "cash_movement",
-            AttachmentOwner::Expense => "expense",
             AttachmentOwner::Income => "income",
             AttachmentOwner::WarrantyClaim => "warranty_claim",
         }
@@ -53,7 +51,6 @@ impl AttachmentOwner {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "cash_movement" => Some(AttachmentOwner::CashMovement),
-            "expense" => Some(AttachmentOwner::Expense),
             "income" => Some(AttachmentOwner::Income),
             "warranty_claim" => Some(AttachmentOwner::WarrantyClaim),
             _ => None,

@@ -41,7 +41,7 @@ use utoipa::{Modify, OpenApi};
         (name = "Finance Reports", description = "Profit and loss, costs by category and month, cash flow per account and what is still to pay"),
         (name = "Accounts", description = "Balances of the drawer, bank, card and online accounts"),
         (name = "Cash Settings", description = "The shop's drawer rules: undo window, approval limit, quick amounts, float target"),
-        (name = "Attachments", description = "Receipt photos attached to movements, expenses and income"),
+        (name = "Attachments", description = "Receipt photos attached to movements, income and warranty claims"),
         (name = "Balances", description = "What suppliers are owed and what staff still owe on advances"),
         (name = "Regular Bills", description = "Monthly bills like rent: schedules, reminders and what is already paid"),
         (name = "Payees", description = "Shared directory of suppliers, staff and other payees"),

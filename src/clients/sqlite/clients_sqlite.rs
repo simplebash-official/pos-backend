@@ -132,6 +132,7 @@ pub async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     crate::modules::warranties::migration::migrate_sqlite(pool).await?;
     crate::modules::repairs::migration::migrate_sqlite(pool).await?;
     crate::modules::customers::migration::migrate_sqlite(pool).await?;
+    crate::modules::attachments::migration::migrate_sqlite(pool).await?;
     crate::modules::print_jobs::migration::migrate_sqlite(pool).await?;
     crate::modules::print_jobs::migration::migrate_items_sqlite(pool).await?;
     crate::modules::billing::migration::migrate_sqlite(pool).await?;

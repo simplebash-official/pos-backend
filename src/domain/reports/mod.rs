@@ -6,6 +6,10 @@ mod analytics;
 mod daily_and_profit;
 mod dashboard;
 mod engine_feed;
+mod home;
+mod home_attention;
+mod home_jobs;
+mod home_today;
 mod receivables;
 mod refunds_discounts;
 
@@ -67,6 +71,21 @@ pub use engine_feed::OverviewFeedData;
 pub use engine_feed::ProfitFeedData;
 pub use engine_feed::SalesFeedData;
 pub use engine_feed::StaffFeedData;
+pub use home::{
+    HomeDrawers, HomeGranularity, HomeOpenShift, HomeOverviewQuery, HomeOverviewResponse,
+    HomeSeriesPoint,
+};
+pub use home_attention::{
+    HomeClaim, HomeSupplierClaim, HomeUrgentItem, HomeUrgentKind, HomeUrgentResponse,
+    HomeUrgentTotals, HomeWarrantyResponse,
+};
+pub use home_jobs::{
+    HomeJobKind, HomeOpenJob, HomePipelineResponse, HomeStageBoard, HomeStageCount, HomeTechnician,
+    HomeTechniciansResponse,
+};
+pub use home_today::{
+    HomeActivityEvent, HomeActivityKind, HomeActivityResponse, HomeMover, HomeMoversResponse,
+};
 pub use receivables::AgingBucket;
 pub use receivables::AgingDebtor;
 pub use receivables::OutstandingInvoiceEntry;

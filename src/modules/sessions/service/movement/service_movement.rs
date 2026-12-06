@@ -141,6 +141,7 @@ pub(super) fn drawer_delta(movement_type: CashMovementType, amount_cents: i64) -
     match movement_type {
         T::AddCash => amount_cents,
         T::PettyExpense
+        | T::ShopSupplies
         | T::RentAndBills
         | T::StaffPayment
         | T::SupplierPayment
@@ -161,6 +162,7 @@ pub(crate) async fn expense_movements(
         db,
         &[
             CashMovementType::PettyExpense,
+            CashMovementType::ShopSupplies,
             CashMovementType::RentAndBills,
             CashMovementType::StaffPayment,
             CashMovementType::SupplierPayment,
@@ -233,6 +235,7 @@ pub(crate) async fn movements_between(
 ) -> AppResult<Vec<CashMovementDocument>> {
     let all = [
         CashMovementType::PettyExpense,
+        CashMovementType::ShopSupplies,
         CashMovementType::RentAndBills,
         CashMovementType::StaffPayment,
         CashMovementType::SupplierPayment,

@@ -3,6 +3,8 @@
 //! beyond serde/utoipa derives.
 
 mod domain_sessions;
+#[cfg(test)]
+mod tests;
 
 pub use domain_sessions::ActiveSessionsSummaryResponse;
 pub use domain_sessions::CashDirection;

@@ -76,7 +76,8 @@ impl SessionLedger {
         };
         match movement_type {
             "add_cash" => self.total_pay_in_cents += signed,
-            "petty_expense" | "rent_and_bills" | "staff_payment" | "supplier_payment" => {
+            "petty_expense" | "shop_supplies" | "rent_and_bills" | "staff_payment"
+            | "supplier_payment" => {
                 self.total_pay_out_cents += signed;
             }
             "owner_withdrawal" => self.total_owner_withdrawals_cents += signed,
@@ -126,8 +127,8 @@ pub(crate) fn drawer_delta_for_movement(
 ) -> i64 {
     let base = match movement_type {
         "add_cash" => amount_cents,
-        "petty_expense" | "rent_and_bills" | "staff_payment" | "supplier_payment"
-        | "owner_withdrawal" | "cash_drop" => -amount_cents,
+        "petty_expense" | "shop_supplies" | "rent_and_bills" | "staff_payment"
+        | "supplier_payment" | "owner_withdrawal" | "cash_drop" => -amount_cents,
         _ => 0,
     };
     if reversed { -base } else { base }

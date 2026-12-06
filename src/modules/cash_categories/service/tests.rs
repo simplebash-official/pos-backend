@@ -28,6 +28,7 @@ fn names_are_cleaned_and_bounded() {
 fn every_seeded_type_has_an_other_unless_it_is_a_drop() {
     for t in [
         CashMovementType::PettyExpense,
+        CashMovementType::ShopSupplies,
         CashMovementType::RentAndBills,
         CashMovementType::SupplierPayment,
         CashMovementType::OwnerWithdrawal,

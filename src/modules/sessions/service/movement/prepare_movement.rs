@@ -120,7 +120,11 @@ pub(crate) async fn prepare_movement(
         forbid(
             matches!(
                 movement_type,
-                T::PettyExpense | T::RentAndBills | T::SupplierPayment | T::AddCash
+                T::PettyExpense
+                    | T::ShopSupplies
+                    | T::RentAndBills
+                    | T::SupplierPayment
+                    | T::AddCash
             ),
             reference_no.is_some(),
             "A reference",
@@ -170,7 +174,7 @@ pub(crate) async fn prepare_movement(
                     return Err(AppError::validation("Please enter who took the cash."));
                 }
             }
-            T::PettyExpense | T::AddCash => {
+            T::PettyExpense | T::ShopSupplies | T::AddCash => {
                 // A name typed once is saved so it is offered next time.
                 if payee_key.is_none()
                     && let Some(name) = &payee_name
