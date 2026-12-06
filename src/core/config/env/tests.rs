@@ -1,6 +1,6 @@
 use super::{
-    AppEnvironment, Config, ConfigError, Database, EmailService, IdentityAuth, MobileAuth,
-    MobileAuthSettings, Provisioning, TenantMode, Variables,
+    AppEnvironment, Config, ConfigError, Database, EmailService, IdentityAuth, Provisioning,
+    TenantMode, Variables,
 };
 use std::collections::HashMap;
 
@@ -22,7 +22,6 @@ fn valid() -> HashMap<&'static str, &'static str> {
         ("IDENTITY_AUTH", "disabled"),
         ("PROVISIONING", "disabled"),
         ("EMAIL_SERVICE", "disabled"),
-        ("MOBILE_AUTH", "disabled"),
         ("APP_ENV", "production"),
         ("RATE_LIMIT_BURST", "200"),
         ("RATE_LIMIT_REFILL_PER_SEC", "50"),
@@ -105,39 +104,6 @@ fn multi_tenant_mode_requires_mongodb() {
     let mut variables = valid();
     variables.insert("TENANT_MODE", "multi");
     assert!(error_of(&variables).contains("TENANT_MODE"));
-}
-
-#[test]
-fn mobile_auth_enabled_needs_every_lifetime() {
-    let mut variables = valid();
-    variables.insert("MOBILE_AUTH", "enabled");
-    assert!(error_of(&variables).contains("MOBILE_ACCESS_TOKEN_MINUTES"));
-    variables.insert("MOBILE_ACCESS_TOKEN_MINUTES", "15");
-    assert!(error_of(&variables).contains("REFRESH_TOKEN_TTL_DAYS"));
-    variables.insert("REFRESH_TOKEN_TTL_DAYS", "30");
-    assert!(error_of(&variables).contains("REFRESH_FAMILY_MAX_DAYS"));
-    variables.insert("REFRESH_FAMILY_MAX_DAYS", "90");
-    assert_eq!(
-        parse(&variables).expect("valid").mobile_auth,
-        MobileAuth::Enabled(MobileAuthSettings {
-            access_token_minutes: 15,
-            refresh_token_ttl_days: 30,
-            refresh_family_max_days: 90,
-        })
-    );
-}
-
-#[test]
-fn mobile_auth_lifetimes_must_be_positive_and_the_family_cap_must_cover_one_token() {
-    let mut variables = valid();
-    variables.insert("MOBILE_AUTH", "enabled");
-    variables.insert("MOBILE_ACCESS_TOKEN_MINUTES", "0");
-    variables.insert("REFRESH_TOKEN_TTL_DAYS", "30");
-    variables.insert("REFRESH_FAMILY_MAX_DAYS", "90");
-    assert!(error_of(&variables).contains("MOBILE_ACCESS_TOKEN_MINUTES"));
-    variables.insert("MOBILE_ACCESS_TOKEN_MINUTES", "15");
-    variables.insert("REFRESH_FAMILY_MAX_DAYS", "29");
-    assert!(error_of(&variables).contains("REFRESH_FAMILY_MAX_DAYS"));
 }
 
 #[test]

@@ -6,6 +6,6 @@ mod env;
 
 pub use env::{
     AppEnvironment, Config, ConfigError, Database, EmailService, IdentityAuth, LogFormat,
-    LoggingConfig, MobileAuth, MobileAuthSettings, Provisioning, RateLimitBucket, RateLimits,
-    SeedAdminConfig, TenantMode, Variables,
+    LoggingConfig, Provisioning, RateLimitBucket, RateLimits, SeedAdminConfig, TenantMode,
+    Variables,
 };

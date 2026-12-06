@@ -59,7 +59,6 @@ pub struct Config {
     pub platform: String,
     pub seed_admin: SeedAdminConfig,
     pub email_service: EmailService,
-    pub mobile_auth: MobileAuth,
 }
 
 /// Prints every field except the secrets, which show as `<redacted>`, so a stray
@@ -90,7 +89,6 @@ impl std::fmt::Debug for Config {
             .field("platform", &self.platform)
             .field("seed_admin", &self.seed_admin)
             .field("email_service", &self.email_service)
-            .field("mobile_auth", &self.mobile_auth)
             .finish()
     }
 }
@@ -264,23 +262,6 @@ impl Config {
             },
         };
 
-        let mobile_auth = match variables.one_of("MOBILE_AUTH", &["disabled", "enabled"])? {
-            0 => MobileAuth::Disabled,
-            _ => {
-                let settings = MobileAuthSettings {
-                    access_token_minutes: variables.positive("MOBILE_ACCESS_TOKEN_MINUTES")?,
-                    refresh_token_ttl_days: variables.positive("REFRESH_TOKEN_TTL_DAYS")?,
-                    refresh_family_max_days: variables.positive("REFRESH_FAMILY_MAX_DAYS")?,
-                };
-                // The family cap is the longest a sign-in can last however often it is
-                // refreshed, so it can never be shorter than one token's own lifetime.
-                if settings.refresh_family_max_days < settings.refresh_token_ttl_days {
-                    return Err(ConfigError::Invalid("REFRESH_FAMILY_MAX_DAYS"));
-                }
-                MobileAuth::Enabled(settings)
-            }
-        };
-
         Ok(Self {
             database,
             jwt_secret,
@@ -303,7 +284,6 @@ impl Config {
             platform: variables.required("PLATFORM")?,
             seed_admin,
             email_service,
-            mobile_auth,
         })
     }
 }
@@ -425,25 +405,6 @@ impl std::fmt::Debug for EmailService {
     }
 }
 
-/// Whether the mobile app may sign in with a refresh token (`/api/auth/mobile/login`,
-/// `/api/auth/refresh`, `/api/auth/logout`). The web and desktop sign-in is unaffected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MobileAuth {
-    Disabled,
-    Enabled(MobileAuthSettings),
-}
-
-/// The lifetimes of a mobile sign-in; every one is configured, none has a default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MobileAuthSettings {
-    /// How long a mobile access token is valid.
-    pub access_token_minutes: i64,
-    /// How long one refresh token can be used before it must be exchanged for a new one.
-    pub refresh_token_ttl_days: i64,
-    /// The longest a sign-in lasts however often it is refreshed, counted from the login.
-    pub refresh_family_max_days: i64,
-}
-
 /// One token bucket: how many requests it allows at once and how fast it refills.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RateLimitBucket {
@@ -538,16 +499,6 @@ impl<'source> Variables<'source> {
             .iter()
             .position(|choice| *choice == value)
             .ok_or(ConfigError::Invalid(name))
-    }
-
-    /// A whole number greater than zero.
-    pub fn positive(&self, name: &'static str) -> Result<i64, ConfigError> {
-        let value: i64 = self.parsed(name)?;
-        if value > 0 {
-            Ok(value)
-        } else {
-            Err(ConfigError::Invalid(name))
-        }
     }
 
     /// A non-negative number, for rate limits.

@@ -1,5 +1,5 @@
 use crate::clients::db::Db;
-use crate::core::config::{Config, MobileAuth, MobileAuthSettings, TenantMode};
+use crate::core::config::{Config, TenantMode};
 use crate::core::constants::{codes, prefixes, roles};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
@@ -7,14 +7,11 @@ use crate::core::middleware::auth::Claims;
 use crate::core::utils::calculate_pagination;
 use crate::domain::auth::{
     ForgotPasswordRequest, LoginRequest, LoginResponse, LoginSessionListQuery,
-    LoginSessionsResponse, LogoutRequest, MobileLoginRequest, MobileLoginResponse, RefreshRequest,
-    RefreshResponse, ShopLookupResponse,
+    LoginSessionsResponse, ShopLookupResponse,
 };
 use crate::domain::users::{Role, UpdateMyPreferencesRequest, User};
 use crate::modules::auth::model::LoginSessionDocument;
 use crate::modules::auth::repository;
-use crate::modules::refresh_tokens;
-use crate::modules::refresh_tokens::service::Device;
 use crate::modules::sessions;
 use crate::modules::tenants::service as tenants_service;
 use crate::modules::users::service as users_service;
@@ -23,12 +20,6 @@ use jsonwebtoken::{EncodingKey, Header, encode};
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{Document, doc};
 use std::future::Future;
-
-/// Longest `installId` the app may send.
-const MAX_INSTALL_ID_CHARS: usize = 128;
-
-/// Longest `deviceName` the app may send.
-const MAX_DEVICE_NAME_CHARS: usize = 120;
 
 /// Backs `GET /auth/sessions` — paginated (unlike `suppliers`' unpaginated
 /// lists) since this is an append-only log with unbounded growth. `user_id`
@@ -275,264 +266,6 @@ fn mint_access_token(
         &claims,
         &EncodingKey::from_secret(config.jwt_secret.as_bytes()),
     )?)
-}
-
-/// The mobile settings, or 404 while `MOBILE_AUTH=disabled`.
-fn mobile_settings(config: &Config) -> AppResult<MobileAuthSettings> {
-    match config.mobile_auth {
-        MobileAuth::Enabled(settings) => Ok(settings),
-        MobileAuth::Disabled => Err(AppError::not_found_with_code(
-            "Mobile sign-in is not enabled on this server",
-            codes::MOBILE_AUTH_DISABLED,
-        )),
-    }
-}
-
-/// The device description the app sent, checked for the sizes the table holds.
-fn validated_device(body: &MobileLoginRequest) -> AppResult<Device> {
-    let install_id = body.install_id.trim();
-    if install_id.is_empty() || install_id.chars().count() > MAX_INSTALL_ID_CHARS {
-        return Err(AppError::validation(format!(
-            "installId must be 1 to {MAX_INSTALL_ID_CHARS} characters"
-        )));
-    }
-    let device_name = body.device_name.trim();
-    if device_name.is_empty() || device_name.chars().count() > MAX_DEVICE_NAME_CHARS {
-        return Err(AppError::validation(format!(
-            "deviceName must be 1 to {MAX_DEVICE_NAME_CHARS} characters"
-        )));
-    }
-    Ok(Device {
-        install_id: install_id.to_string(),
-        device_name: device_name.to_string(),
-        platform: body.platform,
-    })
-}
-
-/// `POST /auth/mobile/login`: the web login for the shop owner's phone. Same credential check,
-/// brute-force guard and audit row as `login`, but only an Admin may sign in, the access token is
-/// short-lived, and a refresh token starts a new sign-in family.
-pub(crate) async fn mobile_login(
-    db: &Db,
-    config: &Config,
-    body: MobileLoginRequest,
-    ip_address: Option<String>,
-    user_agent: Option<String>,
-) -> AppResult<MobileLoginResponse> {
-    let settings = mobile_settings(config)?;
-    let device = validated_device(&body)?;
-    let limit_key = login_limit_key(body.shop_code.as_deref(), &body.username);
-    let shop_code = body.shop_code.clone();
-    throttled(
-        limit_key,
-        in_shop_scope(
-            db,
-            config,
-            shop_code.as_deref(),
-            unknown_shop_at_sign_in,
-            |shop_name| {
-                mobile_login_in_scope(
-                    db, config, settings, body, device, ip_address, user_agent, shop_name,
-                )
-            },
-        ),
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn mobile_login_in_scope(
-    db: &Db,
-    config: &Config,
-    settings: MobileAuthSettings,
-    body: MobileLoginRequest,
-    device: Device,
-    ip_address: Option<String>,
-    user_agent: Option<String>,
-    shop_name: Option<String>,
-) -> AppResult<MobileLoginResponse> {
-    crate::core::logging::domain::tracked("auth.mobile_login", async move {
-        if body.username.trim().is_empty() || body.password.is_empty() {
-            return Err(AppError::validation("Username and password are required"));
-        }
-
-        let user = verify_account(db, &body.username, &body.password, shop_name.is_some()).await?;
-        if user.role != Role::Admin {
-            return Err(AppError::forbidden_with_code(
-                "This app is for shop owners. Sign in with the owner (admin) account.",
-                codes::ADMIN_REQUIRED,
-            ));
-        }
-
-        let fingerprint = users_service::fingerprint_for_login(db, &user).await?;
-        let token = mint_access_token(
-            config,
-            &user,
-            fingerprint.clone(),
-            Duration::minutes(settings.access_token_minutes),
-        )?;
-        let refresh = refresh_tokens::service::issue_family(
-            db,
-            &settings,
-            &user.id,
-            user.role,
-            &fingerprint,
-            &device,
-        )
-        .await?;
-
-        record_login_session(db, &user, ip_address, user_agent).await?;
-
-        Ok(MobileLoginResponse {
-            token,
-            expires_in: settings.access_token_minutes * 60,
-            refresh_token: refresh.token,
-            refresh_expires_at: refresh.expires_at,
-            user,
-            shop_name,
-        })
-    })
-    .await
-}
-
-/// `POST /auth/refresh`: exchanges a refresh token for a new access token and a new refresh
-/// token. The account is checked again every time, so a password change, a role change or a
-/// deactivation ends the sign-in at its next refresh at the latest.
-pub(crate) async fn refresh(
-    db: &Db,
-    config: &Config,
-    request: RefreshRequest,
-) -> AppResult<RefreshResponse> {
-    let settings = mobile_settings(config)?;
-    let shop_code = request.shop_code.clone();
-    in_shop_scope(
-        db,
-        config,
-        shop_code.as_deref(),
-        unknown_shop_for_refresh,
-        |_| refresh_in_scope(db, config, settings, request),
-    )
-    .await
-}
-
-fn unknown_shop_for_refresh() -> AppError {
-    AppError::unauthorized_with_code(
-        "The refresh token is not valid. Please sign in again.",
-        codes::REFRESH_TOKEN_INVALID,
-    )
-}
-
-async fn refresh_in_scope(
-    db: &Db,
-    config: &Config,
-    settings: MobileAuthSettings,
-    request: RefreshRequest,
-) -> AppResult<RefreshResponse> {
-    crate::core::logging::domain::tracked("auth.refresh", async move {
-        // The token proves possession, so a suspended shop is refused straight away.
-        if let Some(tenant_id) = crate::core::tenancy::current_tenant_id()
-            && let Some(info) = tenants_service::suspension_of(db, &tenant_id).await?
-        {
-            return Err(tenants_service::suspended_error(&info));
-        }
-
-        let parent = refresh_tokens::service::redeem(db, &request.refresh_token).await?;
-        let user_id = ObjectId::parse_str(&parent.user_id).map_err(|err| {
-            AppError::internal(format!(
-                "a stored refresh token has an invalid user id: {err}"
-            ))
-        })?;
-
-        // Anything that changed about the account since the sign-in began ends it for good.
-        let Some(account) = users_service::account_status(db, user_id).await? else {
-            return Err(end_sign_in(
-                db,
-                &parent.family_key,
-                codes::SESSION_REVOKED,
-                "Account no longer exists",
-            )
-            .await);
-        };
-        if !account.is_active {
-            return Err(end_sign_in(
-                db,
-                &parent.family_key,
-                codes::USER_INACTIVE,
-                "Account is deactivated",
-            )
-            .await);
-        }
-        if account.role != parent.role_at_issue
-            || account.password_fingerprint != parent.password_fingerprint_at_issue
-        {
-            return Err(end_sign_in(
-                db,
-                &parent.family_key,
-                codes::SESSION_REVOKED,
-                "Your account changed. Please sign in again.",
-            )
-            .await);
-        }
-
-        let user = users_service::get_user(db, user_id).await?;
-        let token = mint_access_token(
-            config,
-            &user,
-            account.password_fingerprint,
-            Duration::minutes(settings.access_token_minutes),
-        )?;
-        let next = refresh_tokens::service::rotate(db, &settings, &parent).await?;
-
-        Ok(RefreshResponse {
-            token,
-            expires_in: settings.access_token_minutes * 60,
-            refresh_token: next.token,
-            refresh_expires_at: next.expires_at,
-        })
-    })
-    .await
-}
-
-/// Revokes the sign-in and returns the 401 that tells the app to sign in again. If the revocation
-/// itself fails, that failure is returned instead, so a sign-in is never left half ended.
-async fn end_sign_in(
-    db: &Db,
-    family_key: &str,
-    code: &'static str,
-    message: &'static str,
-) -> AppError {
-    match refresh_tokens::service::revoke_family(
-        db,
-        family_key,
-        refresh_tokens::service::Revocation::AccountChanged,
-    )
-    .await
-    {
-        Ok(()) => AppError::unauthorized_with_code(message, code),
-        Err(err) => err,
-    }
-}
-
-/// `POST /auth/logout`: ends the sign-in the refresh token belongs to. Authenticated by the
-/// refresh token itself, so it still works after the access token expired. Succeeds for a token
-/// that is unknown or already ended.
-pub(crate) async fn logout(db: &Db, config: &Config, request: LogoutRequest) -> AppResult<()> {
-    mobile_settings(config)?;
-    let shop_code = request.shop_code.clone();
-    in_shop_scope(
-        db,
-        config,
-        shop_code.as_deref(),
-        unknown_shop_for_refresh,
-        |_| async move {
-            crate::core::logging::domain::tracked("auth.logout", async move {
-                refresh_tokens::service::logout(db, &request.refresh_token).await?;
-                Ok::<(), AppError>(())
-            })
-            .await
-        },
-    )
-    .await
 }
 
 async fn record_login_session(

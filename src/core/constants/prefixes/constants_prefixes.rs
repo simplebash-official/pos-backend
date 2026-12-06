@@ -53,12 +53,6 @@ pub const NOTIFICATION_READ: &str = "nrd";
 
 pub const PASSWORD_RESET_TOKEN: &str = "prt";
 
-/// One refresh token of a mobile sign-in.
-pub const REFRESH_TOKEN: &str = "rtk";
-
-/// All the refresh tokens that descend from one mobile login.
-pub const REFRESH_TOKEN_FAMILY: &str = "rtf";
-
 /// Key of the batch the migration to stock batches gives every product for the
 /// stock (and price) it held before batches existed. Deterministic, so the
 /// desktop's SQLite migration and the cloud's Mongo migration create the same

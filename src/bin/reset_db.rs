@@ -97,7 +97,6 @@ async fn main() {
             "label_templates",
             "label_print_jobs",
             "password_reset_tokens",
-            "refresh_tokens",
             "login_sessions",
             "users",
             "api_keys",

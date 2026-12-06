@@ -156,16 +156,6 @@ async fn main() {
         db.clone(),
     ));
 
-    // Only when the mobile app may sign in: ended refresh tokens are removed on each replica.
-    if matches!(
-        config.mobile_auth,
-        simplebash_pos_backend::core::config::MobileAuth::Enabled(_)
-    ) {
-        tokio::spawn(simplebash_pos_backend::workers::run_refresh_token_purge(
-            db.clone(),
-        ));
-    }
-
     let state = AppState {
         config: Arc::new(config),
         db,
