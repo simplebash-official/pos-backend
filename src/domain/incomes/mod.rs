@@ -4,9 +4,12 @@
 //!
 //! Two sources feed one list, like expenses. Cash put into the drawer is entered once, as an
 //! `add_cash` movement under an income category, and is read into this list, never copied.
-//! Money received into the bank, a card or online is entered here as an `Income`.
+//! Money received as cash kept outside the drawer, or into the bank, a card or online, is entered
+//! here as an `Income`.
 
 mod domain_incomes;
+#[cfg(test)]
+mod tests;
 
 pub use domain_incomes::CreateIncomeRequest;
 pub use domain_incomes::IncomeListQuery;

@@ -36,6 +36,9 @@ pub struct CashFlowResponse {
     /// Money paid out in cash that did not come from the drawer. It belongs to no account, so it
     /// has no balance.
     pub cash_outside_drawer_cents: i64,
+    /// Money received in cash that did not go into the drawer. Like the cash paid out, it belongs
+    /// to no account.
+    pub cash_outside_drawer_received_cents: i64,
 }
 
 /// One category's cost over the period, with its months.

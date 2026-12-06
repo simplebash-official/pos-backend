@@ -3542,7 +3542,7 @@
                 }
               ]
             },
-            "description": "Money received that is not a sale, newest first: ledger entries (bank, card or online) and cash added to the drawer under an income category, which is read from the cash movements and never entered twice. A float, owner capital or a loan added to the drawer is not income.\n\n**Requires `income:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`)."
+            "description": "Money received that is not a sale, newest first: ledger entries (cash kept outside the drawer, bank, card or online) and cash added to the drawer under an income category, which is read from the cash movements and never entered twice. A float, owner capital or a loan added to the drawer is not income.\n\n**Requires `income:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`)."
           },
           "response": []
         },
@@ -3608,14 +3608,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"incomeDate\": \"2026-10-23\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeName\": \"Dialog\",\n  \"amountCents\": 450000,\n  \"receivedInto\": \"bank\",\n  \"referenceNo\": \"TXN-9\",\n  \"note\": \"October commission\"\n}",
+              "raw": "{\n  \"incomeDate\": \"2026-10-23\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeName\": \"Dialog\",\n  \"amountCents\": 450000,\n  \"receivedInto\": \"bank\",\n  \"itemDescription\": \"Monthly commission from Dialog\",\n  \"referenceNo\": \"TXN-9\",\n  \"note\": \"October commission\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Enters money received into the bank, a card or online (`receivedInto` `bank` | `card` | `online`). `drawer` is refused (400): cash put into the drawer is a cash movement of type `add_cash` under an income category such as \"Scrap and waste sale\". The category must count as income (list them with `GET /cash-categories?forIncome=true`). A typed `payeeName` is saved to the payee list.\n\n**Requires `income:manage`** (Admin and Manager)."
+            "description": "Enters money received as cash kept outside the drawer, or into the bank, a card or online (`receivedInto` `cash` | `bank` | `card` | `online`). `cash` moves no account. `drawer` is refused (400): cash put into the drawer is a cash movement of type `add_cash` under an income category such as \"Scrap and waste sale\". The category must count as income (list them with `GET /cash-categories?forIncome=true`). A typed `payeeName` is saved to the payee list.\n\n**Requires `income:manage`** (Admin and Manager)."
           },
           "response": []
         }
@@ -3783,7 +3783,7 @@
                     }
                   ]
                 },
-                "description": "Money in and out of the drawer, bank, card and online accounts over the period, with the reasons (`sales`, `refunds`, `other_income`, `cash_added`, `paid_out`, `owner_withdrawals`, `cash_to_bank_or_safe`, `bank_deposits`, `bank_withdrawals`, `expense_payments`). A cash drop to the bank is out of the drawer and into the bank, so it shows on both. `cashOutsideDrawerCents` is what was paid in cash that did not come from the drawer: it belongs to no account and has no balance.\n\n**Requires `reports:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`). Nothing is stored: every figure is worked out from the ledgers when asked."
+                "description": "Money in and out of the drawer, bank, card and online accounts over the period, with the reasons (`sales`, `refunds`, `other_income`, `cash_added`, `paid_out`, `owner_withdrawals`, `cash_to_bank_or_safe`, `bank_deposits`, `bank_withdrawals`, `expense_payments`). A cash drop to the bank is out of the drawer and into the bank, so it shows on both. `cashOutsideDrawerCents` is what was paid in cash that did not come from the drawer and `cashOutsideDrawerReceivedCents` what was received in cash that did not go into the drawer: neither belongs to an account or has a balance.\n\n**Requires `reports:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`). Nothing is stored: every figure is worked out from the ledgers when asked."
               },
               "response": []
             },
