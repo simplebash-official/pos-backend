@@ -17,6 +17,7 @@ pub(super) fn expense_from_row(row: &sqlx::sqlite::SqliteRow) -> AppResult<Expen
         expense_number: row.get("expense_number"),
         expense_date: row.get("expense_date"),
         category_key: row.get("category_key"),
+        item_description: row.get("item_description"),
         payee_key: row.get("payee_key"),
         payee_name: row.get("payee_name"),
         amount_cents: row.get("amount_cents"),
@@ -71,8 +72,8 @@ pub(crate) async fn insert_expense(
                 "INSERT INTO expenses (
                     key, id, expense_number, expense_date, category_key, payee_key, payee_name,
                     amount_cents, due_date, reference_no, note, recorded_by_user_id,
-                    recorded_by_name_snapshot, version, created_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    recorded_by_name_snapshot, version, created_at, updated_at, item_description
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&document.key)
             .bind(&id)
@@ -90,6 +91,7 @@ pub(crate) async fn insert_expense(
             .bind(document.version)
             .bind(bson_to_iso(&document.created_at))
             .bind(bson_to_iso(&document.updated_at))
+            .bind(&document.item_description)
             .execute(&mut *conn)
             .await?;
             document.id = ObjectId::parse_str(&id).ok();

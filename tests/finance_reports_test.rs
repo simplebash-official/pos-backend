@@ -172,13 +172,13 @@ async fn scenario(app: &common::TestApp) {
     };
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "amountCents": 120_000, "paidFrom": "bank" }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "amountCents": 120_000, "paidFrom": "bank" }),
         manager.clone(),
     )
     .await;
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"), "amountCents": 20_000, "paidFrom": "card" }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"), "amountCents": 20_000, "paidFrom": "card" }),
         manager.clone(),
     )
     .await;
@@ -235,7 +235,7 @@ async fn scenario(app: &common::TestApp) {
         .to_string();
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Shop rent"), "amountCents": 80_000, "paidFrom": "unpaid", "dueDate": yesterday }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Shop rent"), "amountCents": 80_000, "paidFrom": "unpaid", "dueDate": yesterday }),
         manager.clone(),
     )
     .await;
@@ -295,6 +295,20 @@ async fn scenario(app: &common::TestApp) {
         1
     );
 
+    // Cash that did not come from the drawer is reported on its own, in no account.
+    let (status, body) = send(
+        app,
+        "POST",
+        "/api/expenses",
+        Some(json!({
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
+            "amountCents": 30_000, "paidFrom": "cash"
+        })),
+        &manager,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
     // Cash flow per account.
     let (status, body) = send(
         app,
@@ -305,6 +319,7 @@ async fn scenario(app: &common::TestApp) {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["cashOutsideDrawerCents"], 30_000);
     let drawer = account(&body, "drawer");
     assert_eq!(line_in(drawer, "cash_added"), 5_050_000);
     assert_eq!(line_out(drawer, "cash_to_bank_or_safe"), 270_000);

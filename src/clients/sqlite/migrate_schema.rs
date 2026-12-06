@@ -132,6 +132,15 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         pool.execute("ALTER TABLE credit_notes ADD COLUMN resolution JSON")
             .await?;
     }
+    // `item_description` (what the money was spent on) arrived on expenses and regular bills.
+    for table in ["expenses", "recurring_expenses"] {
+        let columns = table_columns(pool, table).await?;
+        if !columns.is_empty() && !columns.iter().any(|c| c == "item_description") {
+            tracing::info!("Migrating '{table}' table: adding 'item_description' column");
+            pool.execute(format!("ALTER TABLE {table} ADD COLUMN item_description TEXT").as_str())
+                .await?;
+        }
+    }
     // `cash_movements.receipt_key` arrived with supplier receipts too.
     let movement_cols = table_columns(pool, "cash_movements").await?;
     if !movement_cols.is_empty() && !movement_cols.iter().any(|c| c == "receipt_key") {

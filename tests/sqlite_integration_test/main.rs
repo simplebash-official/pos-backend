@@ -3,6 +3,8 @@ mod charges;
 mod common;
 mod credit_note_customers;
 mod documents_and_migrations;
+mod expense_cash;
+mod expense_item;
 mod helpers;
 mod lifecycle;
 mod list_search;

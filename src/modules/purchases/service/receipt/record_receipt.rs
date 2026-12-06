@@ -195,6 +195,8 @@ async fn prepare_outlay(
                 CreateExpenseRequest {
                     expense_date: paid_on,
                     category_key: outlay.category_key,
+                    // The supplier and the receipt's lines say what this paid for.
+                    item_description: None,
                     payee_key: outlay.payee_key,
                     payee_name: None,
                     amount_cents: outlay.amount_cents,

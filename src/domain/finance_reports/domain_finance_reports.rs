@@ -33,6 +33,9 @@ pub struct CashFlowResponse {
     pub from: String,
     pub to: String,
     pub accounts: Vec<AccountCashFlow>,
+    /// Money paid out in cash that did not come from the drawer. It belongs to no account, so it
+    /// has no balance.
+    pub cash_outside_drawer_cents: i64,
 }
 
 /// One category's cost over the period, with its months.

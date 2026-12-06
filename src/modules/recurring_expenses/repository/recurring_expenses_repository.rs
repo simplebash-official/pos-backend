@@ -29,6 +29,7 @@ pub(super) fn from_row(row: &sqlx::sqlite::SqliteRow) -> AppResult<RecurringExpe
         id: ObjectId::parse_str(row.get::<String, _>("id")).ok(),
         key: row.get("key"),
         category_key: row.get("category_key"),
+        item_description: row.get("item_description"),
         payee_key: row.get("payee_key"),
         amount_cents: row.get("amount_cents"),
         due_day: row.get("due_day"),
@@ -64,8 +65,8 @@ pub(crate) async fn insert(
             sqlx::query(
                 "INSERT INTO recurring_expenses (
                     key, id, category_key, payee_key, amount_cents, due_day, remind_days_before,
-                    paid_from, note, active, version, created_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    paid_from, note, active, version, created_at, updated_at, item_description
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&document.key)
             .bind(&id)
@@ -80,6 +81,7 @@ pub(crate) async fn insert(
             .bind(document.version)
             .bind(bson_to_iso(&document.created_at))
             .bind(bson_to_iso(&document.updated_at))
+            .bind(&document.item_description)
             .execute(pool)
             .await?;
             document.id = ObjectId::parse_str(&id).ok();
@@ -120,7 +122,8 @@ pub(crate) async fn save(db: &Db, document: &RecurringExpenseDocument) -> AppRes
         Db::Sqlite(pool) => {
             sqlx::query(
                 "UPDATE recurring_expenses SET amount_cents = ?, due_day = ?, remind_days_before = ?,
-                    paid_from = ?, note = ?, active = ?, version = ?, updated_at = ? WHERE key = ?",
+                    paid_from = ?, note = ?, active = ?, version = ?, updated_at = ?,
+                    item_description = ? WHERE key = ?",
             )
             .bind(document.amount_cents)
             .bind(document.due_day)
@@ -130,6 +133,7 @@ pub(crate) async fn save(db: &Db, document: &RecurringExpenseDocument) -> AppRes
             .bind(i64::from(document.active))
             .bind(document.version)
             .bind(bson_to_iso(&document.updated_at))
+            .bind(&document.item_description)
             .bind(&document.key)
             .execute(pool)
             .await?;

@@ -11,6 +11,8 @@ pub struct RecurringExpenseDocument {
     pub key: String,
     pub category_key: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub payee_key: Option<String>,
     pub amount_cents: i64,
     pub due_day: i64,

@@ -172,7 +172,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
             "amountCents": 120_000, "paidFrom": "bank"
         })),
         &manager,
@@ -245,8 +245,22 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"),
             "amountCents": 20_000, "paidFrom": "card"
+        })),
+        &manager,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // Cash that did not come from the drawer moves no account.
+    let (status, body) = send(
+        app,
+        "POST",
+        "/api/expenses",
+        Some(json!({
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
+            "amountCents": 7_000, "paidFrom": "cash"
         })),
         &manager,
     )

@@ -1220,7 +1220,8 @@ CREATE TABLE IF NOT EXISTS expenses (
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    updated_by_device TEXT
+    updated_by_device TEXT,
+    item_description TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date);
@@ -1382,7 +1383,8 @@ CREATE TABLE IF NOT EXISTS recurring_expenses (
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    updated_by_device TEXT
+    updated_by_device TEXT,
+    item_description TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_recurring_expenses_sync ON recurring_expenses(updated_at, key);

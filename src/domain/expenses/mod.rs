@@ -7,6 +7,8 @@
 //! not paid yet, are entered here as an `Expense` with one or more `ExpensePayment`s.
 
 mod domain_expenses;
+#[cfg(test)]
+mod tests;
 
 pub use domain_expenses::CreateExpensePaymentRequest;
 pub use domain_expenses::CreateExpenseRequest;

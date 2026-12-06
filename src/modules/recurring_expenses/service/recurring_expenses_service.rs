@@ -105,6 +105,8 @@ pub async fn create_template(
                 "There is already a regular bill for this. Change that one instead.",
             ));
         }
+        let item_description =
+            expenses::service::item_description_for(&category, body.item_description.as_deref())?;
         let now = BsonDateTime::now();
         let inserted = repository::insert(
             db,
@@ -112,6 +114,7 @@ pub async fn create_template(
                 id: None,
                 key,
                 category_key: category.key,
+                item_description,
                 payee_key: body.payee_key,
                 amount_cents: body.amount_cents,
                 due_day: body.due_day,
@@ -159,6 +162,7 @@ fn to_dto(
         key: doc.key.clone(),
         category_key: doc.category_key.clone(),
         category_name,
+        item_description: doc.item_description.clone(),
         payee_key: doc.payee_key.clone(),
         payee_name,
         amount_cents: doc.amount_cents,
@@ -345,7 +349,8 @@ pub(super) fn status_for(
     }
 }
 
-/// Changes the amount, schedule, usual account or note of a regular bill, or stops or restarts it.
+/// Changes what a regular bill pays for, its amount, schedule, usual account or note, or stops or
+/// restarts it.
 pub async fn update_template(
     db: &Db,
     key: &str,
@@ -377,6 +382,12 @@ pub async fn update_template(
                 doc.paid_from,
                 doc.payee_key.as_deref(),
             )?;
+        }
+        // Only when sent, so a bill entered before this was asked can still be stopped.
+        if let Some(text) = &body.item_description {
+            let category =
+                cash_categories::service::category_for_expense(db, &doc.category_key).await?;
+            doc.item_description = expenses::service::item_description_for(&category, Some(text))?;
         }
         if let Some(note) = &body.note {
             doc.note = clean_note(Some(note))?;

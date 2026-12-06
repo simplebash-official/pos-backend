@@ -1,5 +1,5 @@
 use crate::clients::db::Db;
-use crate::core::config::Config;
+use crate::core::config::{Config, TenantMode};
 use crate::core::constants::{codes, prefixes, roles};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
@@ -19,6 +19,7 @@ use chrono::{Duration, Utc};
 use jsonwebtoken::{EncodingKey, Header, encode};
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{Document, doc};
+use std::future::Future;
 
 /// Backs `GET /auth/sessions` — paginated (unlike `suppliers`' unpaginated
 /// lists) since this is an append-only log with unbounded growth. `user_id`
@@ -69,19 +70,31 @@ pub(crate) async fn login(
     user_agent: Option<String>,
     device_id: Option<String>,
 ) -> AppResult<LoginResponse> {
-    // Brute-force guard, per shop + account (see `core::rate_limit`). Checked
-    // before the password hash is touched, so a blocked account also stops
-    // costing an Argon2 verification per attempt.
-    let limiter = &*crate::core::rate_limit::LOGIN_FAILURES;
-    let limit_key = format!(
+    let limit_key = login_limit_key(body.shop_code.as_deref(), &body.username);
+    throttled(
+        limit_key,
+        login_unthrottled(db, config, body, ip_address, user_agent, device_id),
+    )
+    .await
+}
+
+/// The brute-force counter's key: one per shop + account.
+fn login_limit_key(shop_code: Option<&str>, username: &str) -> String {
+    format!(
         "{}|{}",
-        body.shop_code
-            .as_deref()
-            .unwrap_or_default()
-            .trim()
-            .to_lowercase(),
-        body.username.trim().to_lowercase()
-    );
+        shop_code.unwrap_or_default().trim().to_lowercase(),
+        username.trim().to_lowercase()
+    )
+}
+
+/// Runs a sign-in `attempt` under the brute-force guard, per shop + account (see
+/// `core::rate_limit`). The guard is checked before the password hash is touched, so a blocked
+/// account also stops costing an Argon2 verification per attempt.
+async fn throttled<T>(
+    limit_key: String,
+    attempt: impl Future<Output = AppResult<T>>,
+) -> AppResult<T> {
+    let limiter = &*crate::core::rate_limit::LOGIN_FAILURES;
     if let Err(retry_after) = limiter.check(&limit_key) {
         let minutes = retry_after.as_secs().div_ceil(60).max(1);
         return Err(AppError::custom(
@@ -91,7 +104,7 @@ pub(crate) async fn login(
         ));
     }
 
-    let result = login_unthrottled(db, config, body, ip_address, user_agent, device_id).await;
+    let result = attempt.await;
     match &result {
         Ok(_) => limiter.reset(&limit_key),
         Err(err) if err.wire_parts().status == axum::http::StatusCode::UNAUTHORIZED => {
@@ -102,6 +115,39 @@ pub(crate) async fn login(
     result
 }
 
+/// Runs `work` inside the shop `shop_code` names. Single-shop deployments ignore the code and run
+/// it as it is; a multi-tenant one requires it and runs everything inside that tenant, so the
+/// credential check, the session record and the token's `tid` all belong to it. `unknown_shop` is
+/// the error for a code no shop has: sign-in makes it look exactly like a wrong password, so the
+/// endpoint cannot be used to enumerate shops.
+async fn in_shop_scope<T, F, Fut>(
+    db: &Db,
+    config: &Config,
+    shop_code: Option<&str>,
+    unknown_shop: impl FnOnce() -> AppError,
+    work: F,
+) -> AppResult<T>
+where
+    F: FnOnce(Option<String>) -> Fut,
+    Fut: Future<Output = AppResult<T>>,
+{
+    if config.tenant_mode != TenantMode::Multi {
+        return work(None).await;
+    }
+
+    let Some(code) = shop_code.map(str::trim).filter(|code| !code.is_empty()) else {
+        return Err(AppError::validation("Shop code is required"));
+    };
+    let (tenant, shop_name) = tenants_service::lookup_shop_details(db, code)
+        .await?
+        .ok_or_else(unknown_shop)?;
+    crate::core::tenancy::with_tenant(tenant, work(Some(shop_name))).await
+}
+
+fn unknown_shop_at_sign_in() -> AppError {
+    AppError::unauthorized("Invalid shop code, username or password")
+}
+
 async fn login_unthrottled(
     db: &Db,
     config: &Config,
@@ -110,32 +156,17 @@ async fn login_unthrottled(
     user_agent: Option<String>,
     device_id: Option<String>,
 ) -> AppResult<LoginResponse> {
-    if config.tenant_mode != crate::core::config::TenantMode::Multi {
-        return login_in_scope(db, config, body, ip_address, user_agent, device_id, None).await;
-    }
-
-    // Multi-tenant: the shop code picks the tenant, and everything below - the
-    // credential check, the session record and the token's `tid` - runs inside
-    // that tenant. An unknown code and a wrong password look identical, so the
-    // endpoint cannot be used to enumerate shops.
-    let code = body.shop_code.as_deref().map(str::trim).unwrap_or_default();
-    if code.is_empty() {
-        return Err(AppError::validation("Shop code is required"));
-    }
-    let (tenant, shop_name) = tenants_service::lookup_shop_details(db, code)
-        .await?
-        .ok_or_else(|| AppError::unauthorized("Invalid shop code, username or password"))?;
-    crate::core::tenancy::with_tenant(
-        tenant,
-        login_in_scope(
-            db,
-            config,
-            body,
-            ip_address,
-            user_agent,
-            device_id,
-            Some(shop_name),
-        ),
+    let shop_code = body.shop_code.clone();
+    in_shop_scope(
+        db,
+        config,
+        shop_code.as_deref(),
+        unknown_shop_at_sign_in,
+        |shop_name| {
+            login_in_scope(
+                db, config, body, ip_address, user_agent, device_id, shop_name,
+            )
+        },
     )
     .await
 }
@@ -154,16 +185,7 @@ async fn login_in_scope(
             return Err(AppError::validation("Username and password are required"));
         }
 
-        let user = users_service::verify_credentials(db, &body.username, &body.password).await?;
-
-        // Only someone who proved the password learns the shop is suspended (shop codes are
-        // semi-public, so this must not reveal it to a stranger).
-        if shop_name.is_some()
-            && let Some(tenant_id) = crate::core::tenancy::current_tenant_id()
-            && let Some(info) = tenants_service::suspension_of(db, &tenant_id).await?
-        {
-            return Err(tenants_service::suspended_error(&info));
-        }
+        let user = verify_account(db, &body.username, &body.password, shop_name.is_some()).await?;
 
         // In Personal mode with `allowStaffMultiDeviceSessions = false`, staff work from one
         // machine: while their shift is open, no other machine may sign in.
@@ -180,26 +202,12 @@ async fn login_in_scope(
             ));
         }
 
-        let permissions: Vec<String> = roles::default_permissions(user.role)
-            .iter()
-            .map(|p| p.to_string())
-            .collect();
-        let exp = (Utc::now() + Duration::hours(config.jwt_expiry_hours)).timestamp() as usize;
-        let claims = Claims {
-            sub: user.id.clone(),
-            exp,
-            role: Some(user.role),
-            permissions,
-            tid: crate::core::tenancy::current_tenant_id(),
-            scope: None,
-            did: None,
-            name: Some(user.name.clone()),
-            pwv: Some(users_service::fingerprint_for_login(db, &user).await?),
-        };
-        let token = encode(
-            &Header::default(),
-            &claims,
-            &EncodingKey::from_secret(config.jwt_secret.as_bytes()),
+        let fingerprint = users_service::fingerprint_for_login(db, &user).await?;
+        let token = mint_access_token(
+            config,
+            &user,
+            fingerprint,
+            Duration::hours(config.jwt_expiry_hours),
         )?;
 
         record_login_session(db, &user, ip_address, user_agent).await?;
@@ -212,6 +220,52 @@ async fn login_in_scope(
         })
     })
     .await
+}
+
+/// Checks the password and, in a multi-tenant deployment, that the shop is not suspended. Only
+/// someone who proved the password learns the shop is suspended (shop codes are semi-public, so
+/// this must not reveal it to a stranger).
+async fn verify_account(db: &Db, username: &str, password: &str, in_shop: bool) -> AppResult<User> {
+    let user = users_service::verify_credentials(db, username, password).await?;
+    if in_shop
+        && let Some(tenant_id) = crate::core::tenancy::current_tenant_id()
+        && let Some(info) = tenants_service::suspension_of(db, &tenant_id).await?
+    {
+        return Err(tenants_service::suspended_error(&info));
+    }
+    Ok(user)
+}
+
+/// Signs an access token for `user`, carrying the role, its default permissions and the password
+/// fingerprint that stops the token working once the password changes. The tenant comes from the
+/// scope the caller is running in.
+fn mint_access_token(
+    config: &Config,
+    user: &User,
+    password_fingerprint: String,
+    lifetime: Duration,
+) -> AppResult<String> {
+    let permissions: Vec<String> = roles::default_permissions(user.role)
+        .iter()
+        .map(|p| p.to_string())
+        .collect();
+    let exp = (Utc::now() + lifetime).timestamp() as usize;
+    let claims = Claims {
+        sub: user.id.clone(),
+        exp,
+        role: Some(user.role),
+        permissions,
+        tid: crate::core::tenancy::current_tenant_id(),
+        scope: None,
+        did: None,
+        name: Some(user.name.clone()),
+        pwv: Some(password_fingerprint),
+    };
+    Ok(encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(config.jwt_secret.as_bytes()),
+    )?)
 }
 
 async fn record_login_session(

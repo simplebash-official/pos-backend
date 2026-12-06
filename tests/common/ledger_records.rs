@@ -86,7 +86,7 @@ pub async fn create_ledger_records(router: &axum::Router, token: &str) {
         json!({
             "categoryKey": category_key(CashMovementType::RentAndBills, "Shop rent"),
             "payeeKey": key_of(&payee), "amountCents": 100_000, "dueDay": 1,
-            "remindDaysBefore": 3, "paidFrom": "bank",
+            "remindDaysBefore": 3, "paidFrom": "bank", "itemDescription": "Test bill",
         }),
     )
     .await;

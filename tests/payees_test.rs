@@ -212,7 +212,7 @@ async fn scenario(app: &common::TestApp) {
         "/api/recurring-expenses",
         Some(json!({
             "categoryKey": rent_cat, "payeeKey": landlord, "amountCents": 5_000_000,
-            "dueDay": 1, "remindDaysBefore": 0, "paidFrom": "bank"
+            "dueDay": 1, "remindDaysBefore": 0, "paidFrom": "bank", "itemDescription": "Test bill"
         })),
         &manager,
     )
