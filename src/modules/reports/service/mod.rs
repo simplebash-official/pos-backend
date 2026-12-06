@@ -7,6 +7,7 @@ pub(crate) mod dashboard;
 pub(crate) mod dates;
 pub(crate) mod employee_earnings;
 pub(crate) mod gross_profit;
+pub(crate) mod home;
 pub(crate) mod inventory;
 pub(crate) mod monthly_profit;
 pub(crate) mod outstanding;
