@@ -277,8 +277,8 @@ pub const SYNC_RESOURCES: &[ResourceSpec] = &[
     ResourceSpec {
         name: "expenses",
         table: "expenses",
-        class: MergeClass::AppendOnly,
-        soft_delete: false,
+        class: MergeClass::Lww,
+        soft_delete: true,
         derived: &[],
         local_only: &[],
         order: 152,
@@ -287,8 +287,8 @@ pub const SYNC_RESOURCES: &[ResourceSpec] = &[
     ResourceSpec {
         name: "expensePayments",
         table: "expense_payments",
-        class: MergeClass::AppendOnly,
-        soft_delete: false,
+        class: MergeClass::Lww,
+        soft_delete: true,
         derived: &[],
         local_only: &[],
         order: 153,

@@ -144,9 +144,9 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
 /// The oldest desktop app that may sync with this cloud: 1.43.0 is the first release that knows
 /// service items and the photo copy and print out job types. An older app would erase a service
 /// item's price by editing it, and cannot save those jobs, so it is held back until it updates.
-/// 1.43.0 must also read expenses paid in `cash` and keep what an expense or regular bill was
-/// spent on (`item_description`, which an older app would drop on saving a bill): if it is
-/// published without them, raise this to the first release that has them.
+/// 1.43.0 must also read expenses paid in `cash` and income received in `cash`, and keep what an
+/// expense, regular bill or income was spent on or received for (`item_description`, which an
+/// older app would drop on saving it): if it is published without them, raise this to the first release that has them.
 /// (1.40.0 records when a repair or print job was handed back; 1.38.0 was print jobs as lists of
 /// items, with print services, frame sizes, work costs and credit note customers; 1.36.0 the money
 /// ledgers and shop rules; 1.31.0 shared shop sessions and drawer state; 1.24.0 lot-priced

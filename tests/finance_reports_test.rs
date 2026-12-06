@@ -184,7 +184,7 @@ async fn scenario(app: &common::TestApp) {
     .await;
     post(
         "/api/incomes",
-        json!({ "incomeDate": today(), "categoryKey": cat(CashMovementType::AddCash, "Commission received"), "amountCents": 450_000, "receivedInto": "bank" }),
+        json!({ "itemDescription": "Test income", "incomeDate": today(), "categoryKey": cat(CashMovementType::AddCash, "Commission received"), "amountCents": 450_000, "receivedInto": "bank" }),
         manager.clone(),
     )
     .await;
@@ -320,6 +320,7 @@ async fn scenario(app: &common::TestApp) {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["cashOutsideDrawerCents"], 30_000);
+    assert_eq!(body["data"]["cashOutsideDrawerReceivedCents"], 0);
     let drawer = account(&body, "drawer");
     assert_eq!(line_in(drawer, "cash_added"), 5_050_000);
     assert_eq!(line_out(drawer, "cash_to_bank_or_safe"), 270_000);

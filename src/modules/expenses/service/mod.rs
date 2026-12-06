@@ -1,10 +1,16 @@
 //! Business rules for the expense ledger: what can be entered here, how much is paid, and the
 //! combined list of ledger expenses and drawer payments.
 
+mod edit_expense;
+mod edit_payment;
 mod expenses_service;
 #[cfg(test)]
 mod tests;
 
+pub use edit_expense::delete_expense;
+pub use edit_expense::update_expense;
+pub use edit_payment::delete_payment;
+pub use edit_payment::update_payment;
 pub(crate) use expenses_service::PreparedExpense;
 pub use expenses_service::add_payment;
 pub(crate) use expenses_service::counted_month;

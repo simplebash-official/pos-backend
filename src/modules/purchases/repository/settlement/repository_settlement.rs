@@ -106,6 +106,41 @@ pub(crate) async fn list_settlements_for_receipts(
     }
 }
 
+/// Every settlement made by the given payments (of any kind), oldest first.
+pub(crate) async fn list_settlements_for_payments(
+    db: &Db,
+    payment_keys: &[String],
+) -> AppResult<Vec<ReceiptSettlementDocument>> {
+    if payment_keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    match db {
+        Db::Mongo(db) => {
+            let mut cursor = settlements(db)
+                .find(doc! { "payment_key": { "$in": payment_keys } })
+                .sort(doc! { "created_at": 1, "key": 1 })
+                .await?;
+            let mut items = Vec::new();
+            while let Some(document) = cursor.try_next().await? {
+                items.push(document);
+            }
+            Ok(items)
+        }
+        Db::Sqlite(pool) => {
+            let placeholders = vec!["?"; payment_keys.len()].join(", ");
+            let sql = format!(
+                "SELECT * FROM receipt_settlements WHERE payment_key IN ({placeholders}) ORDER BY created_at ASC, key ASC"
+            );
+            let mut query = sqlx::query(&sql);
+            for key in payment_keys {
+                query = query.bind(key);
+            }
+            let rows = query.fetch_all(pool).await?;
+            rows.iter().map(settlement_from_row).collect()
+        }
+    }
+}
+
 pub(super) fn settlements(db: &TenantDatabase) -> ScopedCollection<ReceiptSettlementDocument> {
     db.collection("receipt_settlements")
 }

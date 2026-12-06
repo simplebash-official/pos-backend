@@ -4,4 +4,5 @@
 mod repository_settlement;
 
 pub(crate) use repository_settlement::insert_settlement;
+pub(crate) use repository_settlement::list_settlements_for_payments;
 pub(crate) use repository_settlement::list_settlements_for_receipts;

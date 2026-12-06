@@ -96,7 +96,7 @@ pub async fn create_ledger_records(router: &axum::Router, token: &str) {
         "POST",
         "/api/incomes",
         json!({
-            "incomeDate": today,
+            "itemDescription": "Test income", "incomeDate": today,
             "categoryKey": category_key(CashMovementType::AddCash, "Commission received"),
             "amountCents": 450_000, "receivedInto": "bank",
         }),

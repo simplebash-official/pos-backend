@@ -17,6 +17,55 @@ pub struct CreateExpensePaymentRequest {
     pub note: Option<String>,
 }
 
+/// Body for `PUT /expenses/{key}`: the whole of what an expense says, so a field left out is
+/// cleared. What has been paid is changed on the payments, not here.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateExpenseRequest {
+    /// `YYYY-MM-DD`.
+    pub expense_date: String,
+    pub category_key: String,
+    /// Required under the same rule as when the expense is entered.
+    pub item_description: Option<String>,
+    pub payee_key: Option<String>,
+    pub payee_name: Option<String>,
+    /// Never less than what is already paid.
+    pub amount_cents: i64,
+    /// `YYYY-MM-DD`; only while something is still owed.
+    pub due_date: Option<String>,
+    pub reference_no: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Body for `PUT /expenses/{key}/payments/{paymentKey}`: the whole of what a payment says.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateExpensePaymentRequest {
+    pub amount_cents: i64,
+    /// `cash`, `bank`, `card` or `online`.
+    pub paid_from: PaidFrom,
+    /// `YYYY-MM-DD`.
+    pub paid_on: String,
+    pub reference_no: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Body for deleting an expense or a payment: why it is being removed.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveExpenseRequest {
+    pub reason: String,
+}
+
+/// Answer to deleting an expense: which one is gone.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedExpense {
+    pub key: String,
+    /// `EXP-000001`; the number is retired, never given to another expense.
+    pub number: String,
+}
+
 /// Body for `POST /expenses`.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +97,9 @@ pub struct CreateExpenseRequest {
 pub struct ExpenseDetail {
     pub expense: ExpenseRow,
     pub payments: Vec<ExpensePayment>,
+    /// Keys of the payments that paid supplier receipts: their amount cannot be changed and they
+    /// cannot be deleted.
+    pub settled_payment_keys: Vec<String>,
 }
 
 /// Query for `GET /expenses`.
@@ -96,6 +148,8 @@ pub struct ExpensePayment {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     pub recorded_by_name_snapshot: String,
+    /// The version to send back as `If-Match` when editing or deleting the payment.
+    pub version: i64,
     pub created_at: DateTime<Utc>,
 }
 
@@ -143,6 +197,10 @@ pub struct ExpenseRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub movement_type: Option<CashMovementType>,
     pub recorded_by_name_snapshot: String,
+    /// The version to send back as `If-Match` when editing or deleting a ledger expense; a drawer
+    /// row is a cash movement and has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
     pub created_at: DateTime<Utc>,
 }
 

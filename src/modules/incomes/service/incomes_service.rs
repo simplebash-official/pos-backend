@@ -44,6 +44,7 @@ fn drawer_row(m: &CashMovementDocument, category: &ResolvedCategory) -> IncomeRo
         payee_name: m.payee_name.clone(),
         amount_cents: m.amount_cents,
         received_into: ReceivedInto::Drawer,
+        item_description: None,
         reference_no: m.reference_no.clone(),
         note: m.note.clone(),
         recorded_by_name_snapshot: m.recorded_by_name_snapshot.clone(),
@@ -109,12 +110,14 @@ pub(super) fn clean(label: &str, value: Option<&str>, max: usize) -> AppResult<O
 
 const TEXT_MAX: usize = 200;
 
+const ITEM_DESCRIPTION_MAX: usize = 100;
+
 const REFERENCE_MAX: usize = 60;
 
 const NAME_MAX: usize = 60;
 
-/// Enters money received into the bank, a card or online. Cash put into the drawer is an
-/// add-cash movement, not an entry here.
+/// Enters money received as cash kept outside the drawer, or into the bank, a card or online.
+/// Cash put into the drawer is an add-cash movement, not an entry here.
 pub async fn create_income(
     db: &Db,
     recorded_by_user_id: String,
@@ -123,7 +126,7 @@ pub async fn create_income(
     device_id: Option<String>,
 ) -> AppResult<IncomeRow> {
     tracked("incomes.created", async move {
-        if body.received_into == ReceivedInto::Drawer {
+        if !body.received_into.records_in_ledger() {
             return Err(AppError::validation(
                 "Cash put into the drawer is recorded as a cash movement. It appears here by itself.",
             ));
@@ -133,6 +136,13 @@ pub async fn create_income(
         }
         parse_day("income date", &body.income_date)?;
         let category = cash_categories::service::category_for_income(db, &body.category_key).await?;
+
+        let item_description = clean(
+            "What it was received for",
+            body.item_description.as_deref(),
+            ITEM_DESCRIPTION_MAX,
+        )?
+        .ok_or_else(|| AppError::validation("Please type what the money was received for."))?;
 
         let typed = clean("The name", body.payee_name.as_deref(), NAME_MAX)?;
         let (payee_key, payee_name) = match (&body.payee_key, typed) {
@@ -173,6 +183,7 @@ pub async fn create_income(
                 payee_name,
                 amount_cents: body.amount_cents,
                 received_into: body.received_into,
+                item_description: Some(item_description),
                 reference_no: clean("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
                 note: clean("The note", body.note.as_deref(), TEXT_MAX)?,
                 recorded_by_user_id,
@@ -242,6 +253,7 @@ pub(super) fn ledger_row(i: &IncomeDocument, category: &ResolvedCategory) -> Inc
         payee_name: i.payee_name.clone(),
         amount_cents: i.amount_cents,
         received_into: i.received_into,
+        item_description: i.item_description.clone(),
         reference_no: i.reference_no.clone(),
         note: i.note.clone(),
         recorded_by_name_snapshot: i.recorded_by_name_snapshot.clone(),
@@ -296,6 +308,7 @@ pub async fn list_incomes(db: &Db, query: IncomeListQuery) -> AppResult<IncomeLi
                 [
                     Some(r.number.as_str()),
                     Some(r.category_name.as_str()),
+                    r.item_description.as_deref(),
                     r.payee_name.as_deref(),
                     r.reference_no.as_deref(),
                     r.note.as_deref(),

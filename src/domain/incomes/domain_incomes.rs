@@ -13,8 +13,11 @@ pub struct CreateIncomeRequest {
     pub payee_key: Option<String>,
     pub payee_name: Option<String>,
     pub amount_cents: i64,
-    /// `bank`, `card` or `online`; `drawer` is refused because that is a cash movement.
+    /// `cash` (kept outside the drawer), `bank`, `card` or `online`; `drawer` is refused because
+    /// that is a cash movement.
     pub received_into: ReceivedInto,
+    /// What the money was received for, in the person's words; required, at most 100 letters.
+    pub item_description: Option<String>,
     pub reference_no: Option<String>,
     pub note: Option<String>,
 }
@@ -68,6 +71,10 @@ pub struct IncomeRow {
     pub payee_name: Option<String>,
     pub amount_cents: i64,
     pub received_into: ReceivedInto,
+    /// What the money was received for. Ledger rows only: a drawer row has its note instead, and
+    /// an income saved before this field existed has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_no: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,6 +108,8 @@ pub struct IncomeStats {
 pub enum ReceivedInto {
     /// The cash drawer. Never entered here: it is an add-cash movement.
     Drawer,
+    /// Cash that did not go into the drawer. No account balance is kept for it.
+    Cash,
     Bank,
     Card,
     Online,
@@ -112,6 +121,7 @@ impl ReceivedInto {
     pub fn as_str(&self) -> &'static str {
         match self {
             ReceivedInto::Drawer => "drawer",
+            ReceivedInto::Cash => "cash",
             ReceivedInto::Bank => "bank",
             ReceivedInto::Card => "card",
             ReceivedInto::Online => "online",
@@ -123,10 +133,23 @@ impl ReceivedInto {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "drawer" => Some(ReceivedInto::Drawer),
+            "cash" => Some(ReceivedInto::Cash),
             "bank" => Some(ReceivedInto::Bank),
             "card" => Some(ReceivedInto::Card),
             "online" => Some(ReceivedInto::Online),
             _ => None,
+        }
+    }
+
+    /// Whether the income ledger can record money received this way. Drawer cash is an add-cash
+    /// movement instead.
+    #[must_use]
+    pub fn records_in_ledger(self) -> bool {
+        match self {
+            ReceivedInto::Cash | ReceivedInto::Bank | ReceivedInto::Card | ReceivedInto::Online => {
+                true
+            }
+            ReceivedInto::Drawer => false,
         }
     }
 }

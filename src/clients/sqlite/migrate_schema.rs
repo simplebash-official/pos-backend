@@ -132,13 +132,25 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         pool.execute("ALTER TABLE credit_notes ADD COLUMN resolution JSON")
             .await?;
     }
-    // `item_description` (what the money was spent on) arrived on expenses and regular bills.
-    for table in ["expenses", "recurring_expenses"] {
+    // `item_description` (what the money was spent on or received for) arrived on expenses, regular
+    // bills and incomes.
+    for table in ["expenses", "recurring_expenses", "incomes"] {
         let columns = table_columns(pool, table).await?;
         if !columns.is_empty() && !columns.iter().any(|c| c == "item_description") {
             tracing::info!("Migrating '{table}' table: adding 'item_description' column");
             pool.execute(format!("ALTER TABLE {table} ADD COLUMN item_description TEXT").as_str())
                 .await?;
+        }
+    }
+    // Expenses and their payments became editable and deletable: who deleted them and why.
+    for table in ["expenses", "expense_payments"] {
+        let columns = table_columns(pool, table).await?;
+        for column in ["deleted_at", "deleted_by_name_snapshot", "delete_reason"] {
+            if !columns.is_empty() && !columns.iter().any(|c| c == column) {
+                tracing::info!("Migrating '{table}' table: adding '{column}' column");
+                pool.execute(format!("ALTER TABLE {table} ADD COLUMN {column} TEXT").as_str())
+                    .await?;
+            }
         }
     }
     // `cash_movements.receipt_key` arrived with supplier receipts too.

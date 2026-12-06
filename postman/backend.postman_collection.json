@@ -3311,6 +3311,168 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Update Expense",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The version the expense or payment was loaded at (its `version`). A stale one is refused with 409 `VERSION_CONFLICT`."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/expenses/{{expenseKey}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "expenses",
+                "{{expenseKey}}"
+              ]
+            },
+            "description": "Edit a ledger expense (full replace; an absent optional field is cleared). The amount can never go below what is already paid (409 `EXPENSE_BELOW_PAID`). A due date only applies while a balance remains. When a payment settled supplier receipts, the amount, category and payee are locked (409 `EXPENSE_PAYMENT_SETTLES_RECEIPTS`). Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expenseDate\": \"2026-10-24\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"itemDescription\": \"Black toner\",\n  \"payeeName\": \"Office Mart\",\n  \"amountCents\": 120000,\n  \"dueDate\": \"2026-11-01\",\n  \"referenceNo\": \"INV-9\",\n  \"note\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Expense",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The version the expense or payment was loaded at (its `version`). A stale one is refused with 409 `VERSION_CONFLICT`."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/expenses/{{expenseKey}}/delete",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "expenses",
+                "{{expenseKey}}",
+                "delete"
+              ]
+            },
+            "description": "Soft-delete an expense and all its payments: they leave every list, report, balance and account; who, when and why are kept and the number is not reused. A reason is required. Refused while a payment settled supplier receipts (409 `EXPENSE_PAYMENT_SETTLES_RECEIPTS`). Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Entered by mistake\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Expense Payment",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The version the expense or payment was loaded at (its `version`). A stale one is refused with 409 `VERSION_CONFLICT`."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/expenses/{{expenseKey}}/payments/{{expensePaymentKey}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "expenses",
+                "{{expenseKey}}",
+                "payments",
+                "{{expensePaymentKey}}"
+              ]
+            },
+            "description": "Edit one payment. Never more in total than the bill (409 `EXPENSE_OVERPAID`); the amount is locked when the payment settled supplier receipts. Returns the fresh expense with its payments. Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountCents\": 400000,\n  \"paidFrom\": \"bank\",\n  \"paidOn\": \"2026-10-24\",\n  \"referenceNo\": \"TXN-1\",\n  \"note\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Expense Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The version the expense or payment was loaded at (its `version`). A stale one is refused with 409 `VERSION_CONFLICT`."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/expenses/{{expenseKey}}/payments/{{expensePaymentKey}}/delete",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "expenses",
+                "{{expenseKey}}",
+                "payments",
+                "{{expensePaymentKey}}",
+                "delete"
+              ]
+            },
+            "description": "Soft-delete one payment; the bill is owed again by that amount. A reason is required; refused when the payment settled supplier receipts. Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Paid twice\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -3380,7 +3542,7 @@
                 }
               ]
             },
-            "description": "Money received that is not a sale, newest first: ledger entries (bank, card or online) and cash added to the drawer under an income category, which is read from the cash movements and never entered twice. A float, owner capital or a loan added to the drawer is not income.\n\n**Requires `income:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`)."
+            "description": "Money received that is not a sale, newest first: ledger entries (cash kept outside the drawer, bank, card or online) and cash added to the drawer under an income category, which is read from the cash movements and never entered twice. A float, owner capital or a loan added to the drawer is not income.\n\n**Requires `income:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`)."
           },
           "response": []
         },
@@ -3446,14 +3608,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"incomeDate\": \"2026-10-23\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeName\": \"Dialog\",\n  \"amountCents\": 450000,\n  \"receivedInto\": \"bank\",\n  \"referenceNo\": \"TXN-9\",\n  \"note\": \"October commission\"\n}",
+              "raw": "{\n  \"incomeDate\": \"2026-10-23\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeName\": \"Dialog\",\n  \"amountCents\": 450000,\n  \"receivedInto\": \"bank\",\n  \"itemDescription\": \"Monthly commission from Dialog\",\n  \"referenceNo\": \"TXN-9\",\n  \"note\": \"October commission\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Enters money received into the bank, a card or online (`receivedInto` `bank` | `card` | `online`). `drawer` is refused (400): cash put into the drawer is a cash movement of type `add_cash` under an income category such as \"Scrap and waste sale\". The category must count as income (list them with `GET /cash-categories?forIncome=true`). A typed `payeeName` is saved to the payee list.\n\n**Requires `income:manage`** (Admin and Manager)."
+            "description": "Enters money received as cash kept outside the drawer, or into the bank, a card or online (`receivedInto` `cash` | `bank` | `card` | `online`). `cash` moves no account. `drawer` is refused (400): cash put into the drawer is a cash movement of type `add_cash` under an income category such as \"Scrap and waste sale\". The category must count as income (list them with `GET /cash-categories?forIncome=true`). A typed `payeeName` is saved to the payee list.\n\n**Requires `income:manage`** (Admin and Manager)."
           },
           "response": []
         }
@@ -3621,7 +3783,7 @@
                     }
                   ]
                 },
-                "description": "Money in and out of the drawer, bank, card and online accounts over the period, with the reasons (`sales`, `refunds`, `other_income`, `cash_added`, `paid_out`, `owner_withdrawals`, `cash_to_bank_or_safe`, `bank_deposits`, `bank_withdrawals`, `expense_payments`). A cash drop to the bank is out of the drawer and into the bank, so it shows on both. `cashOutsideDrawerCents` is what was paid in cash that did not come from the drawer: it belongs to no account and has no balance.\n\n**Requires `reports:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`). Nothing is stored: every figure is worked out from the ledgers when asked."
+                "description": "Money in and out of the drawer, bank, card and online accounts over the period, with the reasons (`sales`, `refunds`, `other_income`, `cash_added`, `paid_out`, `owner_withdrawals`, `cash_to_bank_or_safe`, `bank_deposits`, `bank_withdrawals`, `expense_payments`). A cash drop to the bank is out of the drawer and into the bank, so it shows on both. `cashOutsideDrawerCents` is what was paid in cash that did not come from the drawer and `cashOutsideDrawerReceivedCents` what was received in cash that did not go into the drawer: neither belongs to an account or has a balance.\n\n**Requires `reports:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`). Nothing is stored: every figure is worked out from the ledgers when asked."
               },
               "response": []
             },
@@ -10509,6 +10671,11 @@
     },
     {
       "key": "printFrameSizeKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expensePaymentKey",
       "value": "",
       "type": "string"
     }
