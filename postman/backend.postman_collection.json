@@ -3311,6 +3311,168 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Update Expense",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The version the expense or payment was loaded at (its `version`). A stale one is refused with 409 `VERSION_CONFLICT`."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/expenses/{{expenseKey}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "expenses",
+                "{{expenseKey}}"
+              ]
+            },
+            "description": "Edit a ledger expense (full replace; an absent optional field is cleared). The amount can never go below what is already paid (409 `EXPENSE_BELOW_PAID`). A due date only applies while a balance remains. When a payment settled supplier receipts, the amount, category and payee are locked (409 `EXPENSE_PAYMENT_SETTLES_RECEIPTS`). Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expenseDate\": \"2026-10-24\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"itemDescription\": \"Black toner\",\n  \"payeeName\": \"Office Mart\",\n  \"amountCents\": 120000,\n  \"dueDate\": \"2026-11-01\",\n  \"referenceNo\": \"INV-9\",\n  \"note\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Expense",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The version the expense or payment was loaded at (its `version`). A stale one is refused with 409 `VERSION_CONFLICT`."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/expenses/{{expenseKey}}/delete",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "expenses",
+                "{{expenseKey}}",
+                "delete"
+              ]
+            },
+            "description": "Soft-delete an expense and all its payments: they leave every list, report, balance and account; who, when and why are kept and the number is not reused. A reason is required. Refused while a payment settled supplier receipts (409 `EXPENSE_PAYMENT_SETTLES_RECEIPTS`). Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Entered by mistake\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Expense Payment",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The version the expense or payment was loaded at (its `version`). A stale one is refused with 409 `VERSION_CONFLICT`."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/expenses/{{expenseKey}}/payments/{{expensePaymentKey}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "expenses",
+                "{{expenseKey}}",
+                "payments",
+                "{{expensePaymentKey}}"
+              ]
+            },
+            "description": "Edit one payment. Never more in total than the bill (409 `EXPENSE_OVERPAID`); the amount is locked when the payment settled supplier receipts. Returns the fresh expense with its payments. Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountCents\": 400000,\n  \"paidFrom\": \"bank\",\n  \"paidOn\": \"2026-10-24\",\n  \"referenceNo\": \"TXN-1\",\n  \"note\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Expense Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The version the expense or payment was loaded at (its `version`). A stale one is refused with 409 `VERSION_CONFLICT`."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/expenses/{{expenseKey}}/payments/{{expensePaymentKey}}/delete",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "expenses",
+                "{{expenseKey}}",
+                "payments",
+                "{{expensePaymentKey}}",
+                "delete"
+              ]
+            },
+            "description": "Soft-delete one payment; the bill is owed again by that amount. A reason is required; refused when the payment settled supplier receipts. Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Paid twice\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -10509,6 +10671,11 @@
     },
     {
       "key": "printFrameSizeKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expensePaymentKey",
       "value": "",
       "type": "string"
     }

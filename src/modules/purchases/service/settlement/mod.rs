@@ -8,5 +8,6 @@ mod service_settlement;
 
 pub(crate) use service_settlement::hydrate_sync_documents;
 pub(crate) use service_settlement::prepare_settlements;
+pub(crate) use service_settlement::settled_payment_keys;
 
 pub(crate) use service_settlement::write_settlements;

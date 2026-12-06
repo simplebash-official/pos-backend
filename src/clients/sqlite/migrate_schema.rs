@@ -141,6 +141,17 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
                 .await?;
         }
     }
+    // Expenses and their payments became editable and deletable: who deleted them and why.
+    for table in ["expenses", "expense_payments"] {
+        let columns = table_columns(pool, table).await?;
+        for column in ["deleted_at", "deleted_by_name_snapshot", "delete_reason"] {
+            if !columns.is_empty() && !columns.iter().any(|c| c == column) {
+                tracing::info!("Migrating '{table}' table: adding '{column}' column");
+                pool.execute(format!("ALTER TABLE {table} ADD COLUMN {column} TEXT").as_str())
+                    .await?;
+            }
+        }
+    }
     // `cash_movements.receipt_key` arrived with supplier receipts too.
     let movement_cols = table_columns(pool, "cash_movements").await?;
     if !movement_cols.is_empty() && !movement_cols.iter().any(|c| c == "receipt_key") {

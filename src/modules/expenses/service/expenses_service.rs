@@ -88,6 +88,9 @@ pub async fn add_payment(
                 created_at: now,
                 updated_at: now,
                 updated_by_device: None,
+                deleted_at: None,
+                deleted_by_name_snapshot: None,
+                delete_reason: None,
             },
         )
         .await?;
@@ -122,6 +125,7 @@ fn drawer_row(m: &CashMovementDocument, category: &ResolvedCategory) -> ExpenseR
         note: m.note.clone(),
         movement_type: Some(m.movement_type),
         recorded_by_name_snapshot: m.recorded_by_name_snapshot.clone(),
+        version: None,
         created_at: created,
     }
 }
@@ -296,12 +300,19 @@ fn payment_dto(p: &ExpensePaymentDocument) -> ExpensePayment {
         reference_no: p.reference_no.clone(),
         note: p.note.clone(),
         recorded_by_name_snapshot: p.recorded_by_name_snapshot.clone(),
+        version: p.version,
         created_at: p.created_at.to_chrono(),
     }
 }
 
 pub(super) async fn detail_of(db: &Db, expense: &ExpenseDocument) -> AppResult<ExpenseDetail> {
     let payments = repository::list_payments_for(db, &expense.key).await?;
+    let payment_keys: Vec<String> = payments.iter().map(|p| p.key.clone()).collect();
+    let mut settled_payment_keys: Vec<String> = settlement::settled_payment_keys(db, &payment_keys)
+        .await?
+        .into_iter()
+        .collect();
+    settled_payment_keys.sort_unstable();
     let categories = cash_categories::service::resolve_categories(
         db,
         std::slice::from_ref(&expense.category_key),
@@ -311,6 +322,7 @@ pub(super) async fn detail_of(db: &Db, expense: &ExpenseDocument) -> AppResult<E
     Ok(ExpenseDetail {
         expense: ledger_row(expense, &refs, &categories[&expense.category_key], &today()),
         payments: payments.iter().map(payment_dto).collect(),
+        settled_payment_keys,
     })
 }
 
@@ -420,6 +432,7 @@ pub(super) fn ledger_row(
         note: e.note.clone(),
         movement_type: None,
         recorded_by_name_snapshot: e.recorded_by_name_snapshot.clone(),
+        version: Some(e.version),
         created_at: e.created_at.to_chrono(),
     }
 }
@@ -537,6 +550,59 @@ pub(crate) async fn period_payments(
 
 const NAME_MAX: usize = 60;
 
+/// The due date of a bill, checked. A bill that is not owed anything has none.
+pub(super) fn checked_due_date(due_date: Option<&str>, owed: bool) -> AppResult<Option<String>> {
+    let due_date = clean("The due date", due_date, 10)?;
+    if let Some(due) = &due_date {
+        if !owed {
+            return Err(AppError::validation(
+                "A due date only applies to a bill that is not paid yet.",
+            ));
+        }
+        parse_day("due date", due)?;
+    }
+    Ok(due_date)
+}
+
+/// Who a cost was paid to: a saved payee by key, else a typed name (saved to the payee list), else
+/// nobody.
+pub(super) async fn resolve_payee(
+    db: &Db,
+    payee_key: Option<&str>,
+    payee_name: Option<&str>,
+) -> AppResult<(Option<String>, Option<String>)> {
+    let typed = clean("The name", payee_name, NAME_MAX)?;
+    match (payee_key, typed) {
+        (Some(key), _) => {
+            let resolved = payees::service::resolve_payee(db, key).await?;
+            Ok((Some(key.to_string()), Some(resolved.name)))
+        }
+        (None, Some(name)) => {
+            let saved = payees::service::ensure_other_payee(db, &name).await?;
+            Ok((Some(saved.key), Some(saved.name)))
+        }
+        (None, None) => Ok((None, None)),
+    }
+}
+
+/// The error for a change made on a copy that is no longer the stored one.
+pub(super) fn version_conflict(
+    what: &str,
+    expected_version: i64,
+    server_version: i64,
+    updated_by_device: Option<&str>,
+) -> AppError {
+    AppError::conflict_with_details(
+        codes::VERSION_CONFLICT,
+        format!("This {what} was changed somewhere else. Reload it and try again."),
+        serde_json::json!({
+            "expectedVersion": expected_version,
+            "serverVersion": server_version,
+            "updatedByDevice": updated_by_device,
+        }),
+    )
+}
+
 /// Everything `create_expense` checks, with nothing written: the account, the amount, the dates,
 /// the category, the payee, and the expense number taken.
 pub(crate) async fn prepare_expense(
@@ -558,30 +624,13 @@ pub(crate) async fn prepare_expense(
             ));
         }
         parse_day("expense date", &body.expense_date)?;
-        let due_date = clean("The due date", body.due_date.as_deref(), 10)?;
-        if let Some(due) = &due_date {
-            if body.paid_from != PaidFrom::Unpaid {
-                return Err(AppError::validation(
-                    "A due date only applies to a bill that is not paid yet.",
-                ));
-            }
-            parse_day("due date", due)?;
-        }
+        let due_date =
+            checked_due_date(body.due_date.as_deref(), body.paid_from == PaidFrom::Unpaid)?;
         let category =
             cash_categories::service::category_for_expense(db, &body.category_key).await?;
 
-        let typed = clean("The name", body.payee_name.as_deref(), NAME_MAX)?;
-        let (payee_key, payee_name) = match (&body.payee_key, typed) {
-            (Some(key), _) => {
-                let resolved = payees::service::resolve_payee(db, key).await?;
-                (Some(key.clone()), Some(resolved.name))
-            }
-            (None, Some(name)) => {
-                let saved = payees::service::ensure_other_payee(db, &name).await?;
-                (Some(saved.key), Some(saved.name))
-            }
-            (None, None) => (None, None),
-        };
+        let (payee_key, payee_name) =
+            resolve_payee(db, body.payee_key.as_deref(), body.payee_name.as_deref()).await?;
 
         let reservation = sequences::service::reserve_sequence(
             db,
@@ -623,6 +672,9 @@ pub(crate) async fn prepare_expense(
             created_at: now,
             updated_at: now,
             updated_by_device: None,
+            deleted_at: None,
+            deleted_by_name_snapshot: None,
+            delete_reason: None,
         };
 
         let payment = body
@@ -643,6 +695,9 @@ pub(crate) async fn prepare_expense(
                 created_at: now,
                 updated_at: now,
                 updated_by_device: None,
+                deleted_at: None,
+                deleted_by_name_snapshot: None,
+                delete_reason: None,
             });
         Ok(PreparedExpense { expense, payment })
     }

@@ -115,3 +115,18 @@ pub(crate) async fn write_settlements(
     }
     Ok(())
 }
+
+/// The keys, among `payment_keys`, of payments that paid supplier receipts. Such a payment's
+/// amount is part of what those receipts show as paid, so it cannot be changed or removed.
+pub(crate) async fn settled_payment_keys(
+    db: &Db,
+    payment_keys: &[String],
+) -> AppResult<HashSet<String>> {
+    Ok(
+        repository::settlement::list_settlements_for_payments(db, payment_keys)
+            .await?
+            .into_iter()
+            .map(|settlement| settlement.payment_key)
+            .collect(),
+    )
+}

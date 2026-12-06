@@ -21,3 +21,7 @@ pub use domain_expenses::ExpenseSource;
 pub use domain_expenses::ExpenseStats;
 pub use domain_expenses::ExpenseStatus;
 pub use domain_expenses::PaidFrom;
+pub use domain_expenses::RemoveExpenseRequest;
+pub use domain_expenses::RemovedExpense;
+pub use domain_expenses::UpdateExpensePaymentRequest;
+pub use domain_expenses::UpdateExpenseRequest;

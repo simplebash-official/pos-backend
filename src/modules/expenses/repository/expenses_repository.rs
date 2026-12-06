@@ -30,23 +30,57 @@ pub(super) fn expense_from_row(row: &sqlx::sqlite::SqliteRow) -> AppResult<Expen
         created_at: to_bson_datetime(&row.get::<String, _>("created_at"))?,
         updated_at: to_bson_datetime(&row.get::<String, _>("updated_at"))?,
         updated_by_device: row.get("updated_by_device"),
+        deleted_at: deleted_at_of(row)?,
+        deleted_by_name_snapshot: row.get("deleted_by_name_snapshot"),
+        delete_reason: row.get("delete_reason"),
     })
+}
+
+/// The day a row was deleted, when it was.
+pub(super) fn deleted_at_of(
+    row: &sqlx::sqlite::SqliteRow,
+) -> AppResult<Option<mongodb::bson::DateTime>> {
+    row.get::<Option<String>, _>("deleted_at")
+        .map(|text| to_bson_datetime(&text))
+        .transpose()
 }
 
 pub(super) fn expenses(db: &TenantDatabase) -> ScopedCollection<ExpenseDocument> {
     db.collection("expenses")
 }
 
-/// One expense by key.
+/// One expense by key; a deleted one is not found.
 pub(crate) async fn find_expense_by_key(db: &Db, key: &str) -> AppResult<Option<ExpenseDocument>> {
     match db {
-        Db::Mongo(db) => Ok(expenses(db).find_one(doc! { "key": key }).await?),
+        Db::Mongo(db) => Ok(expenses(db)
+            .find_one(doc! { "key": key, "deleted_at": { "$exists": false } })
+            .await?),
         Db::Sqlite(pool) => {
-            let row = sqlx::query("SELECT * FROM expenses WHERE key = ?")
+            let row = sqlx::query("SELECT * FROM expenses WHERE key = ? AND deleted_at IS NULL")
                 .bind(key)
                 .fetch_optional(pool)
                 .await?;
             row.as_ref().map(expense_from_row).transpose()
+        }
+    }
+}
+
+/// One payment by key; a deleted one is not found.
+pub(crate) async fn find_payment_by_key(
+    db: &Db,
+    key: &str,
+) -> AppResult<Option<ExpensePaymentDocument>> {
+    match db {
+        Db::Mongo(db) => Ok(payments(db)
+            .find_one(doc! { "key": key, "deleted_at": { "$exists": false } })
+            .await?),
+        Db::Sqlite(pool) => {
+            let row =
+                sqlx::query("SELECT * FROM expense_payments WHERE key = ? AND deleted_at IS NULL")
+                    .bind(key)
+                    .fetch_optional(pool)
+                    .await?;
+            row.as_ref().map(payment_from_row).transpose()
         }
     }
 }
@@ -144,12 +178,12 @@ pub(crate) async fn insert_payment(
     }
 }
 
-/// Every payment, oldest first. The ledger is shop-sized, so the service groups them in memory.
+/// Every live payment, oldest first. The ledger is shop-sized, so the service groups them in memory.
 pub(crate) async fn list_all_payments(db: &Db) -> AppResult<Vec<ExpensePaymentDocument>> {
     match db {
         Db::Mongo(db) => {
             let mut cursor = payments(db)
-                .find(doc! {})
+                .find(doc! { "deleted_at": { "$exists": false } })
                 .sort(doc! { "created_at": 1 })
                 .await?;
             let mut out = Vec::new();
@@ -159,15 +193,17 @@ pub(crate) async fn list_all_payments(db: &Db) -> AppResult<Vec<ExpensePaymentDo
             Ok(out)
         }
         Db::Sqlite(pool) => {
-            let rows = sqlx::query("SELECT * FROM expense_payments ORDER BY created_at ASC")
-                .fetch_all(pool)
-                .await?;
+            let rows = sqlx::query(
+                "SELECT * FROM expense_payments WHERE deleted_at IS NULL ORDER BY created_at ASC",
+            )
+            .fetch_all(pool)
+            .await?;
             rows.iter().map(payment_from_row).collect()
         }
     }
 }
 
-/// Every expense dated between two days (`YYYY-MM-DD`, inclusive; `None` is open-ended).
+/// Every live expense dated between two days (`YYYY-MM-DD`, inclusive; `None` is open-ended).
 pub(crate) async fn list_expenses(
     db: &Db,
     from: Option<&str>,
@@ -182,11 +218,10 @@ pub(crate) async fn list_expenses(
             if let Some(to) = to {
                 range.insert("$lte", to);
             }
-            let filter = if range.is_empty() {
-                doc! {}
-            } else {
-                doc! { "expense_date": range }
-            };
+            let mut filter = doc! { "deleted_at": { "$exists": false } };
+            if !range.is_empty() {
+                filter.insert("expense_date", range);
+            }
             let mut cursor = expenses(db).find(filter).await?;
             let mut out = Vec::new();
             while let Some(d) = cursor.try_next().await? {
@@ -195,7 +230,7 @@ pub(crate) async fn list_expenses(
             Ok(out)
         }
         Db::Sqlite(pool) => {
-            let mut sql = String::from("SELECT * FROM expenses WHERE 1 = 1");
+            let mut sql = String::from("SELECT * FROM expenses WHERE deleted_at IS NULL");
             if from.is_some() {
                 sql.push_str(" AND expense_date >= ?");
             }
@@ -219,7 +254,7 @@ pub(crate) async fn list_expenses(
     }
 }
 
-/// The payments of one expense, oldest first.
+/// The live payments of one expense, oldest first.
 pub(crate) async fn list_payments_for(
     db: &Db,
     expense_key: &str,
@@ -227,7 +262,7 @@ pub(crate) async fn list_payments_for(
     match db {
         Db::Mongo(db) => {
             let mut cursor = payments(db)
-                .find(doc! { "expense_key": expense_key })
+                .find(doc! { "expense_key": expense_key, "deleted_at": { "$exists": false } })
                 .sort(doc! { "created_at": 1 })
                 .await?;
             let mut out = Vec::new();
@@ -238,7 +273,7 @@ pub(crate) async fn list_payments_for(
         }
         Db::Sqlite(pool) => {
             let rows = sqlx::query(
-                "SELECT * FROM expense_payments WHERE expense_key = ? ORDER BY created_at ASC",
+                "SELECT * FROM expense_payments WHERE expense_key = ? AND deleted_at IS NULL ORDER BY created_at ASC",
             )
             .bind(expense_key)
             .fetch_all(pool)
@@ -267,6 +302,9 @@ pub(super) fn payment_from_row(row: &sqlx::sqlite::SqliteRow) -> AppResult<Expen
         created_at: to_bson_datetime(&row.get::<String, _>("created_at"))?,
         updated_at: to_bson_datetime(&row.get::<String, _>("updated_at"))?,
         updated_by_device: row.get("updated_by_device"),
+        deleted_at: deleted_at_of(row)?,
+        deleted_by_name_snapshot: row.get("deleted_by_name_snapshot"),
+        delete_reason: row.get("delete_reason"),
     })
 }
 

@@ -1201,8 +1201,8 @@ CREATE INDEX IF NOT EXISTS idx_cash_categories_sync ON cash_categories(updated_a
 
 -- The expense ledger: costs paid from the bank, a card or online, or bills still to pay. A
 -- cost paid from the drawer is a cash movement and is read from there, never copied here.
--- Both tables are append-only: how much is paid and the status are worked out from the
--- payments at read time.
+-- How much is paid and the status are worked out from the payments at read time. Both tables
+-- are edited in place (`version`) and deleted softly (`deleted_at`, who and why are kept).
 CREATE TABLE IF NOT EXISTS expenses (
     key TEXT PRIMARY KEY,
     id TEXT NOT NULL,
@@ -1221,7 +1221,10 @@ CREATE TABLE IF NOT EXISTS expenses (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     updated_by_device TEXT,
-    item_description TEXT
+    item_description TEXT,
+    deleted_at TEXT,
+    deleted_by_name_snapshot TEXT,
+    delete_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date);
@@ -1242,7 +1245,10 @@ CREATE TABLE IF NOT EXISTS expense_payments (
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    updated_by_device TEXT
+    updated_by_device TEXT,
+    deleted_at TEXT,
+    deleted_by_name_snapshot TEXT,
+    delete_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_expense_payments_expense_key ON expense_payments(expense_key);
