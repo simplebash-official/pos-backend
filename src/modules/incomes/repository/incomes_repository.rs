@@ -36,6 +36,7 @@ pub(super) fn income_from_row(row: &sqlx::sqlite::SqliteRow) -> AppResult<Income
         amount_cents: row.get("amount_cents"),
         received_into: ReceivedInto::parse(&into)
             .ok_or_else(|| AppError::internal(format!("Unknown account '{into}' in database")))?,
+        item_description: row.get("item_description"),
         reference_no: row.get("reference_no"),
         note: row.get("note"),
         recorded_by_user_id: row.get("recorded_by_user_id"),
@@ -70,9 +71,9 @@ pub(crate) async fn insert_income(
             sqlx::query(
                 "INSERT INTO incomes (
                     key, id, income_number, income_date, category_key, payee_key, payee_name,
-                    amount_cents, received_into, reference_no, note, recorded_by_user_id,
-                    recorded_by_name_snapshot, version, created_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    amount_cents, received_into, item_description, reference_no, note,
+                    recorded_by_user_id, recorded_by_name_snapshot, version, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&document.key)
             .bind(&id)
@@ -83,6 +84,7 @@ pub(crate) async fn insert_income(
             .bind(&document.payee_name)
             .bind(document.amount_cents)
             .bind(document.received_into.as_str())
+            .bind(&document.item_description)
             .bind(&document.reference_no)
             .bind(&document.note)
             .bind(&document.recorded_by_user_id)

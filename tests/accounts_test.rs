@@ -184,7 +184,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/incomes",
         Some(json!({
-            "incomeDate": today(), "categoryKey": cat(CashMovementType::AddCash, "Commission received"),
+            "itemDescription": "Test income", "incomeDate": today(), "categoryKey": cat(CashMovementType::AddCash, "Commission received"),
             "amountCents": 450_000, "receivedInto": "bank"
         })),
         &manager,

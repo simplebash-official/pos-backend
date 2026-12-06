@@ -154,6 +154,7 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
         from: from_day,
         to: day(end),
         cash_outside_drawer_cents: paid(PaidFrom::Cash),
+        cash_outside_drawer_received_cents: received(ReceivedInto::Cash),
         accounts: vec![
             flow(
                 AccountKind::Drawer,

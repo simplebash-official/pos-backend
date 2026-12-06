@@ -7,6 +7,7 @@ mod expense_cash;
 mod expense_edit;
 mod expense_item;
 mod helpers;
+mod income_cash;
 mod lifecycle;
 mod list_search;
 mod ticket_filter;

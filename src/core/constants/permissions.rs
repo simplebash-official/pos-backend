@@ -53,7 +53,8 @@ pub const ATTACHMENTS_CREATE: &str = "attachments:create";
 /// Changing the drawer rules: the undo window, the approval limit, the quick amounts and the float target. Admin only.
 pub const CASH_SETTINGS_MANAGE: &str = "cash_settings:manage";
 pub const INCOME_VIEW: &str = "income:view";
-/// Entering money received into the bank, a card or online. Manager and Admin.
+/// Entering money received as cash outside the drawer, or into the bank, a card or online.
+/// Manager and Admin.
 pub const INCOME_MANAGE: &str = "income:manage";
 /// Adding landlords/vendors and other payees to the shared payee directory.
 pub const PAYEES_MANAGE: &str = "payees:manage";

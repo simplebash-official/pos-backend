@@ -86,7 +86,7 @@ async fn scenario(app: &common::TestApp) {
         app,
         "POST",
         "/api/incomes",
-        Some(json!({ "incomeDate": today(), "categoryKey": scrap, "amountCents": 100, "receivedInto": "bank" })),
+        Some(json!({ "itemDescription": "Test income", "incomeDate": today(), "categoryKey": scrap, "amountCents": 100, "receivedInto": "bank" })),
         &staff,
     )
     .await;
@@ -123,7 +123,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/incomes",
         Some(json!({
-            "incomeDate": today(), "categoryKey": add_cash("Commission received"), "payeeName": "Dialog",
+            "itemDescription": "Test income", "incomeDate": today(), "categoryKey": add_cash("Commission received"), "payeeName": "Dialog",
             "amountCents": 450_000, "receivedInto": "bank", "referenceNo": "TXN-9", "note": "October"
         })),
         &manager,
@@ -159,13 +159,21 @@ async fn scenario(app: &common::TestApp) {
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // What cannot be entered.
-    let good = || json!({ "incomeDate": today(), "categoryKey": scrap, "amountCents": 100, "receivedInto": "online" });
+    let good = || json!({ "itemDescription": "Test income", "incomeDate": today(), "categoryKey": scrap, "amountCents": 100, "receivedInto": "online" });
     for (what, extra) in [
         (
             "drawer cash is a cash movement",
             json!({ "receivedInto": "drawer" }),
         ),
         ("no amount", json!({ "amountCents": 0 })),
+        (
+            "nothing said about what it was for",
+            json!({ "itemDescription": "  " }),
+        ),
+        (
+            "too long a description",
+            json!({ "itemDescription": "x".repeat(101) }),
+        ),
         ("a made-up date", json!({ "incomeDate": "2026-02-30" })),
         (
             "owner capital is not income",

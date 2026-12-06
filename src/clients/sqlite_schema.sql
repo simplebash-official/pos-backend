@@ -1254,7 +1254,8 @@ CREATE TABLE IF NOT EXISTS expense_payments (
 CREATE INDEX IF NOT EXISTS idx_expense_payments_expense_key ON expense_payments(expense_key);
 CREATE INDEX IF NOT EXISTS idx_expense_payments_sync ON expense_payments(updated_at, key);
 
--- Money received that is not a sale (bank, card or online). Cash into the drawer is a cash movement.
+-- Money received that is not a sale (cash outside the drawer, bank, card or online). Cash into
+-- the drawer is a cash movement.
 CREATE TABLE IF NOT EXISTS incomes (
     key TEXT PRIMARY KEY,
     id TEXT NOT NULL,
@@ -1265,6 +1266,7 @@ CREATE TABLE IF NOT EXISTS incomes (
     payee_name TEXT,
     amount_cents INTEGER NOT NULL,
     received_into TEXT NOT NULL,
+    item_description TEXT,
     reference_no TEXT,
     note TEXT,
     recorded_by_user_id TEXT NOT NULL,
