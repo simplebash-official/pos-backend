@@ -3796,7 +3796,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{backendBaseUrl}}/api/attachments?ownerKind=expense&ownerKey={{expenseKey}}",
+              "raw": "{{backendBaseUrl}}/api/attachments?ownerKind=income&ownerKey={{incomeKey}}",
               "host": [
                 "{{backendBaseUrl}}"
               ],
@@ -3807,17 +3807,17 @@
               "query": [
                 {
                   "key": "ownerKind",
-                  "value": "expense",
-                  "description": "One of: cash_movement | expense | income"
+                  "value": "income",
+                  "description": "One of: cash_movement | income | warranty_claim"
                 },
                 {
                   "key": "ownerKey",
-                  "value": "{{expenseKey}}",
+                  "value": "{{incomeKey}}",
                   "description": "Key of the record"
                 }
               ]
             },
-            "description": "The receipt photos of one record, oldest first (details only; the image is read from the content route). `ownerKind` is `cash_movement`, `expense` or `income`. Needs `attachments:view` plus the permission to see that record (`cash_movements:view`, `expenses:view` or `income:view`)."
+            "description": "The receipt photos of one record, oldest first (details only; the image is read from the content route). `ownerKind` is `cash_movement`, `income` or `warranty_claim`. Needs `attachments:view` plus the permission to see that record (`cash_movements:view`, `income:view` or `warranties:view`)."
           },
           "response": []
         },
@@ -3862,10 +3862,10 @@
                 "attachments"
               ]
             },
-            "description": "Attaches a photo to a record. `dataBase64` is the image bytes, at most 1 MB once decoded, and must really be a JPEG, PNG or WebP matching `contentType` (checked by its bytes). A record holds at most 5 photos (409 `ATTACHMENT_LIMIT`). Needs `attachments:create` plus the permission to record that kind of record (`cash_movements:create`, `expenses:manage` or `income:manage`).",
+            "description": "Attaches a photo to a record. `dataBase64` is the image bytes, at most 1 MB once decoded, and must really be a JPEG, PNG or WebP matching `contentType` (checked by its bytes). A record holds at most 5 photos (409 `ATTACHMENT_LIMIT`). Needs `attachments:create` plus the permission to record that kind of record (`cash_movements:create`, `income:manage` or `warranty_claims:record`).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"ownerKind\": \"expense\",\n  \"ownerKey\": \"{{expenseKey}}\",\n  \"fileName\": \"receipt.jpg\",\n  \"contentType\": \"image/jpeg\",\n  \"dataBase64\": \"/9j/4AAQSkZJRg...\"\n}",
+              "raw": "{\n  \"ownerKind\": \"income\",\n  \"ownerKey\": \"{{incomeKey}}\",\n  \"fileName\": \"receipt.jpg\",\n  \"contentType\": \"image/jpeg\",\n  \"dataBase64\": \"/9j/4AAQSkZJRg...\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
