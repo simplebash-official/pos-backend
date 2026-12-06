@@ -142,7 +142,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "categoryKey": category_key(CashMovementType::RentAndBills, "Electricity"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": category_key(CashMovementType::RentAndBills, "Electricity"),
             "amountCents": 100_000, "paidFrom": "bank"
         })),
         &manager,

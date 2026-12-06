@@ -118,7 +118,7 @@ async fn scenario(app: &common::TestApp) {
     let create = |extra: Value| {
         let mut base = json!({
             "categoryKey": cat("Shop rent"), "payeeKey": landlord, "amountCents": 5_000_000,
-            "dueDay": today.day(), "remindDaysBefore": 3, "paidFrom": "drawer", "note": "Monthly rent"
+            "itemDescription": "Test bill", "dueDay": today.day(), "remindDaysBefore": 3, "paidFrom": "drawer", "note": "Monthly rent"
         });
         base.as_object_mut()
             .expect("the value is an object")
@@ -387,7 +387,7 @@ async fn scenario(app: &common::TestApp) {
     // A bank payment for the same payee and category counts towards the month too.
     let (status, body) = send(
         app, "POST", "/api/expenses",
-        Some(json!({ "expenseDate": today.format("%Y-%m-%d").to_string(), "categoryKey": cat("Shop rent"),
+        Some(json!({ "expenseDate": today.format("%Y-%m-%d").to_string(), "itemDescription": "Test cost", "categoryKey": cat("Shop rent"),
                      "payeeKey": landlord, "amountCents": 2_900_000, "paidFrom": "bank" })), &manager,
     )
     .await;

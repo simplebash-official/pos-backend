@@ -3249,10 +3249,10 @@
                 "expenses"
               ]
             },
-            "description": "Enter a cost paid in cash that did not come from the drawer, from the bank, a card or online (`paidFrom` cash | bank | card | online, paid in full on `expenseDate`) or a bill still to pay (`paidFrom: unpaid`, optional `dueDate`). Cash from the drawer is a cash movement, not an entry here (400). The category must count as a business cost. A typed `payeeName` is saved to the payee list.\n\n**Requires `expenses:manage`** (Admin and Manager).\n\n`settlements`: for a supplier payment paid on entry (cash, bank, card or online), the supplier receipts it pays and how much of it each.",
+            "description": "`itemDescription` (what exactly the money went on, at most 100 characters) is required unless the category is a supplier payment or counts as stock purchases (400). Enter a cost paid in cash that did not come from the drawer, from the bank, a card or online (`paidFrom` cash | bank | card | online, paid in full on `expenseDate`) or a bill still to pay (`paidFrom: unpaid`, optional `dueDate`). Cash from the drawer is a cash movement, not an entry here (400). The category must count as a business cost. A typed `payeeName` is saved to the payee list.\n\n**Requires `expenses:manage`** (Admin and Manager).\n\n`settlements`: for a supplier payment paid on entry (cash, bank, card or online), the supplier receipts it pays and how much of it each.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"expenseDate\": \"2026-10-23\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeKey\": null,\n  \"payeeName\": \"Ceylon Electricity Board\",\n  \"amountCents\": 1200000,\n  \"paidFrom\": \"unpaid\",\n  \"dueDate\": \"2026-11-10\",\n  \"referenceNo\": \"BILL-77\",\n  \"note\": \"October\",\n  \"settlements\": [\n    {\n      \"receiptKey\": \"{{receiptKey}}\",\n      \"amountCents\": 800000\n    }\n  ]\n}",
+              "raw": "{\n  \"expenseDate\": \"2026-10-23\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeKey\": null,\n  \"itemDescription\": \"Shop meter electricity\",\n  \"payeeName\": \"Ceylon Electricity Board\",\n  \"amountCents\": 1200000,\n  \"paidFrom\": \"unpaid\",\n  \"dueDate\": \"2026-11-10\",\n  \"referenceNo\": \"BILL-77\",\n  \"note\": \"October\",\n  \"settlements\": [\n    {\n      \"receiptKey\": \"{{receiptKey}}\",\n      \"amountCents\": 800000\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3965,10 +3965,10 @@
                 "recurring-expenses"
               ]
             },
-            "description": "Add a regular bill. The category must count as a business cost (400 otherwise). One bill per category and payee (409 `RECURRING_EXPENSE_EXISTS`). `dueDay` 1 to 31 (a shorter month uses its last day), `remindDaysBefore` 0 to 30, `paidFrom` one of drawer | cash | bank | card | online.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "description": "Add a regular bill. `itemDescription` (what exactly the money went on, at most 100 characters) is required unless the category is a supplier payment or counts as stock purchases (400). The category must count as a business cost (400 otherwise). One bill per category and payee (409 `RECURRING_EXPENSE_EXISTS`). `dueDay` 1 to 31 (a shorter month uses its last day), `remindDaysBefore` 0 to 30, `paidFrom` one of drawer | cash | bank | card | online.\n\n**Requires `expenses:manage`** (Admin and Manager).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeKey\": \"{{payeeKey}}\",\n  \"amountCents\": 5000000,\n  \"dueDay\": 5,\n  \"remindDaysBefore\": 3,\n  \"paidFrom\": \"drawer\",\n  \"note\": \"Monthly shop rent\"\n}",
+              "raw": "{\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeKey\": \"{{payeeKey}}\",\n  \"amountCents\": 5000000,\n  \"dueDay\": 5,\n  \"remindDaysBefore\": 3,\n  \"paidFrom\": \"drawer\",\n  \"itemDescription\": \"Ground floor shop rent\",\n  \"note\": \"Monthly shop rent\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4014,10 +4014,10 @@
                 "{{recurringExpenseKey}}"
               ]
             },
-            "description": "Change the amount, due day, reminder days, usual account or note, or stop (`active: false`) or restart a regular bill. Absent fields are unchanged. The category and payee identify the bill and cannot be changed.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "description": "A sent `itemDescription` replaces the stored one; empty text clears it only on a supplier or stock bill (400 otherwise). Change the amount, due day, reminder days, usual account or note, or stop (`active: false`) or restart a regular bill. Absent fields are unchanged. The category and payee identify the bill and cannot be changed.\n\n**Requires `expenses:manage`** (Admin and Manager).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"amountCents\": 5500000,\n  \"dueDay\": 7,\n  \"remindDaysBefore\": 5,\n  \"paidFrom\": \"bank\",\n  \"active\": true\n}",
+              "raw": "{\n  \"amountCents\": 5500000,\n  \"itemDescription\": \"Ground floor and store room rent\",\n  \"dueDay\": 7,\n  \"remindDaysBefore\": 5,\n  \"paidFrom\": \"bank\",\n  \"active\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"

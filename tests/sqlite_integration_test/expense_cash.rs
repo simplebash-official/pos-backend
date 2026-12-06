@@ -65,7 +65,7 @@ async fn cash_expenses_are_paid_without_moving_any_account() {
         &token,
         "/api/expenses",
         json!({
-            "expenseDate": today(), "categoryKey": electricity,
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity,
             "amountCents": 450_000, "paidFrom": "cash"
         }),
     )
@@ -87,7 +87,7 @@ async fn cash_expenses_are_paid_without_moving_any_account() {
         &token,
         "/api/expenses",
         json!({
-            "expenseDate": today(), "categoryKey": electricity,
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity,
             "amountCents": 100_000, "paidFrom": "unpaid"
         }),
     )
@@ -119,7 +119,7 @@ async fn cash_expenses_are_paid_without_moving_any_account() {
         &token,
         "/api/expenses",
         json!({
-            "expenseDate": today(), "categoryKey": electricity,
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity,
             "amountCents": 100, "paidFrom": "drawer"
         }),
     )
@@ -203,7 +203,7 @@ async fn cash_counts_as_paid_for_a_supplier_and_can_be_a_regular_bill() {
         &token,
         "/api/expenses",
         json!({
-            "expenseDate": today(),
+            "expenseDate": today(), "itemDescription": "Test cost",
             "categoryKey": category_key(CashMovementType::SupplierPayment, "Settle credit balance"),
             "payeeKey": supplier, "amountCents": 20_000, "paidFrom": "cash"
         }),
@@ -223,7 +223,8 @@ async fn cash_counts_as_paid_for_a_supplier_and_can_be_a_regular_bill() {
         "/api/recurring-expenses",
         json!({
             "categoryKey": category_key(CashMovementType::RentAndBills, "Electricity"),
-            "amountCents": 5_000, "dueDay": 5, "remindDaysBefore": 3, "paidFrom": "cash"
+            "amountCents": 5_000, "dueDay": 5, "remindDaysBefore": 3, "paidFrom": "cash",
+            "itemDescription": "Test bill"
         }),
     )
     .await;

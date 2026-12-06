@@ -21,6 +21,9 @@ pub enum BillStatus {
 #[serde(rename_all = "camelCase")]
 pub struct CreateRecurringExpenseRequest {
     pub category_key: String,
+    /// What the bill pays for, at most 100 letters. Required unless the category is a supplier
+    /// payment or counts as stock purchases.
+    pub item_description: Option<String>,
     pub payee_key: Option<String>,
     pub amount_cents: i64,
     pub due_day: i64,
@@ -94,6 +97,9 @@ pub struct RecurringExpense {
     pub category_key: String,
     /// Live name of the category, so a rename shows here.
     pub category_name: String,
+    /// What the bill pays for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payee_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,6 +135,8 @@ pub struct RecurringExpenseListQuery {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateRecurringExpenseRequest {
+    /// An empty text clears it, which only a stock or supplier payment bill allows.
+    pub item_description: Option<String>,
     pub amount_cents: Option<i64>,
     pub due_day: Option<i64>,
     pub remind_days_before: Option<i64>,

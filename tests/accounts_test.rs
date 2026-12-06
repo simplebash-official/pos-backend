@@ -172,7 +172,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
             "amountCents": 120_000, "paidFrom": "bank"
         })),
         &manager,
@@ -245,7 +245,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"),
             "amountCents": 20_000, "paidFrom": "card"
         })),
         &manager,
@@ -259,7 +259,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
             "amountCents": 7_000, "paidFrom": "cash"
         })),
         &manager,

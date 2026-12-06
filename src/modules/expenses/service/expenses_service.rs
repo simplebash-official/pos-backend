@@ -5,7 +5,7 @@ use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::logging::domain::tracked;
 use crate::core::utils::shop_day;
-use crate::domain::cash_categories::normalize_name;
+use crate::domain::cash_categories::{ReportGroup, normalize_name};
 use crate::domain::expenses::{
     CreateExpensePaymentRequest, CreateExpenseRequest, ExpenseDetail, ExpenseListQuery,
     ExpenseListResponse, ExpensePayment, ExpenseRow, ExpenseSource, ExpenseStats, ExpenseStatus,
@@ -14,6 +14,8 @@ use crate::domain::expenses::{
 use crate::domain::purchase_receipts::PaymentKind;
 use crate::domain::recurring_expenses::PeriodPayment;
 use crate::domain::sequences::ReserveSequenceRequest;
+use crate::domain::sessions::CashMovementType;
+use crate::modules::cash_categories::model::CashCategoryDocument;
 use crate::modules::cash_categories::service::ResolvedCategory;
 use crate::modules::expenses::model::{ExpenseDocument, ExpensePaymentDocument};
 use crate::modules::expenses::repository;
@@ -105,6 +107,7 @@ fn drawer_row(m: &CashMovementDocument, category: &ResolvedCategory) -> ExpenseR
         category_key: m.category_key.clone(),
         category_name: category.name.clone(),
         report_group: category.report_group,
+        item_description: None,
         payee_key: m.payee_key.clone(),
         payee_name: m.payee_name.clone(),
         amount_cents: m.amount_cents,
@@ -200,16 +203,41 @@ pub(crate) fn counted_month(row: &ExpenseRow) -> &str {
     &row.period_start.as_deref().unwrap_or(&row.date)[..7]
 }
 
+const ITEM_DESCRIPTION_MAX: usize = 100;
+
+/// What the money was spent on, trimmed. A cost filed under a category must say it, unless the
+/// category is a supplier payment or stock purchases: the supplier and its bills already explain
+/// those. Both are checked so that moving a supplier category to another report group never blocks
+/// the screens that pay suppliers.
+pub(crate) fn item_description_for(
+    category: &CashCategoryDocument,
+    value: Option<&str>,
+) -> AppResult<Option<String>> {
+    let text = clean("What it was spent on", value, ITEM_DESCRIPTION_MAX)?;
+    let explained_by_supplier = category.movement_type == CashMovementType::SupplierPayment
+        || category.report_group == ReportGroup::Purchases;
+    if text.is_none() && !explained_by_supplier {
+        return Err(AppError::validation(
+            "Please type what the money was spent on.",
+        ));
+    }
+    Ok(text)
+}
+
 /// Enters a cost paid in cash, from the bank, a card or online (paid in full on its date), or a bill
 /// still to pay. Cash from the drawer is a cash movement, not an entry here.
 pub async fn create_expense(
     db: &Db,
     recorded_by_user_id: String,
     recorded_by_name: String,
-    body: CreateExpenseRequest,
+    mut body: CreateExpenseRequest,
     device_id: Option<String>,
 ) -> AppResult<ExpenseDetail> {
     tracked("expenses.created", async move {
+        // Checked before an expense number is taken, so a refusal leaves no gap.
+        let category =
+            cash_categories::service::category_for_expense(db, &body.category_key).await?;
+        body.item_description = item_description_for(&category, body.item_description.as_deref())?;
         let requested = body.settlements.clone();
         let prepared =
             prepare_expense(db, recorded_by_user_id, recorded_by_name, body, device_id).await?;
@@ -376,6 +404,7 @@ pub(super) fn ledger_row(
         category_key: e.category_key.clone(),
         category_name: category.name.clone(),
         report_group: category.report_group,
+        item_description: e.item_description.clone(),
         payee_key: e.payee_key.clone(),
         payee_name: e.payee_name.clone(),
         amount_cents: e.amount_cents,
@@ -453,6 +482,7 @@ pub async fn list_expenses(db: &Db, query: ExpenseListQuery) -> AppResult<Expens
                 [
                     Some(r.number.as_str()),
                     Some(r.category_name.as_str()),
+                    r.item_description.as_deref(),
                     r.payee_name.as_deref(),
                     r.reference_no.as_deref(),
                     r.note.as_deref(),
@@ -576,6 +606,11 @@ pub(crate) async fn prepare_expense(
             expense_number,
             expense_date: body.expense_date.trim().to_string(),
             category_key: category.key,
+            item_description: clean(
+                "What it was spent on",
+                body.item_description.as_deref(),
+                ITEM_DESCRIPTION_MAX,
+            )?,
             payee_key,
             payee_name,
             amount_cents: body.amount_cents,

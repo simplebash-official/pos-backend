@@ -24,6 +24,9 @@ pub struct CreateExpenseRequest {
     /// `YYYY-MM-DD`.
     pub expense_date: String,
     pub category_key: String,
+    /// What the money was spent on, at most 100 letters. Required unless the category is a
+    /// supplier payment or counts as stock purchases.
+    pub item_description: Option<String>,
     pub payee_key: Option<String>,
     pub payee_name: Option<String>,
     pub amount_cents: i64,
@@ -110,6 +113,10 @@ pub struct ExpenseRow {
     pub category_key: String,
     pub category_name: String,
     pub report_group: ReportGroup,
+    /// What the money was spent on. Absent on drawer rows, and on ledger rows that never named it
+    /// (stock and supplier payments, and expenses entered before it was asked).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payee_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

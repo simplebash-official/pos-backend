@@ -172,13 +172,13 @@ async fn scenario(app: &common::TestApp) {
     };
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "amountCents": 120_000, "paidFrom": "bank" }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "amountCents": 120_000, "paidFrom": "bank" }),
         manager.clone(),
     )
     .await;
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"), "amountCents": 20_000, "paidFrom": "card" }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"), "amountCents": 20_000, "paidFrom": "card" }),
         manager.clone(),
     )
     .await;
@@ -235,7 +235,7 @@ async fn scenario(app: &common::TestApp) {
         .to_string();
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Shop rent"), "amountCents": 80_000, "paidFrom": "unpaid", "dueDate": yesterday }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Shop rent"), "amountCents": 80_000, "paidFrom": "unpaid", "dueDate": yesterday }),
         manager.clone(),
     )
     .await;
@@ -301,7 +301,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
             "amountCents": 30_000, "paidFrom": "cash"
         })),
         &manager,

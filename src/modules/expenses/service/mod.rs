@@ -11,6 +11,7 @@ pub(crate) use expenses_service::counted_month;
 pub use expenses_service::create_expense;
 pub use expenses_service::get_expense;
 pub use expenses_service::get_stats;
+pub(crate) use expenses_service::item_description_for;
 pub(crate) use expenses_service::ledger_payments_since;
 pub(crate) use expenses_service::ledger_payouts;
 pub use expenses_service::list_expenses;

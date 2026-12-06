@@ -86,7 +86,7 @@ async fn scenario(app: &common::TestApp) {
         app,
         "POST",
         "/api/expenses",
-        Some(json!({ "expenseDate": today(), "categoryKey": electricity, "amountCents": 100, "paidFrom": "bank" })),
+        Some(json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity, "amountCents": 100, "paidFrom": "bank" })),
         &staff,
     )
     .await;
@@ -98,7 +98,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "categoryKey": electricity, "payeeName": "CEB",
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity, "payeeName": "CEB",
             "amountCents": 1_200_000, "paidFrom": "bank", "referenceNo": "BILL-77", "note": "October"
         })),
         &manager,
@@ -138,7 +138,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": "2020-01-05", "categoryKey": electricity, "payeeName": "Water Board",
+            "expenseDate": "2020-01-05", "itemDescription": "Test cost", "categoryKey": electricity, "payeeName": "Water Board",
             "amountCents": 100_000, "paidFrom": "unpaid", "dueDate": "2020-01-20"
         })),
         &manager,
@@ -162,7 +162,7 @@ async fn scenario(app: &common::TestApp) {
 
     // What can and cannot be entered.
     let bad = |extra: Value| {
-        let mut base = json!({ "expenseDate": today(), "categoryKey": electricity, "amountCents": 100, "paidFrom": "bank" });
+        let mut base = json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity, "amountCents": 100, "paidFrom": "bank" });
         base.as_object_mut()
             .expect("the value is an object")
             .extend(extra.as_object().expect("the value is an object").clone());
@@ -348,7 +348,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": "2020-02-01", "categoryKey": electricity, "payeeName": "Landlord Co",
+            "expenseDate": "2020-02-01", "itemDescription": "Test cost", "categoryKey": electricity, "payeeName": "Landlord Co",
             "amountCents": 250_000, "paidFrom": "unpaid", "dueDate": "2020-02-10"
         })),
         &manager,
