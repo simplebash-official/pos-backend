@@ -697,6 +697,7 @@ async fn the_kinds_a_person_may_add_follow_their_role() {
         kinds(&body),
         [
             named("petty_expense", "operating_expense", true),
+            named("shop_supplies", "operating_expense", true),
             named("rent_and_bills", "operating_expense", true),
             named("staff_payment", "payroll", true),
             named("supplier_payment", "purchases", true),
@@ -713,7 +714,53 @@ async fn the_kinds_a_person_may_add_follow_their_role() {
     let allowed: Vec<String> = kinds(&body).into_iter().map(|kind| kind.0).collect();
     assert_eq!(
         allowed,
-        ["petty_expense", "add_cash", "cash_drop", "no_sale"]
+        [
+            "petty_expense",
+            "shop_supplies",
+            "add_cash",
+            "cash_drop",
+            "no_sale"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_cashier_can_file_a_new_category_under_shop_supplies() {
+    let app = common::spawn_app_sqlite().await;
+    let t = tokens(&app);
+
+    // The kind ships with only its catch-all; the shop adds the rest.
+    let (status, body) = send(
+        &app,
+        "GET",
+        "/api/cash-categories?movementType=shop_supplies",
+        None,
+        &t.staff,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let names: Vec<&str> = body["data"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|c| c["name"].as_str().expect("a name"))
+        .collect();
+    assert_eq!(names, ["Other"]);
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/cash-categories",
+        Some(json!({ "movementType": "shop_supplies", "name": "Printer cartridges" })),
+        &t.staff,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["movementType"], "shop_supplies");
+    assert_eq!(body["data"]["reportGroup"], "operating_expense");
+    assert_eq!(
+        body["data"]["key"],
+        key(CashMovementType::ShopSupplies, "Printer cartridges").as_str()
     );
 }
 

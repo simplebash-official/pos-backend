@@ -104,6 +104,7 @@ pub(super) fn clean_name_si(raw: &str) -> AppResult<Option<String>> {
 /// accountable money and need a manager.
 const CASHIER_TYPES: &[CashMovementType] = &[
     CashMovementType::PettyExpense,
+    CashMovementType::ShopSupplies,
     CashMovementType::AddCash,
     CashMovementType::CashDrop,
     CashMovementType::NoSale,
@@ -112,9 +113,9 @@ const CASHIER_TYPES: &[CashMovementType] = &[
 /// The report group a new category inherits from its movement type.
 fn inherited_report_group(movement_type: CashMovementType) -> ReportGroup {
     match movement_type {
-        CashMovementType::PettyExpense | CashMovementType::RentAndBills => {
-            ReportGroup::OperatingExpense
-        }
+        CashMovementType::PettyExpense
+        | CashMovementType::ShopSupplies
+        | CashMovementType::RentAndBills => ReportGroup::OperatingExpense,
         CashMovementType::StaffPayment => ReportGroup::Payroll,
         CashMovementType::SupplierPayment => ReportGroup::Purchases,
         CashMovementType::OwnerWithdrawal => ReportGroup::OwnerEquity,

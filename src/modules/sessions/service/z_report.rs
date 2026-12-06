@@ -71,8 +71,9 @@ async fn summarize_movements(
 }
 
 /// The kinds in the order the cash form lists them.
-const KIND_ORDER: [CashMovementType; 8] = [
+const KIND_ORDER: [CashMovementType; 9] = [
     CashMovementType::PettyExpense,
+    CashMovementType::ShopSupplies,
     CashMovementType::RentAndBills,
     CashMovementType::StaffPayment,
     CashMovementType::SupplierPayment,

@@ -48,6 +48,7 @@ pub const SYSTEM_CATEGORIES: &[(CashMovementType, &str, ReportGroup)] = &[
     // Paid to a courier or agent while receiving stock: stock cost, so not an operating expense.
     (T::PettyExpense, "Stock charges", G::Purchases),
     (T::PettyExpense, "Other", G::OperatingExpense),
+    (T::ShopSupplies, "Other", G::OperatingExpense),
     (T::RentAndBills, "Shop rent", G::OperatingExpense),
     (T::RentAndBills, "Electricity", G::OperatingExpense),
     (T::RentAndBills, "Water", G::OperatingExpense),

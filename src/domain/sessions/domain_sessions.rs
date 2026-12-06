@@ -140,6 +140,8 @@ pub struct CashMovementListResponse {
 pub enum CashMovementType {
     /// Small daily spends (tea, fuel, stationery).
     PettyExpense,
+    /// Things the shop uses up (printer cartridges, paper, ink, packing and cleaning items).
+    ShopSupplies,
     /// Shop rent, utilities, licences and instalments.
     RentAndBills,
     /// Salary, advances, bonus and statutory remittances.
@@ -158,8 +160,9 @@ pub enum CashMovementType {
 
 impl CashMovementType {
     /// Every kind, in the order the drawer's picker shows them.
-    pub const ALL: [CashMovementType; 8] = [
+    pub const ALL: [CashMovementType; 9] = [
         CashMovementType::PettyExpense,
+        CashMovementType::ShopSupplies,
         CashMovementType::RentAndBills,
         CashMovementType::StaffPayment,
         CashMovementType::SupplierPayment,
@@ -174,6 +177,7 @@ impl CashMovementType {
     pub fn as_str(&self) -> &'static str {
         match self {
             CashMovementType::PettyExpense => "petty_expense",
+            CashMovementType::ShopSupplies => "shop_supplies",
             CashMovementType::RentAndBills => "rent_and_bills",
             CashMovementType::StaffPayment => "staff_payment",
             CashMovementType::SupplierPayment => "supplier_payment",
@@ -189,6 +193,7 @@ impl CashMovementType {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "petty_expense" => Some(CashMovementType::PettyExpense),
+            "shop_supplies" => Some(CashMovementType::ShopSupplies),
             "rent_and_bills" => Some(CashMovementType::RentAndBills),
             "staff_payment" => Some(CashMovementType::StaffPayment),
             "supplier_payment" => Some(CashMovementType::SupplierPayment),
@@ -206,6 +211,7 @@ impl CashMovementType {
     pub fn direction(&self) -> CashDirection {
         match self {
             CashMovementType::PettyExpense
+            | CashMovementType::ShopSupplies
             | CashMovementType::RentAndBills
             | CashMovementType::StaffPayment
             | CashMovementType::SupplierPayment

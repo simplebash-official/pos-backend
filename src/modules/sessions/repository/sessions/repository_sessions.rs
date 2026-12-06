@@ -210,6 +210,7 @@ pub async fn increment_session_movements(
     let col_name = match movement_type {
         CashMovementType::AddCash => "total_pay_in_cents",
         CashMovementType::PettyExpense
+        | CashMovementType::ShopSupplies
         | CashMovementType::RentAndBills
         | CashMovementType::StaffPayment
         | CashMovementType::SupplierPayment => "total_pay_out_cents",
