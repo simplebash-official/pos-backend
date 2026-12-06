@@ -10,7 +10,9 @@ use crate::domain::reports::{
     AnalyticsPaymentMethodsResponse, AnalyticsRangeQuery, AnalyticsSummaryResponse,
     CashierPerformanceResponse, DailySalesQuery, DailySalesReportResponse, DashboardPulse,
     DiscountAnalyticsResponse, EmployeeCommissionsQuery, EmployeeCommissionsReportResponse,
-    EngineFeedQuery, EngineFeedResponse, EngineInvalidateResponse, InventoryValuationResponse,
+    EngineFeedQuery, EngineFeedResponse, EngineInvalidateResponse, HomeActivityResponse,
+    HomeMoversResponse, HomeOverviewQuery, HomeOverviewResponse, HomePipelineResponse,
+    HomeTechniciansResponse, HomeUrgentResponse, HomeWarrantyResponse, InventoryValuationResponse,
     MonthlyProfitQuery, MonthlyProfitReportResponse, OutstandingReceivablesQuery,
     OutstandingReceivablesResponse, ReceivablesAgingQuery, ReceivablesAgingResponse,
     RefundAnalyticsResponse, RemindersQuery, RemindersResponse, ReportDateRangeQuery,
@@ -660,6 +662,14 @@ pub fn router() -> OpenApiRouter<AppState> {
         // Warranty claim rates, supplier trips and rework cost
         .routes(routes!(super::warranty_report_routes::get_warranty_report))
         .routes(routes!(get_dashboard_pulse))
+        // Mobile Home screen
+        .routes(routes!(get_home_overview))
+        .routes(routes!(get_home_activity))
+        .routes(routes!(get_home_movers))
+        .routes(routes!(get_home_pipeline))
+        .routes(routes!(get_home_technicians))
+        .routes(routes!(get_home_warranty))
+        .routes(routes!(get_home_urgent))
         // Employee commissions & performance
         .routes(routes!(get_employee_commissions))
         .routes(routes!(get_employee_earnings_items))
@@ -690,4 +700,168 @@ pub fn router() -> OpenApiRouter<AppState> {
 )]
 pub(super) async fn status() -> Json<ApiResponse<ModuleStatusResponse>> {
     module_status_response(modules::REPORTS)
+}
+
+#[utoipa::path(
+    get,
+    path = "/home/overview",
+    tag = modules::REPORTS,
+    params(HomeOverviewQuery),
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "KPIs, chart series, payment mix and drawers of the mobile Home screen", body = ApiResponse<HomeOverviewResponse>),
+        (status = 400, description = "Validation error", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+    )
+)]
+pub(super) async fn get_home_overview(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Query(query): Query<HomeOverviewQuery>,
+) -> AppResult<Json<ApiResponse<HomeOverviewResponse>>> {
+    user.require_permission(perm::REPORTS_VIEW)?;
+    let response = service::home::get_home_overview(&state.db, query).await?;
+    Ok(Json(ApiResponse::success(
+        response,
+        "Home overview retrieved successfully",
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/home/pipeline",
+    tag = modules::REPORTS,
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Open repair and print jobs by stage, the most urgent ones and average turnaround", body = ApiResponse<HomePipelineResponse>),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+    )
+)]
+pub(super) async fn get_home_pipeline(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> AppResult<Json<ApiResponse<HomePipelineResponse>>> {
+    user.require_permission(perm::REPORTS_VIEW)?;
+    let response = service::home::get_home_pipeline(&state.db).await?;
+    Ok(Json(ApiResponse::success(
+        response,
+        "Home pipeline retrieved successfully",
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/home/technicians",
+    tag = modules::REPORTS,
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Open and delivered-today jobs per technician", body = ApiResponse<HomeTechniciansResponse>),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+    )
+)]
+pub(super) async fn get_home_technicians(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> AppResult<Json<ApiResponse<HomeTechniciansResponse>>> {
+    user.require_permission(perm::REPORTS_VIEW)?;
+    let response = service::home::get_home_technicians(&state.db).await?;
+    Ok(Json(ApiResponse::success(
+        response,
+        "Home technicians retrieved successfully",
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/home/warranty",
+    tag = modules::REPORTS,
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Open warranty claims and claims at a supplier", body = ApiResponse<HomeWarrantyResponse>),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+    )
+)]
+pub(super) async fn get_home_warranty(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> AppResult<Json<ApiResponse<HomeWarrantyResponse>>> {
+    user.require_permission(perm::REPORTS_VIEW)?;
+    let response = service::home::get_home_warranty(&state.db).await?;
+    Ok(Json(ApiResponse::success(
+        response,
+        "Home warranty retrieved successfully",
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/home/urgent",
+    tag = modules::REPORTS,
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Things needing attention with stable ids: overdue jobs and balances, supplier returns, low stock", body = ApiResponse<HomeUrgentResponse>),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+    )
+)]
+pub(super) async fn get_home_urgent(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> AppResult<Json<ApiResponse<HomeUrgentResponse>>> {
+    user.require_permission(perm::REPORTS_VIEW)?;
+    let response = service::home::get_home_urgent(&state.db).await?;
+    Ok(Json(ApiResponse::success(
+        response,
+        "Home urgent items retrieved successfully",
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/home/activity",
+    tag = modules::REPORTS,
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Today's sales, refunds and job hand-ins and hand-backs, newest first", body = ApiResponse<HomeActivityResponse>),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+    )
+)]
+pub(super) async fn get_home_activity(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> AppResult<Json<ApiResponse<HomeActivityResponse>>> {
+    user.require_permission(perm::REPORTS_VIEW)?;
+    let response = service::home::get_home_activity(&state.db).await?;
+    Ok(Json(ApiResponse::success(
+        response,
+        "Home activity retrieved successfully",
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/home/movers",
+    tag = modules::REPORTS,
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Best-selling products today with stock on hand", body = ApiResponse<HomeMoversResponse>),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+    )
+)]
+pub(super) async fn get_home_movers(
+    user: CurrentUser,
+    State(state): State<AppState>,
+) -> AppResult<Json<ApiResponse<HomeMoversResponse>>> {
+    user.require_permission(perm::REPORTS_VIEW)?;
+    let response = service::home::get_home_movers(&state.db).await?;
+    Ok(Json(ApiResponse::success(
+        response,
+        "Home movers retrieved successfully",
+    )))
 }

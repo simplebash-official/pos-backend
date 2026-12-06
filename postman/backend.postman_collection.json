@@ -6681,6 +6681,178 @@
           "response": []
         },
         {
+          "name": "Home Overview",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/reports/home/overview?preset=today&from=2026-05-01&to=2026-05-07&comparePrevious=true",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "home",
+                "overview"
+              ],
+              "query": [
+                {
+                  "key": "preset",
+                  "value": "today",
+                  "description": "`today`, `this_week`, `this_month` or `custom` (no other preset)."
+                },
+                {
+                  "key": "from",
+                  "value": "2026-05-01",
+                  "description": "First shop day, `YYYY-MM-DD`. Only with `custom` (then required with `to`).",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-05-07",
+                  "description": "Last shop day, inclusive. Only with `custom`; at most 366 days.",
+                  "disabled": true
+                },
+                {
+                  "key": "comparePrevious",
+                  "value": "true",
+                  "description": "Also return `previous`, `previousSeries` and `deltas` for the equal window before the period.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Mobile Home hero: KPIs, chart series (hourly for one day, daily otherwise, dense), payment mix and open drawers. KPIs, deltas and payment mix are the analytics summary; the series is built from the same profit events. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+          },
+          "response": []
+        },
+        {
+          "name": "Home Activity",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/reports/home/activity",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "home",
+                "activity"
+              ]
+            },
+            "description": "Today's feed, newest first (sales, refunds, repairs and print jobs received and handed back), at most 30 events. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+          },
+          "response": []
+        },
+        {
+          "name": "Home Movers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/reports/home/movers",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "home",
+                "movers"
+              ]
+            },
+            "description": "Best-selling products today (net of returns) with stock on hand and alert level. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+          },
+          "response": []
+        },
+        {
+          "name": "Home Pipeline",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/reports/home/pipeline",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "home",
+                "pipeline"
+              ]
+            },
+            "description": "Open repairs and print jobs by stage with overdue counts, the 50 most urgent jobs and the 30-day average turnaround. Overdue is judged by the shop's calendar day. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+          },
+          "response": []
+        },
+        {
+          "name": "Home Technicians",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/reports/home/technicians",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "home",
+                "technicians"
+              ]
+            },
+            "description": "Open jobs per stage and jobs handed back today for each active owner, technician and printer, plus open jobs nobody is assigned to. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+          },
+          "response": []
+        },
+        {
+          "name": "Home Warranty",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/reports/home/warranty",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "home",
+                "warranty"
+              ]
+            },
+            "description": "Warranty claims waiting on the shop (received, inspected, decided) and claims at a supplier, oldest first, at most 50 each. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+          },
+          "response": []
+        },
+        {
+          "name": "Home Urgent",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/reports/home/urgent",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "home",
+                "urgent"
+              ]
+            },
+            "description": "Things needing attention with stable ids (`job:<key>`, `bal:<invoiceKey>`, `rma:<claimKey>`, `low:<productKey>`): overdue jobs, overdue credit sales, supplier returns past their expected day and low stock, at most 20 of each kind. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+          },
+          "response": []
+        },
+        {
           "name": "Employee Commissions Report",
           "request": {
             "method": "GET",
