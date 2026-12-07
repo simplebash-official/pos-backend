@@ -1,3 +1,4 @@
+use crate::domain::job_one_line::JobOneLine;
 use crate::domain::print_jobs::{PrintJob, PrintJobFrame, PrintJobItem, PrintJobKind};
 use crate::domain::repairs::compute_job_is_overdue;
 use mongodb::bson::DateTime as BsonDateTime;
@@ -78,6 +79,9 @@ pub struct PrintJobDocument {
     /// Device identifier that last updated this print job.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by_device: Option<String>,
+    /// "Print as one line", in its API shape (camelCase); absent when the job prints its items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_line: Option<JobOneLine>,
 }
 
 impl PrintJobDocument {
@@ -103,6 +107,7 @@ impl PrintJobDocument {
             note: self.note,
             kind: self.kind,
             items: self.items,
+            one_line: self.one_line,
             // Absent means the job lists no frames.
             frames: self.frames.into_iter().flatten().collect(),
             price_cents: self.price_cents,
