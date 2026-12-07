@@ -22,6 +22,7 @@ use utoipa::{Modify, OpenApi};
         (name = "inventory", description = "Inventory"),
         (name = "print_jobs", description = "Print jobs"),
         (name = "job_receipts", description = "Job slips"),
+        (name = "jobs", description = "One list of repair and print jobs"),
         (name = "quotations", description = "Customer quotations (Admin and Manager)"),
         (name = "repairs", description = "Repairs"),
         (name = "reports", description = "Reports"),

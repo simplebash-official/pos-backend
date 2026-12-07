@@ -5208,6 +5208,106 @@
       ]
     },
     {
+      "name": "Jobs",
+      "item": [
+        {
+          "name": "List Jobs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/jobs?page=1&limit=25",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ],
+              "query": [
+                {
+                  "key": "kind",
+                  "value": "repair",
+                  "description": "Only this kind: repair | print_job",
+                  "disabled": true
+                },
+                {
+                  "key": "stage",
+                  "value": "open",
+                  "description": "open | overdue | received | diagnosing | in_repair | ready | delivered | cancelled. `overdue` is judged by the shop's calendar day.",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "screen",
+                  "description": "Ticket number, customer name or phone, a repair's device model or a print job's type name",
+                  "disabled": true
+                },
+                {
+                  "key": "assignedEmployeeId",
+                  "value": "{{employeeKey}}",
+                  "description": "Only the jobs assigned to this employee (a blank value is refused)",
+                  "disabled": true
+                },
+                {
+                  "key": "customerKey",
+                  "value": "{{customerKey}}",
+                  "description": "Only this registered customer's jobs (a blank value is refused)",
+                  "disabled": true
+                },
+                {
+                  "key": "datePreset",
+                  "value": "today",
+                  "description": "Only \"today\" is meaningful: jobs created today",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number"
+                },
+                {
+                  "key": "limit",
+                  "value": "25",
+                  "description": "Page size, 1 to 100 (default 25)"
+                }
+              ]
+            },
+            "description": "One page of repair and print jobs together, newest change first. Each row is `{kind, job}`; `job` is the same body the repair or print job routes return. A page deeper than 1000 jobs (`page * limit`) is refused with 400 `JOBS_PAGE_TOO_DEEP`: search or filter instead.\n\n**Requires a valid Bearer token** (any role)."
+          },
+          "response": []
+        },
+        {
+          "name": "Job Stats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/jobs/stats",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs",
+                "stats"
+              ],
+              "query": [
+                {
+                  "key": "kind",
+                  "value": "repair",
+                  "description": "Count only this kind: repair | print_job",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Today's job count and revenue, and the open, overdue and ready counts, for one kind or all.\n\n**Requires a valid Bearer token** (any role)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Labels",
       "item": [
         {

@@ -374,7 +374,7 @@ async fn scenario(app: &common::TestApp) {
     assert_eq!(items[0]["severity"], "success");
     assert_eq!(
         items[0]["link"]["path"],
-        format!("/repairs?jobKey={}", text(&repair["key"]))
+        format!("/jobs?jobKey={}", text(&repair["key"]))
     );
 
     // ---- Producer: stock falling to its alert level ----

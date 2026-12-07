@@ -68,6 +68,8 @@ async fn openapi_json_lists_all_module_paths() {
         "/api/billing",
         "/api/customers",
         "/api/inventory",
+        "/api/jobs",
+        "/api/jobs/stats",
         "/api/print-jobs",
         "/api/print-frame-sizes",
         "/api/print-frame-sizes/{key}",

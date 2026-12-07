@@ -297,6 +297,27 @@ fn build_repair_where_clause(filter: &Document) -> SqlFilter {
         if let Ok(status) = doc.get_str("status") {
             conditions.push("status = ?".to_string());
             bindings.push(status.to_string());
+        } else if let Ok(excluded) = doc
+            .get_document("status")
+            .and_then(|status| status.get_array("$nin"))
+        {
+            let statuses: Vec<&str> = excluded.iter().filter_map(Bson::as_str).collect();
+            conditions.push(format!(
+                "status NOT IN ({})",
+                vec!["?"; statuses.len()].join(", ")
+            ));
+            bindings.extend(statuses.into_iter().map(str::to_string));
+        }
+        if let Ok(employee_id) = doc.get_str("assigned_employee_id") {
+            conditions.push("assigned_employee_id = ?".to_string());
+            bindings.push(employee_id.to_string());
+        }
+        if let Ok(day) = doc
+            .get_document("promised_ready_at")
+            .and_then(|promised| promised.get_str("$lt"))
+        {
+            conditions.push("promised_ready_at < ?".to_string());
+            bindings.push(day.to_string());
         }
         if let Ok(customer_key) = doc.get_str("customer_key") {
             conditions.push("customer_key = ?".to_string());
@@ -377,7 +398,7 @@ pub(crate) async fn list(
 
             let mut cursor = repairs(db)
                 .find(effective_filter)
-                .sort(doc! { "updated_at": -1 })
+                .sort(doc! { "updated_at": -1, "key": -1 })
                 .skip(skip)
                 .limit(limit as i64)
                 .await?;
@@ -403,7 +424,7 @@ pub(crate) async fn list(
             let total: i64 = count_row.get("total");
 
             let select_sql = format!(
-                "SELECT * FROM repairs WHERE {where_clause} ORDER BY updated_at DESC LIMIT ? OFFSET ?"
+                "SELECT * FROM repairs WHERE {where_clause} ORDER BY updated_at DESC, key DESC LIMIT ? OFFSET ?"
             );
             let mut select_query = sqlx::query(&select_sql);
             for b in &bindings {

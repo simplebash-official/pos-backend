@@ -251,10 +251,7 @@ pub(crate) async fn list_reminders(
     }
 
     // ---- Repair & print jobs ---------------------------------------------
-    for (docs, route, is_repair) in [
-        (repair_docs, "/repairs", true),
-        (print_job_docs, "/print-jobs", false),
-    ] {
+    for (docs, is_repair) in [(repair_docs, true), (print_job_docs, false)] {
         for doc in docs {
             let Ok(promised) = doc.get_str("promised_ready_at") else {
                 continue;
@@ -300,7 +297,7 @@ pub(crate) async fn list_reminders(
                     Bucket::DueSoon => "info",
                 }
                 .to_string(),
-                link_to: format!("{route}?jobKey={key}"),
+                link_to: format!("/jobs?jobKey={key}"),
             };
             match bucket {
                 Bucket::Overdue => {

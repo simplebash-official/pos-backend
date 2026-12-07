@@ -48,7 +48,7 @@ pub(super) async fn announce_status_change(
             title: title.to_string(),
             body,
             link: Some(NotificationLink {
-                path: format!("/print-jobs?jobKey={}", job.key),
+                path: format!("/jobs?jobKey={}", job.key),
                 label: "Open job".to_string(),
             }),
             audience: NotificationAudience::Permission {
