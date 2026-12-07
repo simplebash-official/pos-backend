@@ -7,6 +7,7 @@ pub const CALC: &str = "calc";
 pub const CUSTOMERS: &str = "customers";
 pub const INVENTORY: &str = "inventory";
 pub const JOB_RECEIPTS: &str = "job_receipts";
+pub const JOBS: &str = "jobs";
 pub const PRINT_JOBS: &str = "print_jobs";
 pub const REPAIRS: &str = "repairs";
 pub const REPORTS: &str = "reports";

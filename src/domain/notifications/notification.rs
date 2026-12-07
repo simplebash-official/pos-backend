@@ -152,7 +152,7 @@ impl NotificationSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationLink {
-    /// App route, always starting with `/` (e.g. `/repairs?job=rep_…`).
+    /// App route, always starting with `/` (e.g. `/jobs?jobKey=rep_…`).
     pub path: String,
     /// Button text, e.g. "Open job".
     pub label: String,
