@@ -24,6 +24,7 @@ pub use repairs_service::delete_repair;
 pub use repairs_service::get_repair;
 pub use repairs_service::get_repair_stats;
 pub(crate) use repairs_service::hydrate_sync_documents;
+pub(crate) use repairs_service::list_for_jobs;
 pub use repairs_service::list_repairs;
 pub(crate) use repairs_service::mark_billed;
 pub(crate) use repairs_service::undo_billing;

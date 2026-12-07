@@ -176,6 +176,10 @@ pub fn build_router(state: AppState) -> Router {
             modules::job_receipts::routes::router(),
         )
         .nest(
+            &format!("/{}", mod_names::JOBS),
+            modules::jobs::routes::router(),
+        )
+        .nest(
             &format!("/{}", mod_names::QUOTATIONS),
             modules::quotations::routes::router(),
         )

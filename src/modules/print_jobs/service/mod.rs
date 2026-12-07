@@ -27,6 +27,7 @@ pub use print_jobs_service::delete_print_job;
 pub use print_jobs_service::get_print_job;
 pub use print_jobs_service::get_print_job_stats;
 pub(crate) use print_jobs_service::hydrate_sync_documents;
+pub(crate) use print_jobs_service::list_for_jobs;
 pub use print_jobs_service::list_print_jobs;
 pub(crate) use print_jobs_service::mark_billed;
 pub(crate) use print_jobs_service::undo_billing;

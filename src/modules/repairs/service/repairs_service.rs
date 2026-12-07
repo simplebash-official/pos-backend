@@ -7,6 +7,7 @@ use crate::core::id::generate_id;
 use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today_range};
 use crate::domain::billing::Handover;
 use crate::domain::inventory::StockMovementType;
+use crate::domain::jobs::{JobFilter, JobStage};
 use crate::domain::repairs::{
     CreateRepairRequest, Repair, RepairAssignment, RepairItem, RepairKind, RepairListQuery,
     RepairListResponse, RepairStats, UpdateRepairRequest,
@@ -17,7 +18,7 @@ use crate::modules::repairs::model::RepairDocument;
 use crate::modules::repairs::repository;
 use crate::modules::warranties::service::WarrantyActor;
 use crate::modules::{billing, customers, employees, sequences, warranties};
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
 
 /// Creates the repair.
@@ -259,11 +260,22 @@ pub(crate) fn hydrate_sync_documents(
         .collect()
 }
 
-/// Lists the repairs.
-pub async fn list_repairs(db: &Db, query: RepairListQuery) -> AppResult<RepairListResponse> {
+/// Everything `GET /repairs` and the combined jobs list can narrow the repairs by.
+struct ListConditions {
+    search: Option<String>,
+    customer_key: Option<String>,
+    status: Option<Bson>,
+    created_today: bool,
+    assigned_employee_id: Option<String>,
+    /// Only repairs promised before this shop day (`YYYY-MM-DD`; compared as text, in both stores).
+    promised_before: Option<String>,
+}
+
+/// The one place the repair list's stored-field filter is built, so both lists agree.
+fn list_filter(conditions: ListConditions) -> AppResult<Document> {
     let mut and_clauses: Vec<Document> = Vec::new();
 
-    if let Some(search) = query.search.filter(|s| !s.trim().is_empty()) {
+    if let Some(search) = conditions.search.filter(|s| !s.trim().is_empty()) {
         let pattern = build_bson_regex(search.trim());
         let mut or_clauses = vec![
             doc! { "ticket_number": { "$regex": pattern.clone() } },
@@ -280,16 +292,16 @@ pub async fn list_repairs(db: &Db, query: RepairListQuery) -> AppResult<RepairLi
 
         and_clauses.push(doc! { "$or": or_clauses });
     }
-    if let Some(customer_key) = query.customer_key {
+    if let Some(customer_key) = conditions.customer_key {
         if customer_key.trim().is_empty() {
             return Err(AppError::validation("customerKey cannot be blank."));
         }
         and_clauses.push(doc! { "customer_key": customer_key.trim() });
     }
-    if let Some(status) = query.status.filter(|s| !s.trim().is_empty()) {
-        and_clauses.push(doc! { "status": status.trim() });
+    if let Some(status) = conditions.status {
+        and_clauses.push(doc! { "status": status });
     }
-    if query.date_preset.as_deref() == Some("today") {
+    if conditions.created_today {
         let (today_start, today_end) = shop_today_range();
         and_clauses.push(doc! {
             "created_at": {
@@ -298,12 +310,33 @@ pub async fn list_repairs(db: &Db, query: RepairListQuery) -> AppResult<RepairLi
             }
         });
     }
+    if let Some(employee_id) = conditions.assigned_employee_id {
+        and_clauses.push(doc! { "assigned_employee_id": employee_id });
+    }
+    if let Some(day) = conditions.promised_before {
+        and_clauses.push(doc! { "promised_ready_at": { "$lt": day } });
+    }
 
-    let filter = if and_clauses.is_empty() {
+    Ok(if and_clauses.is_empty() {
         Document::new()
     } else {
         doc! { "$and": and_clauses }
-    };
+    })
+}
+
+/// Lists the repairs.
+pub async fn list_repairs(db: &Db, query: RepairListQuery) -> AppResult<RepairListResponse> {
+    let filter = list_filter(ListConditions {
+        search: query.search,
+        customer_key: query.customer_key,
+        status: query
+            .status
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| Bson::String(s.trim().to_string())),
+        created_today: query.date_preset.as_deref() == Some("today"),
+        assigned_employee_id: None,
+        promised_before: None,
+    })?;
 
     let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 200);
     let (documents, total) = repository::list(db, filter, skip, limit).await?;
@@ -316,6 +349,40 @@ pub async fn list_repairs(db: &Db, query: RepairListQuery) -> AppResult<RepairLi
         page,
         limit,
         total_pages,
+    })
+}
+
+/// The combined Jobs list's read of repairs: the newest `take` repairs matching `filter`
+/// (`updated_at` then `key`, newest first) and how many match in all. `today` is the shop day
+/// the "overdue" stage is judged against.
+pub(crate) async fn list_for_jobs(
+    db: &Db,
+    filter: &JobFilter,
+    today: NaiveDate,
+    take: u64,
+) -> AppResult<(Vec<Repair>, u64)> {
+    let list_filter = list_filter(ListConditions {
+        search: filter.search.clone(),
+        customer_key: filter.customer_key.clone(),
+        status: stage_status(filter.stage),
+        created_today: filter.created_today,
+        assigned_employee_id: filter.assigned_employee_id.clone(),
+        promised_before: (filter.stage == Some(JobStage::Overdue))
+            .then(|| today.format("%Y-%m-%d").to_string()),
+    })?;
+    let (documents, total) = repository::list(db, list_filter, 0, take).await?;
+    Ok((
+        documents.into_iter().map(|d| d.into_repair()).collect(),
+        total,
+    ))
+}
+
+/// The status condition a stage stands for: one status, or "not delivered or cancelled".
+fn stage_status(stage: Option<JobStage>) -> Option<Bson> {
+    let stage = stage?;
+    Some(match stage.exact_status() {
+        Some(status) => Bson::String(status.to_string()),
+        None => Bson::Document(doc! { "$nin": ["delivered", "cancelled"] }),
     })
 }
 

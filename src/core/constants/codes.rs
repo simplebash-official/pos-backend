@@ -58,6 +58,7 @@ pub const CUSTOMER_HAS_OUTSTANDING_BALANCE: &str = "CUSTOMER_HAS_OUTSTANDING_BAL
 
 // Repairs & Print Jobs Status Codes
 pub const REPAIR_NOT_FOUND: &str = "REPAIR_NOT_FOUND";
+pub const JOBS_PAGE_TOO_DEEP: &str = "JOBS_PAGE_TOO_DEEP";
 pub const PRINT_JOB_NOT_FOUND: &str = "PRINT_JOB_NOT_FOUND";
 pub const INVALID_JOB_STATUS: &str = "INVALID_JOB_STATUS";
 pub const INVALID_JOB_TYPE: &str = "INVALID_JOB_TYPE";

@@ -20,6 +20,7 @@ pub mod imports;
 pub mod incomes;
 pub mod inventory;
 pub mod job_receipts;
+pub mod jobs;
 pub mod labels;
 pub mod notifications;
 pub mod payees;
