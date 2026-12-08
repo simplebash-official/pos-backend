@@ -49,6 +49,13 @@ impl Job {
         (late > 0).then_some(late)
     }
 
+    /// Whole shop days until the promised day when within `0..=within_days`; `None` otherwise.
+    pub(super) fn days_until_due(&self, today: NaiveDate, within_days: i64) -> Option<i64> {
+        let promised = self.promised_on?;
+        let days = (promised - today).num_days();
+        (0..=within_days).contains(&days).then_some(days)
+    }
+
     pub(super) fn is_overdue(&self, today: NaiveDate) -> bool {
         self.days_late(today).is_some()
     }
@@ -56,9 +63,18 @@ impl Job {
 
 /// Every open job.
 pub(super) async fn load_open(db: &Db) -> AppResult<Vec<Job>> {
+    Ok(load_open_with_ready_repairs(db).await?.0)
+}
+
+/// Every open job alongside the raw `ready` repair records for pickup alerts.
+pub(super) async fn load_open_with_ready_repairs(db: &Db) -> AppResult<(Vec<Job>, Vec<Repair>)> {
     let mut open = Vec::new();
+    let mut ready_repairs = Vec::new();
     for status in REPAIR_STAGES {
         for repair in repairs_with_status(db, status, None).await? {
+            if status == "ready" {
+                ready_repairs.push(repair.clone());
+            }
             open.push(repair_job(repair)?);
         }
     }
@@ -67,7 +83,7 @@ pub(super) async fn load_open(db: &Db) -> AppResult<Vec<Job>> {
             open.push(print_job_job(print_job)?);
         }
     }
-    Ok(open)
+    Ok((open, ready_repairs))
 }
 
 /// The jobs handed back since the cutoff.

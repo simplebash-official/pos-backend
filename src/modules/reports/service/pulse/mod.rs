@@ -8,4 +8,5 @@ mod service_pulse;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use compute::{pending_stock_quotations, ready_repairs_from};
 pub use service_pulse::get_dashboard_pulse;

@@ -12,13 +12,13 @@ use crate::domain::reports::{
     DiscountAnalyticsResponse, EmployeeCommissionsQuery, EmployeeCommissionsReportResponse,
     EngineFeedQuery, EngineFeedResponse, EngineInvalidateResponse, HomeActivityResponse,
     HomeMoversResponse, HomeOverviewQuery, HomeOverviewResponse, HomePipelineResponse,
-    HomeTechniciansResponse, HomeUrgentResponse, HomeWarrantyResponse, InventoryValuationResponse,
-    MonthlyProfitQuery, MonthlyProfitReportResponse, OutstandingReceivablesQuery,
-    OutstandingReceivablesResponse, ReceivablesAgingQuery, ReceivablesAgingResponse,
-    RefundAnalyticsResponse, RemindersQuery, RemindersResponse, ReportDateRangeQuery,
-    ReportsDashboardResponse, SalesByCategoryQuery, SalesByCategoryResponse, SalesPatternsResponse,
-    TimeSeriesResponse, TopCustomersQuery, TopCustomersResponse, TopProductsQuery,
-    TopProductsResponse,
+    HomeTechniciansResponse, HomeUrgentQuery, HomeUrgentResponse, HomeWarrantyResponse,
+    InventoryValuationResponse, MonthlyProfitQuery, MonthlyProfitReportResponse,
+    OutstandingReceivablesQuery, OutstandingReceivablesResponse, ReceivablesAgingQuery,
+    ReceivablesAgingResponse, RefundAnalyticsResponse, RemindersQuery, RemindersResponse,
+    ReportDateRangeQuery, ReportsDashboardResponse, SalesByCategoryQuery, SalesByCategoryResponse,
+    SalesPatternsResponse, TimeSeriesResponse, TopCustomersQuery, TopCustomersResponse,
+    TopProductsQuery, TopProductsResponse,
 };
 use crate::modules::documents;
 use crate::modules::reports::service;
@@ -801,9 +801,11 @@ pub(super) async fn get_home_warranty(
     get,
     path = "/home/urgent",
     tag = modules::REPORTS,
+    params(HomeUrgentQuery),
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Things needing attention with stable ids: overdue jobs and balances, supplier returns, low stock", body = ApiResponse<HomeUrgentResponse>),
+        (status = 200, description = "Things needing attention with stable ids, scoped to `urgent` or `all`", body = ApiResponse<HomeUrgentResponse>),
+        (status = 400, description = "Validation error", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
     )
@@ -811,9 +813,10 @@ pub(super) async fn get_home_warranty(
 pub(super) async fn get_home_urgent(
     user: CurrentUser,
     State(state): State<AppState>,
+    Query(query): Query<HomeUrgentQuery>,
 ) -> AppResult<Json<ApiResponse<HomeUrgentResponse>>> {
     user.require_permission(perm::REPORTS_VIEW)?;
-    let response = service::home::get_home_urgent(&state.db).await?;
+    let response = service::home::get_home_urgent(&state.db, query).await?;
     Ok(Json(ApiResponse::success(
         response,
         "Home urgent items retrieved successfully",

@@ -7,7 +7,7 @@ use crate::domain::billing::Invoice;
 use crate::domain::employees::{EmployeeRole, EmployeeStatus};
 use crate::domain::inventory::Product;
 use crate::domain::print_jobs::PrintJob;
-
+use crate::domain::quotations::Quotation;
 use crate::domain::repairs::Repair;
 use crate::domain::reports::{
     DashboardPulse, PulseActivity, PulseFastMover, PulseLowStock, PulseQuotation,
@@ -35,6 +35,86 @@ fn stages(counts: &[(&str, i64)]) -> Vec<PulseStage> {
             stage: (*stage).to_string(),
             count: *count,
             percent: percent(*count, total),
+        })
+        .collect()
+}
+
+/// Active quotations with out-of-stock items or replenished items ready to fill.
+pub(crate) fn pending_stock_quotations(
+    active_quotations: &[Quotation],
+    products: &HashMap<&str, &Product>,
+) -> Vec<PulseQuotation> {
+    active_quotations
+        .iter()
+        .filter_map(|q| {
+            let mut items = Vec::new();
+            let mut has_out_of_stock = q.has_out_of_stock_items;
+            for item in &q.items {
+                let product = item.product_key.as_deref().and_then(|k| products.get(k));
+                let stock_qty = product.map_or(0, |p| p.stock_quantity);
+                let sufficient =
+                    product.is_some_and(|p| p.is_service) || stock_qty >= item.quantity;
+                if !sufficient {
+                    has_out_of_stock = true;
+                }
+                items.push(PulseQuotationItem {
+                    product_key: item.product_key.clone(),
+                    name: item.name.clone(),
+                    sku: product.and_then(|p| {
+                        if p.sku.is_empty() {
+                            None
+                        } else {
+                            Some(p.sku.clone())
+                        }
+                    }),
+                    quoted_quantity: item.quantity,
+                    current_stock_quantity: stock_qty,
+                    unit_price_cents: item.unit_price_cents,
+                    has_sufficient_stock: sufficient,
+                });
+            }
+            if !has_out_of_stock {
+                return None;
+            }
+            let is_ready_to_fill = items.iter().all(|i| i.has_sufficient_stock);
+            Some(PulseQuotation {
+                key: q.key.clone(),
+                quotation_number: q.quotation_number.clone(),
+                customer_name: q.customer_name.clone(),
+                customer_phone: q.customer_phone.clone(),
+                total_cents: q.total_cents,
+                created_at: q.created_at,
+                valid_until: q.valid_until.clone(),
+                items,
+                is_ready_to_fill,
+            })
+        })
+        .collect()
+}
+
+/// Repairs in the `ready` stage waiting for customer pickup, with wait duration.
+pub(crate) fn ready_repairs_from(repairs: &[Repair], now: DateTime<Utc>) -> Vec<PulseReadyRepair> {
+    repairs
+        .iter()
+        .filter(|r| r.status == "ready")
+        .map(|r| {
+            let days = (now - r.created_at).num_days();
+            PulseReadyRepair {
+                id: r.id.clone(),
+                ticket_number: r.ticket_number.clone(),
+                device_model: r.device_model.clone(),
+                customer_name: r.customer_name.clone(),
+                customer_phone: r.customer_phone.clone(),
+                created_at: r.created_at,
+                days_waiting: days,
+                severity: if days >= CRITICAL_WAIT_DAYS {
+                    "critical"
+                } else {
+                    "warning"
+                }
+                .to_string(),
+                amount_cents: r.price_cents,
+            }
         })
         .collect()
 }
@@ -183,28 +263,7 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
         })
         .collect();
 
-    let ready_repairs = ready
-        .iter()
-        .map(|r| {
-            let days = (input.now - r.created_at).num_days();
-            PulseReadyRepair {
-                id: r.id.clone(),
-                ticket_number: r.ticket_number.clone(),
-                device_model: r.device_model.clone(),
-                customer_name: r.customer_name.clone(),
-                customer_phone: r.customer_phone.clone(),
-                created_at: r.created_at,
-                days_waiting: days,
-                severity: if days >= CRITICAL_WAIT_DAYS {
-                    "critical"
-                } else {
-                    "warning"
-                }
-                .to_string(),
-                amount_cents: r.price_cents,
-            }
-        })
-        .collect();
+    let ready_repairs = ready_repairs_from(input.repairs, input.now);
 
     let mut sales: Vec<&Invoice> = input.recent_invoices.iter().collect();
     sales.sort_by_key(|a| std::cmp::Reverse(a.created_at));
@@ -276,53 +335,7 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
     recent_activity.sort_by_key(|a| std::cmp::Reverse(a.created_at));
     recent_activity.truncate(ACTIVITY_SHOWN);
 
-    let pending_stock_quotations: Vec<PulseQuotation> = input
-        .active_quotations
-        .iter()
-        .filter_map(|q| {
-            let mut items = Vec::new();
-            let mut has_out_of_stock = q.has_out_of_stock_items;
-            for item in &q.items {
-                let product = item.product_key.as_deref().and_then(|k| products.get(k));
-                let stock_qty = product.map_or(0, |p| p.stock_quantity);
-                let sufficient =
-                    product.is_some_and(|p| p.is_service) || stock_qty >= item.quantity;
-                if !sufficient {
-                    has_out_of_stock = true;
-                }
-                items.push(PulseQuotationItem {
-                    product_key: item.product_key.clone(),
-                    name: item.name.clone(),
-                    sku: product.and_then(|p| {
-                        if p.sku.is_empty() {
-                            None
-                        } else {
-                            Some(p.sku.clone())
-                        }
-                    }),
-                    quoted_quantity: item.quantity,
-                    current_stock_quantity: stock_qty,
-                    unit_price_cents: item.unit_price_cents,
-                    has_sufficient_stock: sufficient,
-                });
-            }
-            if !has_out_of_stock {
-                return None;
-            }
-            let is_ready_to_fill = items.iter().all(|i| i.has_sufficient_stock);
-            Some(PulseQuotation {
-                key: q.key.clone(),
-                quotation_number: q.quotation_number.clone(),
-                customer_name: q.customer_name.clone(),
-                customer_phone: q.customer_phone.clone(),
-                total_cents: q.total_cents,
-                created_at: q.created_at,
-                valid_until: q.valid_until.clone(),
-                items,
-                is_ready_to_fill,
-            })
-        })
-        .collect();
+    let pending_stock_quotations = pending_stock_quotations(input.active_quotations, &products);
 
     DashboardPulse {
         active_repairs_count: input
