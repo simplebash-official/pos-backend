@@ -43,6 +43,7 @@ pub struct ShopProfileDocument {
     pub receipt_footer_text: String,
     pub job_receipt_terms_text: String,
     pub uncollected_after_days: Option<i64>,
+    pub daily_sales_goal_cents: Option<i64>,
     pub allow_shared_user_sessions: bool,
     pub allow_staff_multi_device_sessions: bool,
     pub version: i64,
@@ -80,6 +81,7 @@ impl ShopProfileDocument {
             receipt_footer_text: self.receipt_footer_text,
             job_receipt_terms_text: self.job_receipt_terms_text,
             uncollected_after_days: self.uncollected_after_days,
+            daily_sales_goal_cents: self.daily_sales_goal_cents,
             allow_shared_user_sessions: self.allow_shared_user_sessions,
             allow_staff_multi_device_sessions: self.allow_staff_multi_device_sessions,
         }

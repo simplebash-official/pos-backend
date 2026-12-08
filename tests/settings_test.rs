@@ -79,6 +79,7 @@ async fn test_shop_profile_initial_defaults_are_empty_in_sqlite() {
     assert_eq!(data["website"], "");
     assert_eq!(data["jobReceiptTermsText"], "");
     assert!(data["uncollectedAfterDays"].is_null());
+    assert!(data["dailySalesGoalCents"].is_null());
     assert_eq!(data["version"], 1);
 }
 
@@ -131,6 +132,57 @@ async fn the_job_receipt_terms_and_pickup_days_save_validate_and_clear() {
     assert_eq!(status, StatusCode::OK, "{res}");
     assert_eq!(res["data"]["jobReceiptTermsText"], "");
     assert!(res["data"]["uncollectedAfterDays"].is_null());
+}
+
+#[tokio::test]
+async fn the_daily_sales_goal_saves_validates_clears_and_is_admin_only() {
+    let app = common::spawn_app_sqlite().await;
+    let admin = common::mint_token(&app.config, Some(Role::Admin), &[]);
+    let staff = common::mint_token(&app.config, Some(Role::Staff), &[]);
+    let put = |token: String, body: serde_json::Value| {
+        let router = app.router.clone();
+        async move {
+            send_request(
+                &router,
+                "PUT",
+                "/api/settings/shop-profile",
+                Some(&token),
+                Some(body),
+            )
+            .await
+        }
+    };
+
+    let (status, res) = put(admin.clone(), json!({ "dailySalesGoalCents": 2_500_000 })).await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["data"]["dailySalesGoalCents"], 2_500_000);
+
+    // A read sees it, and leaving the field out keeps it.
+    let (status, res) = put(admin.clone(), json!({ "tradingName": "Shop 55" })).await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["data"]["dailySalesGoalCents"], 2_500_000);
+    let (_, res) = send_request(
+        &app.router,
+        "GET",
+        "/api/settings/shop-profile",
+        Some(&staff),
+        None,
+    )
+    .await;
+    assert_eq!(res["data"]["dailySalesGoalCents"], 2_500_000);
+
+    // Out of range is refused, and staff cannot change it.
+    for goal in [-1_i64, 10_000_000_001] {
+        let (status, _) = put(admin.clone(), json!({ "dailySalesGoalCents": goal })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{goal}");
+    }
+    let (status, _) = put(staff.clone(), json!({ "dailySalesGoalCents": 100 })).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // 0 removes it.
+    let (status, res) = put(admin.clone(), json!({ "dailySalesGoalCents": 0 })).await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert!(res["data"]["dailySalesGoalCents"].is_null());
 }
 
 #[tokio::test]

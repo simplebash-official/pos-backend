@@ -6943,6 +6943,26 @@
           "response": []
         },
         {
+          "name": "Dashboard Day",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/reports/dashboard-day",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "dashboard-day"
+              ]
+            },
+            "description": "Today's sales (bills not voided, by shop day), the last seven days, the same weekday last week and the change against it, the shop's daily sales goal with progress (basis points) and what is left, and a suggested goal (the mean of the last four same weekdays, rounded up to Rs 100). Any signed-in user. The goal fields are null when no goal is set."
+          },
+          "response": []
+        },
+        {
           "name": "Home Overview",
           "request": {
             "method": "GET",
@@ -8983,10 +9003,10 @@
                 "shop-profile"
               ]
             },
-            "description": "Admin only (`settings:manage`). Updates shop profile fields. Switching `allowSharedUserSessions` is transactional and requires BOTH zero active shifts across `open`/`closing`/`reopened` (`409 ACTIVE_SESSIONS_EXIST`) AND zero total balance across `drawer_state` (`409 DRAWER_BALANCE_NONZERO`). Toggling `allowStaffMultiDeviceSessions` inside Personal mode requires zero active shifts (`409 ACTIVE_SESSIONS_EXIST`) and does NOT require a zero drawer balance; attempting to change `allowStaffMultiDeviceSessions` while staying in `SharedShop` mode returns a 400 validation error.",
+            "description": "Admin only (`settings:manage`). Updates shop profile fields. Switching `allowSharedUserSessions` is transactional and requires BOTH zero active shifts across `open`/`closing`/`reopened` (`409 ACTIVE_SESSIONS_EXIST`) AND zero total balance across `drawer_state` (`409 DRAWER_BALANCE_NONZERO`). Toggling `allowStaffMultiDeviceSessions` inside Personal mode requires zero active shifts (`409 ACTIVE_SESSIONS_EXIST`) and does NOT require a zero drawer balance; attempting to change `allowStaffMultiDeviceSessions` while staying in `SharedShop` mode returns a 400 validation error. `dailySalesGoalCents` sets the dashboard's daily sales goal (1 to 10,000,000,000 cents); 0 removes it.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"tradingName\": \"Shop 55\",\n  \"allowSharedUserSessions\": false,\n  \"allowStaffMultiDeviceSessions\": true\n}",
+              "raw": "{\n  \"tradingName\": \"Shop 55\",\n  \"dailySalesGoalCents\": 2500000,\n  \"allowSharedUserSessions\": false,\n  \"allowStaffMultiDeviceSessions\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"

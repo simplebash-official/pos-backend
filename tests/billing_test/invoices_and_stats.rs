@@ -217,6 +217,8 @@ async fn billing_stats_endpoint_returns_today_sales_invoice_count_outstanding_cr
     seed_invoice_with(&db, 500, true, "paid", now).await;
     // Today but pending (not credit) — counts toward outstanding.
     seed_invoice_with(&db, 300, false, "pending", now).await;
+    // Today but voided: not a sale, so it counts nowhere.
+    seed_invoice_with(&db, 4000, false, "voided", now).await;
     // Backdated (outside "today") paid invoice — must NOT count toward
     // today's sales/count, but a backdated pending one still counts toward
     // the all-time outstanding-credit sum.
@@ -228,7 +230,7 @@ async fn billing_stats_endpoint_returns_today_sales_invoice_count_outstanding_cr
         .await
         .expect("get_billing_stats should succeed");
 
-    // today_sales/count only include the 3 invoices created "now".
+    // today_sales/count only include the 3 invoices created "now" that were not voided.
     assert_eq!(stats.today_sales_cents, 2000 + 500 + 300);
     assert_eq!(stats.today_invoice_count, 3);
     // outstanding credit = remaining balance on every pending/partially-paid
