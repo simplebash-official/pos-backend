@@ -372,19 +372,23 @@ async fn jobs_scenario(app: &common::TestApp) {
     let picked_uri = format!("/api/labels/coverage?productKeys={cable_key},{phone_key}");
     let picked = shop.get(&picked_uri).await;
     assert_eq!(picked["pagination"]["total"], 2, "{picked}");
-    // What the shop paid stays Admin-only.
-    for row in picked["items"].as_array().expect("the value is an array") {
-        assert!(
-            row["product"]["priceTiers"][0]
-                .get("minUnitCostCents")
-                .is_none()
-        );
-    }
+    // What the shop paid is shown to a Manager exactly as to an Admin.
     let (status, admin_view) = send(&shop.router, "GET", &picked_uri, None, &shop.admin).await;
     assert_eq!(status, StatusCode::OK);
     assert!(
         admin_view["data"]["items"][0]["product"]["priceTiers"][0]["minUnitCostCents"].is_number()
     );
+    let admin_rows = admin_view["data"]["items"]
+        .as_array()
+        .expect("the value is an array");
+    let manager_rows = picked["items"].as_array().expect("the value is an array");
+    assert_eq!(manager_rows.len(), admin_rows.len());
+    for (manager_row, admin_row) in manager_rows.iter().zip(admin_rows) {
+        assert_eq!(
+            manager_row["product"]["priceTiers"][0]["minUnitCostCents"],
+            admin_row["product"]["priceTiers"][0]["minUnitCostCents"]
+        );
+    }
     let too_many: Vec<String> = (0..201).map(|i| format!("prod_{i}")).collect();
     let (status, body) = send(
         &shop.router,
