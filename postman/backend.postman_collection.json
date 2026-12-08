@@ -7099,7 +7099,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{backendBaseUrl}}/api/reports/home/urgent",
+              "raw": "{{backendBaseUrl}}/api/reports/home/urgent?scope=urgent",
               "host": [
                 "{{backendBaseUrl}}"
               ],
@@ -7108,9 +7108,16 @@
                 "reports",
                 "home",
                 "urgent"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "urgent",
+                  "description": "Required: `urgent` or `all`."
+                }
               ]
             },
-            "description": "Things needing attention with stable ids (`job:<key>`, `bal:<invoiceKey>`, `rma:<claimKey>`, `low:<productKey>`): overdue jobs, overdue credit sales, supplier returns past their expected day and low stock, at most 20 of each kind. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+            "description": "Things needing attention with stable ids (`job:<key>`, `bal:<invoiceKey>`, `rma:<claimKey>`, `low:<productKey>`, plus in `scope=all`: `ready:<repairKey>`, `claim:<claimKey>`, `job_due:<jobKey>`, `bal_due:<invoiceKey>`, `quot:<quotationKey>`, `wty_ending:<untilDay>`), at most 20 of each kind. Requires `scope=urgent|all`. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
           },
           "response": []
         },

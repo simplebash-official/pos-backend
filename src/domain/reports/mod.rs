@@ -76,8 +76,8 @@ pub use home::{
     HomeSeriesPoint,
 };
 pub use home_attention::{
-    HomeClaim, HomeSupplierClaim, HomeUrgentItem, HomeUrgentKind, HomeUrgentResponse,
-    HomeUrgentTotals, HomeWarrantyResponse,
+    HomeClaim, HomeSupplierClaim, HomeUrgentItem, HomeUrgentKind, HomeUrgentQuery,
+    HomeUrgentResponse, HomeUrgentScope, HomeUrgentTotals, HomeWarrantyResponse,
 };
 pub use home_jobs::{
     HomeJobKind, HomeOpenJob, HomePipelineResponse, HomeStageBoard, HomeStageCount, HomeTechnician,
