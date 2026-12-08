@@ -1,7 +1,7 @@
 //! Turns stored bills, returns and unbilled jobs into dated profit events, and adds them up.
 
 use crate::clients::db::Db;
-use crate::core::error::{AppError, AppResult};
+use crate::core::error::AppResult;
 use crate::domain::billing::{CreditNoteItem, InvoiceItem, ItemCondition, apply_resolution};
 use crate::modules::reports::repository::profit_activity::{
     self, BillRow, ReturnRow, UnbilledJobKind, UnbilledJobRow,
@@ -276,9 +276,7 @@ pub(super) fn unbilled_job_event(
     kind: UnbilledJobKind,
     job: UnbilledJobRow,
 ) -> AppResult<ProfitEvent> {
-    let delivered_at = job.delivered_at.ok_or_else(|| {
-        AppError::internal(format!("delivered job {} has no hand-back time", job.key))
-    })?;
+    let delivered_at = job.delivered_at.unwrap_or(job.updated_at);
     let source_type = match kind {
         UnbilledJobKind::Repair => "repair",
         UnbilledJobKind::Print => "print",

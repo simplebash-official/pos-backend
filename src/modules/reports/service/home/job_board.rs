@@ -177,9 +177,11 @@ fn repair_job(repair: Repair) -> AppResult<Job> {
         customer_name: repair.customer_name,
         technician_id: repair.assigned_employee_id,
         technician_name: repair.assigned_employee_name,
-        status: repair.status,
+        status: repair.status.clone(),
         created_at: repair.created_at,
-        delivered_at: repair.delivered_at,
+        delivered_at: repair
+            .delivered_at
+            .or_else(|| (repair.status == "delivered").then_some(repair.updated_at)),
     })
 }
 
@@ -196,9 +198,11 @@ fn print_job_job(print_job: PrintJob) -> AppResult<Job> {
         customer_name: print_job.customer_name,
         technician_id: print_job.assigned_employee_id,
         technician_name: print_job.assigned_employee_name,
-        status: print_job.status,
+        status: print_job.status.clone(),
         created_at: print_job.created_at,
-        delivered_at: print_job.delivered_at,
+        delivered_at: print_job
+            .delivered_at
+            .or_else(|| (print_job.status == "delivered").then_some(print_job.updated_at)),
     })
 }
 

@@ -50,9 +50,10 @@ pub(crate) struct UnbilledJobRow {
     pub customer_name: String,
     pub customer_phone: String,
     pub cost_cents: i64,
-    /// Always set on a delivered job; read as optional so a job without it is reported as a
-    /// fault instead of silently left out.
+    /// Always set on newly delivered jobs; legacy delivered jobs may lack it, in which case
+    /// callers fall back to `updated_at`.
     pub delivered_at: Option<BsonDateTime>,
+    pub updated_at: BsonDateTime,
 }
 
 fn between(start: DateTime<Utc>, end: DateTime<Utc>) -> Document {
@@ -222,8 +223,8 @@ pub(crate) async fn list_returns(
     }
 }
 
-/// Delivered, unbilled repair and print jobs handed back in `[start, end)`, plus any that carry
-/// no hand-back time.
+/// Delivered, unbilled repair and print jobs handed back in `[start, end)`, falling back to
+/// `updated_at` for legacy delivered jobs that have no `delivered_at`.
 pub(crate) async fn list_unbilled_jobs(
     db: &Db,
     start: DateTime<Utc>,
@@ -245,7 +246,7 @@ pub(crate) async fn list_unbilled_jobs(
                         "billed_invoice_key": null,
                         "$or": [
                             { "delivered_at": between(start, end) },
-                            { "delivered_at": null },
+                            { "delivered_at": null, "updated_at": between(start, end) },
                         ],
                     },
                     &[
@@ -255,6 +256,7 @@ pub(crate) async fn list_unbilled_jobs(
                         "customer_phone",
                         "cost_cents",
                         "delivered_at",
+                        "updated_at",
                     ],
                 )
                 .await?
@@ -262,12 +264,15 @@ pub(crate) async fn list_unbilled_jobs(
             Db::Sqlite(pool) => {
                 let rows = sqlx::query(&format!(
                     "SELECT key, customer_key, customer_name, customer_phone, cost_cents, \
-                            delivered_at \
+                            delivered_at, updated_at \
                      FROM {table} \
                      WHERE status = 'delivered' AND deleted_at IS NULL \
                        AND billed_invoice_key IS NULL \
-                       AND (delivered_at IS NULL OR (delivered_at >= ? AND delivered_at < ?))"
+                       AND ((delivered_at >= ? AND delivered_at < ?) \
+                            OR (delivered_at IS NULL AND updated_at >= ? AND updated_at < ?))"
                 ))
+                .bind(start.to_rfc3339())
+                .bind(end.to_rfc3339())
                 .bind(start.to_rfc3339())
                 .bind(end.to_rfc3339())
                 .fetch_all(pool)
@@ -284,6 +289,7 @@ pub(crate) async fn list_unbilled_jobs(
                             delivered_at: delivered_at
                                 .map(|text| to_bson_datetime(&text))
                                 .transpose()?,
+                            updated_at: stored_time(row, "updated_at")?,
                         })
                     })
                     .collect::<AppResult<_>>()?
