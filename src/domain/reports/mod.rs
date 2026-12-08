@@ -5,6 +5,7 @@
 mod analytics;
 mod daily_and_profit;
 mod dashboard;
+mod dashboard_day;
 mod engine_feed;
 mod home;
 mod home_attention;
@@ -62,6 +63,8 @@ pub use dashboard::ReminderKind;
 pub use dashboard::RemindersQuery;
 pub use dashboard::RemindersResponse;
 pub use dashboard::ReportsDashboardResponse;
+pub use dashboard_day::DashboardDayResponse;
+pub use dashboard_day::DaySales;
 pub use engine_feed::CustomersFeedData;
 pub use engine_feed::EngineFeedQuery;
 pub use engine_feed::EngineFeedResponse;

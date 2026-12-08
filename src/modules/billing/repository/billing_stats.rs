@@ -33,6 +33,9 @@ fn i64_from_facet_branch(result: &Document, branch: &str, field: &str) -> AppRes
 /// Runs a single `$facet` aggregation over `invoices` to compute the Sales &
 /// Invoices History screen's 4 KPI cards in one database round-trip:
 /// today's sales sum + count, and the all-time outstanding-credit sum.
+///
+/// A voided bill is not a sale, so today's figures leave it out, the same as
+/// the dashboard's `reports::repository::sales::sales_by_shop_day`.
 pub(crate) async fn aggregate_stats(
     db: &Db,
     today_start: DateTime<Utc>,
@@ -45,6 +48,7 @@ pub(crate) async fn aggregate_stats(
                     "today": [
                         {
                             "$match": {
+                                "status": { "$ne": "voided" },
                                 "created_at": {
                                     "$gte": BsonDateTime::from_chrono(today_start),
                                     "$lt": BsonDateTime::from_chrono(today_end),
@@ -97,8 +101,8 @@ pub(crate) async fn aggregate_stats(
             let row = sqlx::query(
                 r#"
                 SELECT
-                    COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN total_cents ELSE 0 END), 0) as today_sales_cents,
-                    COUNT(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE NULL END) as today_invoice_count,
+                    COALESCE(SUM(CASE WHEN status != 'voided' AND created_at >= ? AND created_at < ? THEN total_cents ELSE 0 END), 0) as today_sales_cents,
+                    COUNT(CASE WHEN status != 'voided' AND created_at >= ? AND created_at < ? THEN 1 ELSE NULL END) as today_invoice_count,
                     COALESCE(SUM(CASE WHEN status IN ('pending', 'partially_paid') THEN
                         MAX(0, total_cents - COALESCE((SELECT SUM(amount_cents) FROM payments WHERE payments.invoice_key = invoices.key AND payments.deleted_at IS NULL), 0))
                     ELSE 0 END), 0) as outstanding_credit_cents
@@ -130,9 +134,10 @@ pub(crate) async fn aggregate_stats(
 /// one aggregation round-trip.
 #[derive(Debug)]
 pub(crate) struct StatsAggregateResult {
-    /// Sum of `total_cents` for invoices created in `[today_start, today_end)`.
+    /// Sum of `total_cents` for invoices created in `[today_start, today_end)`
+    /// that were not voided.
     pub today_sales_cents: i64,
-    /// Count of invoices created in that same window.
+    /// Count of those same invoices.
     pub today_invoice_count: u64,
     /// Sum of `total_cents` across ALL invoices, unscoped by date, where
     /// `is_credit == true` or `status` is `pending`/`partially_paid`.

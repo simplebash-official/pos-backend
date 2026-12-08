@@ -40,6 +40,7 @@ fn shop(terms: &str, days: Option<i64>) -> ShopProfileResponse {
         receipt_footer_text: String::new(),
         job_receipt_terms_text: terms.to_string(),
         uncollected_after_days: days,
+        daily_sales_goal_cents: None,
         allow_shared_user_sessions: false,
         allow_staff_multi_device_sessions: false,
     }

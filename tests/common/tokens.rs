@@ -83,6 +83,12 @@ pub fn mint_device_token(config: &Config, tid: &str, device_id: &str) -> String 
     .expect("the token encodes")
 }
 
+/// An app version above any minimum the cloud will set, so raising
+/// `MIN_DESKTOP_APP_VERSION` cannot break these tests. The boundary itself is
+/// tested in `src/modules/sync/cloud_store/tests.rs`.
+#[allow(dead_code)]
+pub const CURRENT_APP_VERSION: &str = "999.0.0";
+
 /// A device token for `device_id` of `tid`, registered with the cloud as an
 /// app new enough to sync (`POST /sync/devices/register`), the way every desktop
 /// agent starts. Push, pull and snapshot refuse a device that never registered.
@@ -90,7 +96,7 @@ pub fn mint_device_token(config: &Config, tid: &str, device_id: &str) -> String 
 pub async fn registered_device_token(app: &TestApp, tid: &str, device_id: &str) -> String {
     use tower::ServiceExt;
     let token = mint_device_token(&app.config, tid, device_id);
-    let body = json!({ "deviceId": device_id, "deviceName": "Test PC", "appVersion": "1.45.0" });
+    let body = json!({ "deviceId": device_id, "deviceName": "Test PC", "appVersion": CURRENT_APP_VERSION });
     let request = axum::http::Request::builder()
         .method("POST")
         .uri("/api/sync/devices/register")

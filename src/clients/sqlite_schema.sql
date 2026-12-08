@@ -1063,6 +1063,7 @@ CREATE TABLE IF NOT EXISTS shop_profiles (
     receipt_footer_text TEXT NOT NULL DEFAULT '',
     job_receipt_terms_text TEXT NOT NULL DEFAULT '',
     uncollected_after_days INTEGER,
+    daily_sales_goal_cents INTEGER,
     allow_shared_user_sessions INTEGER NOT NULL DEFAULT 0,
     allow_staff_multi_device_sessions INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,

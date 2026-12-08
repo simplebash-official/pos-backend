@@ -4,8 +4,8 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::domain::inventory::{
-    BatchAllocation, BatchSource, PriceTier, Product, StockBatch, StockBatchListResponse,
-    StockMovementType, UpdateStockBatchRequest,
+    BatchAllocation, BatchSource, LastDelivery, PriceTier, Product, StockBatch,
+    StockBatchListResponse, StockMovementType, UpdateStockBatchRequest,
 };
 use crate::modules::inventory::model::StockBatchDocument;
 use crate::modules::inventory::repository;
@@ -114,11 +114,14 @@ pub(crate) async fn attach_price_tiers<'a>(
     } else {
         Vec::new()
     };
-    let mut latest_by_product: HashMap<&str, i64> = HashMap::new();
+    let mut last_by_product: HashMap<&str, LastDelivery> = HashMap::new();
     for batch in &latest_batches {
-        latest_by_product
+        last_by_product
             .entry(batch.product_key.as_str())
-            .or_insert(batch.selling_price_cents);
+            .or_insert(LastDelivery {
+                selling_price_cents: batch.selling_price_cents,
+                unit_cost_cents: Some(batch.unit_cost_cents),
+            });
     }
 
     for product in products {
@@ -134,19 +137,13 @@ pub(crate) async fn attach_price_tiers<'a>(
                 max_unit_cost_cents: Some(0),
                 oldest_received_at: product.created_at,
             }];
-            product.last_selling_price_cents = Some(price);
             continue;
         }
-        let tiers = by_product
+        product.last_delivery = last_by_product.get(product.key.as_str()).copied();
+        product.price_tiers = by_product
             .get(product.key.as_str())
             .map(|batches| tiers_from_batches(batches.iter().copied()))
             .unwrap_or_default();
-        if let Some(last_tier) = tiers.last() {
-            product.last_selling_price_cents = Some(last_tier.selling_price_cents);
-        } else if let Some(last_price) = latest_by_product.get(product.key.as_str()) {
-            product.last_selling_price_cents = Some(*last_price);
-        }
-        product.price_tiers = tiers;
     }
     Ok(())
 }

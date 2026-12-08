@@ -146,7 +146,7 @@ pub struct PriceTier {
     pub selling_price_cents: i64,
     /// Units left across the tier's batches.
     pub quantity: i64,
-    /// Cheapest batch cost in the tier. Admin only (see `Product::without_cost`).
+    /// Cheapest batch cost in the tier. Admin and Manager only (see `Product::without_cost`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_unit_cost_cents: Option<i64>,
     /// Dearest batch cost in the tier. Admin only.
@@ -155,6 +155,17 @@ pub struct PriceTier {
     /// When the oldest batch in the tier was received — the one a sale from
     /// this tier draws on first.
     pub oldest_received_at: DateTime<Utc>,
+}
+
+/// The newest delivery of a product that has no units left to sell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LastDelivery {
+    /// Price one unit sold at, in cents.
+    pub selling_price_cents: i64,
+    /// Cost of one unit in cents. Admin and Manager only (see `Product::without_cost`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit_cost_cents: Option<i64>,
 }
 
 /// A product as returned to API clients. `id` (the Mongo `ObjectId` as a
@@ -197,10 +208,9 @@ pub struct Product {
     /// stored), so it is a read-time enrichment on the sync wire as well.
     /// Empty when nothing is in stock.
     pub price_tiers: Vec<PriceTier>,
-    /// Most recent unit selling price recorded on historical batches.
-    /// Present even when current stock is 0. None only if product never had batches.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_selling_price_cents: Option<i64>,
+    /// Set only for a stocked product that is out of stock and was delivered before; null
+    /// otherwise. A read-time enrichment like `price_tiers`.
+    pub last_delivery: Option<LastDelivery>,
     /// Current count of items in stock (the sum of every batch's remaining
     /// quantity — derived from the stock-movement ledger).
     pub stock_quantity: i64,
@@ -256,6 +266,9 @@ impl Product {
         for tier in &mut self.price_tiers {
             tier.min_unit_cost_cents = None;
             tier.max_unit_cost_cents = None;
+        }
+        if let Some(last) = &mut self.last_delivery {
+            last.unit_cost_cents = None;
         }
         self
     }

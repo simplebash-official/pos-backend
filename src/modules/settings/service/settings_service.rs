@@ -24,6 +24,9 @@ const JOB_RECEIPT_TERMS_MAX_CHARS: usize = 600;
 /// Longest pickup warning, in days, a shop may print on its job receipts.
 const UNCOLLECTED_AFTER_DAYS_MAX: i64 = 365;
 
+/// Largest daily sales goal, in cents (Rs 100,000,000), a shop may set.
+const DAILY_SALES_GOAL_MAX_CENTS: i64 = 10_000_000_000;
+
 /// The shop's stored designs: the family chosen per document kind and the
 /// option values saved per design (both empty when the shop never changed
 /// anything). Printing reads this to decide which design to render.
@@ -93,6 +96,7 @@ pub async fn ensure_shop_profile(db: &Db, initial_trading_name: Option<&str>) ->
         receipt_footer_text: String::new(),
         job_receipt_terms_text: String::new(),
         uncollected_after_days: None,
+        daily_sales_goal_cents: None,
         allow_shared_user_sessions: false,
         allow_staff_multi_device_sessions: false,
         version: 1,
@@ -350,6 +354,18 @@ pub(crate) async fn update_shop_profile(
                 _ => {
                     return Err(AppError::validation(format!(
                         "Uncollected-item days must be between 1 and {UNCOLLECTED_AFTER_DAYS_MAX}"
+                    )));
+                }
+            };
+        }
+
+        if let Some(goal) = req.daily_sales_goal_cents {
+            doc.daily_sales_goal_cents = match goal {
+                0 => None,
+                1..=DAILY_SALES_GOAL_MAX_CENTS => Some(goal),
+                _ => {
+                    return Err(AppError::validation(format!(
+                        "The daily sales goal must be between 1 and {DAILY_SALES_GOAL_MAX_CENTS} cents"
                     )));
                 }
             };

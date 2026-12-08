@@ -197,7 +197,7 @@ pub(crate) async fn list_in_stock_batches_for_products(
 }
 
 /// The live batches of the given products sorted newest first, used to resolve
-/// the most recent selling price for products that may currently be out of stock.
+/// the last delivery of products that are out of stock.
 pub(crate) async fn list_latest_batches_for_products(
     db: &Db,
     product_keys: &[String],

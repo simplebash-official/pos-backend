@@ -362,6 +362,15 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         pool.execute("ALTER TABLE shop_profiles ADD COLUMN uncollected_after_days INTEGER")
             .await?;
     }
+    if !shop_profile_cols.is_empty()
+        && !shop_profile_cols
+            .iter()
+            .any(|n| n == "daily_sales_goal_cents")
+    {
+        tracing::info!("Migrating 'shop_profiles' table: adding 'daily_sales_goal_cents' column");
+        pool.execute("ALTER TABLE shop_profiles ADD COLUMN daily_sales_goal_cents INTEGER")
+            .await?;
+    }
     if !shop_profile_cols.is_empty() && !shop_profile_cols.iter().any(|n| n == "updated_by_device")
     {
         pool.execute("ALTER TABLE shop_profiles ADD COLUMN updated_by_device TEXT")

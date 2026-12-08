@@ -8,17 +8,17 @@ use crate::domain::ModuleStatusResponse;
 use crate::domain::employees::EmployeeEarningsResponse;
 use crate::domain::reports::{
     AnalyticsPaymentMethodsResponse, AnalyticsRangeQuery, AnalyticsSummaryResponse,
-    CashierPerformanceResponse, DailySalesQuery, DailySalesReportResponse, DashboardPulse,
-    DiscountAnalyticsResponse, EmployeeCommissionsQuery, EmployeeCommissionsReportResponse,
-    EngineFeedQuery, EngineFeedResponse, EngineInvalidateResponse, HomeActivityResponse,
-    HomeMoversResponse, HomeOverviewQuery, HomeOverviewResponse, HomePipelineResponse,
-    HomeTechniciansResponse, HomeUrgentQuery, HomeUrgentResponse, HomeWarrantyResponse,
-    InventoryValuationResponse, MonthlyProfitQuery, MonthlyProfitReportResponse,
-    OutstandingReceivablesQuery, OutstandingReceivablesResponse, ReceivablesAgingQuery,
-    ReceivablesAgingResponse, RefundAnalyticsResponse, RemindersQuery, RemindersResponse,
-    ReportDateRangeQuery, ReportsDashboardResponse, SalesByCategoryQuery, SalesByCategoryResponse,
-    SalesPatternsResponse, TimeSeriesResponse, TopCustomersQuery, TopCustomersResponse,
-    TopProductsQuery, TopProductsResponse,
+    CashierPerformanceResponse, DailySalesQuery, DailySalesReportResponse, DashboardDayResponse,
+    DashboardPulse, DiscountAnalyticsResponse, EmployeeCommissionsQuery,
+    EmployeeCommissionsReportResponse, EngineFeedQuery, EngineFeedResponse,
+    EngineInvalidateResponse, HomeActivityResponse, HomeMoversResponse, HomeOverviewQuery,
+    HomeOverviewResponse, HomePipelineResponse, HomeTechniciansResponse, HomeUrgentQuery,
+    HomeUrgentResponse, HomeWarrantyResponse, InventoryValuationResponse, MonthlyProfitQuery,
+    MonthlyProfitReportResponse, OutstandingReceivablesQuery, OutstandingReceivablesResponse,
+    ReceivablesAgingQuery, ReceivablesAgingResponse, RefundAnalyticsResponse, RemindersQuery,
+    RemindersResponse, ReportDateRangeQuery, ReportsDashboardResponse, SalesByCategoryQuery,
+    SalesByCategoryResponse, SalesPatternsResponse, TimeSeriesResponse, TopCustomersQuery,
+    TopCustomersResponse, TopProductsQuery, TopProductsResponse,
 };
 use crate::modules::documents;
 use crate::modules::reports::service;
@@ -414,6 +414,28 @@ pub(super) async fn get_dashboard_pulse(
 
 #[utoipa::path(
     get,
+    path = "/dashboard-day",
+    tag = modules::REPORTS,
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Today's sales, the last seven days, the same weekday last week and the shop's daily goal with a suggested one", body = ApiResponse<DashboardDayResponse>),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+    )
+)]
+/// Any signed-in user: today's sales are already on every user's dashboard.
+pub(super) async fn get_dashboard_day(
+    _user: CurrentUser,
+    State(state): State<AppState>,
+) -> AppResult<Json<ApiResponse<DashboardDayResponse>>> {
+    let response = service::get_dashboard_day(&state.db).await?;
+    Ok(Json(ApiResponse::success(
+        response,
+        "Dashboard day retrieved successfully",
+    )))
+}
+
+#[utoipa::path(
+    get,
     path = "/employee-commissions",
     tag = modules::REPORTS,
     params(EmployeeCommissionsQuery),
@@ -662,6 +684,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         // Warranty claim rates, supplier trips and rework cost
         .routes(routes!(super::warranty_report_routes::get_warranty_report))
         .routes(routes!(get_dashboard_pulse))
+        .routes(routes!(get_dashboard_day))
         // Mobile Home screen
         .routes(routes!(get_home_overview))
         .routes(routes!(get_home_activity))

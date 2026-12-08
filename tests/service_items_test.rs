@@ -170,7 +170,8 @@ async fn scenario(app: &common::TestApp) {
     )
     .await;
     assert_eq!(
-        listed["data"]["items"][0]["lastSellingPriceCents"], PRICE,
+        listed["data"]["items"][0]["lastDelivery"],
+        Value::Null,
         "{listed}"
     );
 

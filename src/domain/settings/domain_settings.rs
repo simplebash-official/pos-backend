@@ -142,6 +142,8 @@ pub struct ShopProfileResponse {
     pub job_receipt_terms_text: String,
     /// Days after which the shop is no longer responsible for an uncollected job; none prints no warning.
     pub uncollected_after_days: Option<i64>,
+    /// The owner's daily sales target in cents, shown on the dashboard; none when not set.
+    pub daily_sales_goal_cents: Option<i64>,
     #[serde(rename = "allowSharedUserSessions")]
     pub allow_shared_user_sessions: bool,
     #[serde(rename = "allowStaffMultiDeviceSessions")]
@@ -280,6 +282,8 @@ pub struct UpdateShopProfileRequest {
     pub job_receipt_terms_text: Option<String>,
     /// Days for the job receipt's pickup warning (1 to 365); 0 removes the warning.
     pub uncollected_after_days: Option<i64>,
+    /// Daily sales goal in cents (1 to 10,000,000,000); 0 removes the goal.
+    pub daily_sales_goal_cents: Option<i64>,
     #[serde(rename = "allowSharedUserSessions")]
     pub allow_shared_user_sessions: Option<bool>,
     #[serde(rename = "allowStaffMultiDeviceSessions")]

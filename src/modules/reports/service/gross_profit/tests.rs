@@ -90,7 +90,6 @@ fn cost_comes_back_only_when_goods_go_back_to_the_shelf_and_on_that_day() {
 #[test]
 fn an_unbilled_job_costs_on_the_day_it_was_handed_back_and_falls_back_to_updated_at() {
     let job = |delivered_at| UnbilledJobRow {
-        key: "rep_a".to_string(),
         customer_key: "cus_a".to_string(),
         customer_name: "Kamal".to_string(),
         customer_phone: "077".to_string(),
