@@ -34,8 +34,8 @@ pub(super) async fn coverage(
 ) -> AppResult<Json<ApiResponse<LabelCoverageResponse>>> {
     user.require_permission(perm::INVENTORY_WRITE)?;
     let mut coverage = service::jobs::coverage(&state.db, query).await?;
-    // What the shop paid stays Admin-only, as on the inventory routes.
-    if user.role != Some(Role::Admin) {
+    // What the shop paid is for Admin and Manager, as on the inventory routes.
+    if !matches!(user.role, Some(Role::Admin | Role::Manager)) {
         for row in &mut coverage.items {
             row.product = row.product.clone().without_cost();
         }

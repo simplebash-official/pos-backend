@@ -586,13 +586,9 @@ pub(crate) async fn scenario(app: &common::TestApp) {
     assert_eq!(new_code.len(), 13);
     assert!(new_code.starts_with("20") && new_code.chars().all(|c| c.is_ascii_digit()));
     assert_eq!(generated["data"]["barcodeSource"], "generated");
-    // The write bumps the version (so it syncs) and a Manager never sees cost.
+    // The write bumps the version (so it syncs) and a Manager sees the cost range, like an Admin.
     assert_eq!(generated["data"]["version"], version_before + 1);
-    assert!(
-        generated["data"]["priceTiers"][0]
-            .get("minUnitCostCents")
-            .is_none()
-    );
+    assert!(generated["data"]["priceTiers"][0]["minUnitCostCents"].is_number());
 
     let (status, body) = send(
         &shop.router,
