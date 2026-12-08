@@ -309,7 +309,7 @@ async fn out_of_stock_quotation_creation_replenishment_and_fulfillment() {
     .await;
     assert_eq!(status, StatusCode::OK, "{sale1}");
 
-    // Verify product is out of stock (stock_quantity = 0), and has lastSellingPriceCents = 15000
+    // Verify product is out of stock (stock_quantity = 0), and its last delivery sold at 15000
     let (status, prod_res) = call(
         &ctx.router,
         "GET",
@@ -320,7 +320,7 @@ async fn out_of_stock_quotation_creation_replenishment_and_fulfillment() {
     .await;
     assert_eq!(status, StatusCode::OK, "{prod_res}");
     assert_eq!(prod_res["data"]["stockQuantity"], 0);
-    assert_eq!(prod_res["data"]["lastSellingPriceCents"], 15000);
+    assert_eq!(prod_res["data"]["lastDelivery"]["sellingPriceCents"], 15000);
 
     // 4. Create a quotation quoting 2 units of the out-of-stock product
     let (status, quo_res) = create(

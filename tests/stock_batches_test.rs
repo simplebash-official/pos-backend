@@ -487,6 +487,71 @@ async fn item_a_scenario(app: &common::TestApp) {
     assert_eq!(report["data"]["totalCostValuationCents"], cost_value);
 }
 
+/// An out-of-stock product still says what its newest delivery cost and sold at; the cost is
+/// the Admin's alone. In stock, or never delivered, there is nothing to say.
+async fn last_delivery_scenario(app: &common::TestApp) {
+    let shop = Shop::new(app).await;
+    assert_eq!(shop.product().await["lastDelivery"], Value::Null);
+
+    // The newest delivery is the newest by date, not the one entered last.
+    shop.purchase(1, 110_000, 150_000, "2026-10-02T00:00:00Z")
+        .await;
+    shop.purchase(1, 100_000, 120_000, "2026-10-01T00:00:00Z")
+        .await;
+    assert_eq!(shop.product().await["lastDelivery"], Value::Null);
+    let (status, body) = shop.sell(&[(120_000, 1), (150_000, 1)]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    assert_eq!(
+        shop.product().await["lastDelivery"],
+        json!({ "sellingPriceCents": 150_000, "unitCostCents": 110_000 })
+    );
+
+    let staff = common::mint_token(
+        &app.config,
+        Some(Role::Staff),
+        roles::default_permissions(Role::Staff),
+    );
+    let one = format!("/api/inventory/products/{}", shop.product_id);
+    for (token, seen) in [
+        (
+            &shop.manager,
+            json!({ "sellingPriceCents": 150_000, "unitCostCents": 110_000 }),
+        ),
+        (&staff, json!({ "sellingPriceCents": 150_000 })),
+    ] {
+        for (uri, pointer) in [
+            (one.as_str(), "/data/lastDelivery"),
+            ("/api/inventory/products", "/data/items/0/lastDelivery"),
+            (
+                "/api/inventory/overview",
+                "/data/categories/0/subcategories/0/products/0/lastDelivery",
+            ),
+        ] {
+            let (status, body) = send(&shop.router, "GET", uri, None, token).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body.pointer(pointer), Some(&seen), "{uri}: {body}");
+        }
+    }
+
+    shop.purchase(2, 120_000, 160_000, "2026-10-03T00:00:00Z")
+        .await;
+    assert_eq!(shop.product().await["lastDelivery"], Value::Null);
+}
+
+#[tokio::test]
+async fn last_delivery_scenario_on_sqlite() {
+    let app = common::spawn_app_sqlite().await;
+    last_delivery_scenario(&app).await;
+}
+
+#[tokio::test]
+async fn last_delivery_scenario_on_mongo() {
+    let app = common::spawn_app_isolated().await;
+    last_delivery_scenario(&app).await;
+    app.mongo().drop().await.ok();
+}
+
 #[tokio::test]
 async fn item_a_scenario_on_sqlite() {
     let app = common::spawn_app_sqlite().await;

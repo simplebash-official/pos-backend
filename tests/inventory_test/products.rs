@@ -167,10 +167,10 @@ async fn product_list_honours_explicit_sort_and_breaks_ties_by_name() {
 }
 
 /// What the shop paid for a product is Admin-only: every product-returning
-/// route omits the price tiers' cost range for Manager and Staff, and a write
-/// by a Manager still stores the cost it was given.
+/// route omits the price tiers' cost range for Staff only, and a write by a
+/// Manager still stores the cost it was given.
 #[tokio::test]
-async fn cost_price_is_returned_to_admin_only() {
+async fn cost_price_is_hidden_from_staff() {
     let app = common::spawn_app().await;
     let (category_key, subcategory_key) =
         seed_category_with_subcategory(app.mongo(), "Widgets").await;
@@ -185,14 +185,10 @@ async fn cost_price_is_returned_to_admin_only() {
         "openingStock": { "quantity": 4, "unitCostCents": 1234, "sellingPriceCents": 2000 },
         "minStockThreshold": 1,
     });
-    // Created by a Manager: the response hides cost, the stored value is kept.
+    // Created by a Manager, who may see the cost.
     let (status, created) = send(&app, "POST", "/api/inventory/products", Some(create_body)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    assert!(
-        created["data"]["priceTiers"][0]
-            .get("minUnitCostCents")
-            .is_none()
-    );
+    assert_eq!(created["data"]["priceTiers"][0]["minUnitCostCents"], 1234);
     let id = created["data"]["id"]
         .as_str()
         .expect("the value is a string")
@@ -202,42 +198,30 @@ async fn cost_price_is_returned_to_admin_only() {
     let by_barcode = format!("/api/inventory/products/by-barcode/{barcode}");
     let list = format!("/api/inventory/products?search={barcode}");
 
-    for role in [Role::Manager, Role::Staff] {
+    for (role, cost) in [
+        (Role::Admin, Some(1234)),
+        (Role::Manager, Some(1234)),
+        (Role::Staff, None),
+    ] {
         let token = token_for_role(&app.config, role);
-        for uri in [by_id.as_str(), by_barcode.as_str()] {
+        for (uri, tier) in [
+            (by_id.as_str(), "/data/priceTiers/0"),
+            (by_barcode.as_str(), "/data/priceTiers/0"),
+            (list.as_str(), "/data/items/0/priceTiers/0"),
+        ] {
             let (status, body) = send_authed(&app.router, "GET", uri, None, &token).await;
             assert_eq!(status, StatusCode::OK, "{role:?} {uri}: {body}");
-            let tier = &body["data"]["priceTiers"][0];
-            assert!(tier.get("minUnitCostCents").is_none(), "{role:?} {uri}");
-            assert!(tier.get("maxUnitCostCents").is_none(), "{role:?} {uri}");
+            let tier = body.pointer(tier).expect("the tier is present");
+            for field in ["minUnitCostCents", "maxUnitCostCents"] {
+                assert_eq!(
+                    tier.get(field).and_then(|v| v.as_i64()),
+                    cost,
+                    "{role:?} {uri}"
+                );
+            }
             assert_eq!(tier["sellingPriceCents"], 2000);
         }
-        let (status, body) = send_authed(&app.router, "GET", &list, None, &token).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let items = body["data"]["items"]
-            .as_array()
-            .expect("the value is an array");
-        assert_eq!(items.len(), 1);
-        assert!(
-            items[0]["priceTiers"][0].get("minUnitCostCents").is_none(),
-            "{role:?} list"
-        );
     }
-
-    for uri in [by_id.as_str(), by_barcode.as_str()] {
-        let (status, body) = send_authed(&app.router, "GET", uri, None, &admin).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(
-            body["data"]["priceTiers"][0]["minUnitCostCents"], 1234,
-            "{uri}"
-        );
-    }
-    let (status, body) = send_authed(&app.router, "GET", &list, None, &admin).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(
-        body["data"]["items"][0]["priceTiers"][0]["maxUnitCostCents"],
-        1234
-    );
 
     // A Manager re-pricing the batch leaves its stored cost alone.
     let (_, batches) = send(

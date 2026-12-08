@@ -81,7 +81,7 @@ pub(super) async fn adjust_stock(
     )))
 }
 
-/// A batch's cost is Admin-only, like a product's (see `product_for`).
+/// A batch's cost is Admin-only.
 pub(super) fn batch_for(user: &CurrentUser, batch: StockBatch) -> StockBatch {
     if user.role == Some(Role::Admin) {
         batch
@@ -555,11 +555,11 @@ pub(super) async fn product_batches(
     )))
 }
 
-/// What the shop paid for a product is Admin-only: every other caller gets
-/// the product with `costPriceCents` absent. Applied here, on the way out,
-/// because the service layer and sync work with the real value.
+/// What the shop paid for a product is for Admin and Manager: Staff get the
+/// product with the cost absent. Applied here, on the way out, because the
+/// service layer and sync work with the real value.
 pub(super) fn product_for(user: &CurrentUser, product: Product) -> Product {
-    if user.role == Some(Role::Admin) {
+    if matches!(user.role, Some(Role::Admin | Role::Manager)) {
         product
     } else {
         product.without_cost()

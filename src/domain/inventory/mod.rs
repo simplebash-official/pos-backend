@@ -29,6 +29,7 @@ pub use product::BarcodeSource;
 pub use product::CreateProductRequest;
 pub use product::DeleteProductsRequest;
 pub use product::DeleteProductsResponse;
+pub use product::LastDelivery;
 pub use product::OpeningStockRequest;
 pub use product::PaginationMeta;
 pub use product::PriceTier;

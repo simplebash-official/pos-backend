@@ -24,6 +24,7 @@ fn product_payload_is_split_into_fields_and_derived() {
             "id": "65a1b2c3d4e5f60718293a4b", "key": "prd_1", "name": "Screen",
             "category": "Phones", "subcategory": "Screens", "categoryKey": "cat_1",
             "stockQuantity": 7, "sellingPriceCents": 1000, "version": 3,
+            "priceTiers": [], "lastDelivery": { "sellingPriceCents": 1000 },
             "createdAt": "2026-05-01T10:00:00.000Z", "updatedAt": "2026-05-01T11:00:00.000Z",
             "deletedAt": null, "updatedByDevice": "dev_x"
         }),
@@ -36,6 +37,8 @@ fn product_payload_is_split_into_fields_and_derived() {
     for absent in [
         "category",
         "subcategory",
+        "price_tiers",
+        "last_delivery",
         "updated_at",
         "version",
         "id",
