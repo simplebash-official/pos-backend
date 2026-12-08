@@ -125,6 +125,15 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         pool.execute("ALTER TABLE print_jobs ADD COLUMN frames JSON")
             .await?;
     }
+    // `one_line` ("Print as one line") arrived on repairs and print jobs.
+    for table in ["repairs", "print_jobs"] {
+        let columns = table_columns(pool, table).await?;
+        if !columns.is_empty() && !columns.iter().any(|c| c == "one_line") {
+            tracing::info!("Migrating '{table}' table: adding 'one_line' column");
+            pool.execute(format!("ALTER TABLE {table} ADD COLUMN one_line JSON").as_str())
+                .await?;
+        }
+    }
     // `credit_notes.resolution` arrived with resolving a credit note held for inspection.
     let credit_note_cols = table_columns(pool, "credit_notes").await?;
     if !credit_note_cols.is_empty() && !credit_note_cols.iter().any(|c| c == "resolution") {

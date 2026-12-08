@@ -656,6 +656,7 @@ async fn seed_print_job_with_named(
     let key = generate_id("prj");
     db.collection::<PrintJobDocument>("print_jobs")
         .insert_one(PrintJobDocument {
+            one_line: None,
             id: None,
             key: key.clone(),
             ticket_number: format!("PRN-{}", &key[4..]),

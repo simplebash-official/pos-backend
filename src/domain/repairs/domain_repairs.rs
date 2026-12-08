@@ -1,4 +1,6 @@
 use super::repair_item::{RepairItem, RepairItemInput, RepairKind};
+use crate::domain::inventory::present_or_null;
+use crate::domain::job_one_line::JobOneLine;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -49,6 +51,8 @@ pub struct CreateRepairRequest {
     pub items: Vec<RepairItemInput>,
     /// Optional technician assignment.
     pub assignment: Option<RepairAssignment>,
+    /// Print the job as one named line with one warranty. Omit to print its items.
+    pub one_line: Option<JobOneLine>,
 }
 
 /// A repair ticket as returned to API clients. `id` (the Mongo `ObjectId` as
@@ -140,6 +144,9 @@ pub struct Repair {
     /// Device identifier that last updated this record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by_device: Option<String>,
+    /// Set when the customer reads one named line with one warranty instead of the items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_line: Option<JobOneLine>,
 }
 
 impl Repair {
@@ -263,4 +270,9 @@ pub struct UpdateRepairRequest {
     pub items: Option<Vec<RepairItemInput>>,
     /// Updated technician assignment.
     pub assignment: Option<RepairAssignment>,
+    /// "Print as one line". Omit to leave it as it is, send it to set it, send null to switch it
+    /// off. Locked with the work once the job is billed or handed back.
+    #[serde(default, deserialize_with = "present_or_null")]
+    #[schema(value_type = Option<JobOneLine>, nullable)]
+    pub one_line: Option<Option<JobOneLine>>,
 }

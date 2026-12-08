@@ -246,8 +246,8 @@ pub(crate) async fn insert(db: &Db, mut document: PrintJobDocument) -> AppResult
                     job_type, quantity, promised_ready_at, status, note, kind, items, frames,
                     price_cents, cost_cents, assigned_employee_id, assigned_employee_name,
                     split_type, split_value, billed_invoice_key, billed_invoice_number, version,
-                    created_at, updated_at, deleted_at, updated_by_device, delivered_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_at, updated_at, deleted_at, updated_by_device, delivered_at, one_line
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#,
             )
             .bind(&document.key)
@@ -286,6 +286,9 @@ pub(crate) async fn insert(db: &Db, mut document: PrintJobDocument) -> AppResult
             .bind(&deleted_at_iso)
             .bind(&document.updated_by_device)
             .bind(&delivered_at_iso)
+            .bind(document.one_line.as_ref().map(|one_line| {
+                serde_json::to_string(one_line).expect("a one-line setting serializes to JSON")
+            }))
             .execute(pool)
             .await?;
 
@@ -505,6 +508,7 @@ pub(super) fn row_to_print_job_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<P
         kind: stored_json(row, "kind")?,
         items: stored_json(row, "items")?,
         frames: optional_stored_json(row, "frames")?,
+        one_line: optional_stored_json(row, "one_line")?,
         price_cents: row.get("price_cents"),
         cost_cents: row.get("cost_cents"),
         assigned_employee_id: row.get("assigned_employee_id"),
@@ -687,8 +691,8 @@ pub(crate) async fn update(
                         assignments.push(format!("{k} = ?"));
                         bindings.push(Some(f.to_string()));
                     }
-                    mongodb::bson::Bson::Array(_) => {
-                        // `items` and `frames` are JSON columns.
+                    mongodb::bson::Bson::Array(_) | mongodb::bson::Bson::Document(_) => {
+                        // `items`, `frames` and `one_line` are JSON columns.
                         assignments.push(format!("{k} = ?"));
                         bindings.push(Some(serde_json::to_string(v).map_err(|err| {
                             AppError::internal(format!("print job {k} does not serialize: {err}"))

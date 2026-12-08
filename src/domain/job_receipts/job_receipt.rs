@@ -187,11 +187,14 @@ impl JobReceiptSource {
                 title: repair.device_model.clone(),
                 detail: repair.issue_description.clone(),
                 serial_number: repair.serial_number.clone(),
-                item_lines: repair
-                    .items
-                    .iter()
-                    .map(|item| item.description.clone())
-                    .collect(),
+                item_lines: match &repair.one_line {
+                    Some(one_line) => vec![one_line.name.clone()],
+                    None => repair
+                        .items
+                        .iter()
+                        .map(|item| item.description.clone())
+                        .collect(),
+                },
                 estimate_cents,
                 promised_ready_on: repair.promised_ready_at.clone(),
                 is_warranty_rework,
@@ -230,11 +233,14 @@ impl JobReceiptSource {
                     .frames
                     .iter()
                     .map(PrintJobFrame::receipt_line)
-                    .chain(
-                        job.items
+                    .chain(match &job.one_line {
+                        Some(one_line) => vec![one_line.name.clone()],
+                        None => job
+                            .items
                             .iter()
-                            .map(|item| format!("{} x {}", item.description, item.quantity)),
-                    )
+                            .map(|item| format!("{} x {}", item.description, item.quantity))
+                            .collect(),
+                    })
                     .collect(),
                 estimate_cents,
                 promised_ready_on: job.promised_ready_at.clone(),

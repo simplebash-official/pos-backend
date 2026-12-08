@@ -575,6 +575,7 @@ pub(crate) async fn convert_to_paid_repair(
                 status: None,
                 items: Vec::new(),
                 assignment: None,
+                one_line: None,
             },
             device_id,
         )
