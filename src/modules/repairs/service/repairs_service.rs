@@ -7,6 +7,7 @@ use crate::core::id::generate_id;
 use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today_range};
 use crate::domain::billing::Handover;
 use crate::domain::inventory::StockMovementType;
+use crate::domain::job_one_line::JobOneLine;
 use crate::domain::jobs::{JobFilter, JobStage};
 use crate::domain::repairs::{
     CreateRepairRequest, Repair, RepairAssignment, RepairItem, RepairKind, RepairListQuery,
@@ -37,6 +38,7 @@ pub async fn create_repair(
 
         validate_required_fields(&body.device_model, &body.issue_description)?;
         let kind = RepairKind::Standard;
+        let one_line = body.one_line.map(JobOneLine::validated).transpose()?;
         let priced = price_items(db, body.items, &[], &kind).await?;
         validate_price_required_for_status(&status, &kind, &priced.items)?;
         if status == "delivered" {
@@ -77,6 +79,7 @@ pub async fn create_repair(
             status,
             kind,
             items: priced.items,
+            one_line,
             price_cents: priced.price_cents,
             cost_cents: priced.cost_cents,
             assigned_employee_id,
@@ -169,6 +172,7 @@ pub(crate) async fn create_rework(db: &Db, rework: NewRework<'_>) -> AppResult<R
                 original_ticket_number: original.ticket_number,
             },
             items: Vec::new(),
+            one_line: None,
             price_cents: 0,
             cost_cents: 0,
             assigned_employee_id: rework.assigned_employee_key.map(str::to_string),
@@ -505,6 +509,27 @@ pub(crate) async fn update_repair(
             Some(priced) => &priced.items,
             None => &existing.items,
         };
+        let one_line_change = match body.one_line {
+            None => None,
+            Some(_) if billed_invoice_key.is_some() || was_delivered => {
+                return Err(AppError::conflict(
+                    codes::REPAIR_ITEMS_LOCKED,
+                    "This job has been billed or handed back; how it prints can no longer be \
+                     changed.",
+                ));
+            }
+            Some(Some(_)) if existing.kind.is_rework() => {
+                return Err(AppError::conflict(
+                    codes::REPAIR_IS_REWORK,
+                    "A free warranty rework is never billed, so it has no line to name.",
+                ));
+            }
+            Some(change) => Some(change.map(JobOneLine::validated).transpose()?),
+        };
+        let one_line = match &one_line_change {
+            Some(change) => change.as_ref(),
+            None => existing.one_line.as_ref(),
+        };
         validate_price_required_for_status(&status, &existing.kind, items)?;
         let handing_back = status == "delivered" && !was_delivered;
         let taken_back = was_delivered && status != "delivered";
@@ -525,6 +550,15 @@ pub(crate) async fn update_repair(
             set_doc.insert("items", mongodb::bson::serialize_to_bson(&priced.items)?);
             set_doc.insert("price_cents", priced.price_cents);
             set_doc.insert("cost_cents", priced.cost_cents);
+        }
+        match &one_line_change {
+            Some(Some(one_line)) => {
+                set_doc.insert("one_line", mongodb::bson::serialize_to_bson(one_line)?);
+            }
+            Some(None) => {
+                set_doc.insert("one_line", Bson::Null);
+            }
+            None => {}
         }
         if let Some(sn) = body.serial_number {
             set_doc.insert("serial_number", sn);
@@ -600,6 +634,7 @@ pub(crate) async fn update_repair(
                     device_model: &device_model,
                     serial_number: serial_after.as_deref(),
                     items,
+                    one_line,
                 },
                 invoice_key,
                 actor,
@@ -664,6 +699,7 @@ struct HandedBack<'a> {
     device_model: &'a str,
     serial_number: Option<&'a str>,
     items: &'a [RepairItem],
+    one_line: Option<&'a JobOneLine>,
 }
 
 /// Gives the items of a job billed with the hand-over later their warranties, starting today, for
@@ -704,6 +740,7 @@ async fn issue_handback_warranties(
             device_model: job.device_model,
             device_serial: job.serial_number,
             items: job.items,
+            one_line: job.one_line,
             actor,
             device_id,
         },

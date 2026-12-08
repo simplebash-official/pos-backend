@@ -1,4 +1,6 @@
 use super::{PrintJobFrame, PrintJobFrameInput, PrintJobItem, PrintJobItemInput, PrintJobKind};
+use crate::domain::inventory::present_or_null;
+use crate::domain::job_one_line::JobOneLine;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -29,6 +31,8 @@ pub struct CreatePrintJobRequest {
     pub frames: Option<Vec<PrintJobFrameInput>>,
     /// Staff assignment details.
     pub assignment: Option<PrintJobAssignment>,
+    /// Print the job as one named line with one warranty. Omit to print its items.
+    pub one_line: Option<JobOneLine>,
 }
 
 /// Print job domain model representing an active or completed print job.
@@ -109,6 +113,9 @@ pub struct PrintJob {
     /// Device identifier that last updated this record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by_device: Option<String>,
+    /// Set when the customer reads one named line with one warranty instead of the items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_line: Option<JobOneLine>,
 }
 
 impl PrintJob {
@@ -230,4 +237,9 @@ pub struct UpdatePrintJobRequest {
     pub frames: Option<Vec<PrintJobFrameInput>>,
     /// Updated staff assignment.
     pub assignment: Option<PrintJobAssignment>,
+    /// "Print as one line". Omit to leave it as it is, send it to set it, send null to switch it
+    /// off. Locked with the work once the job is billed or handed back.
+    #[serde(default, deserialize_with = "present_or_null")]
+    #[schema(value_type = Option<JobOneLine>, nullable)]
+    pub one_line: Option<Option<JobOneLine>>,
 }

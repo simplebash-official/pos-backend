@@ -256,9 +256,13 @@ pub(crate) async fn resolve_sale_item(
                 }
                 let ticket_discount_cents = ticket.discount_cents();
                 (
-                    item.name
-                        .clone()
-                        .unwrap_or_else(|| ticket.device_model.clone()),
+                    match ticket.one_line {
+                        Some(one_line) => one_line.name,
+                        None => item
+                            .name
+                            .clone()
+                            .unwrap_or_else(|| ticket.device_model.clone()),
+                    },
                     None,
                     ticket.price_cents + ticket_discount_cents,
                     Some(ticket.ticket_number),
@@ -343,7 +347,10 @@ pub(crate) async fn resolve_sale_item(
                 }
                 let ticket_discount_cents = ticket.discount_cents();
                 (
-                    item.name.clone().unwrap_or_else(|| ticket.job_type.clone()),
+                    match ticket.one_line {
+                        Some(one_line) => one_line.name,
+                        None => item.name.clone().unwrap_or_else(|| ticket.job_type.clone()),
+                    },
                     None,
                     ticket.price_cents + ticket_discount_cents,
                     Some(ticket.ticket_number),

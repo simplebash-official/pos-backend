@@ -1,5 +1,6 @@
 use crate::core::constants::prefixes;
 use crate::core::id::generate_id;
+use crate::domain::job_one_line::JobOneLine;
 use crate::domain::repairs::{Repair, RepairItem, RepairKind, compute_job_is_overdue};
 use mongodb::bson::DateTime as BsonDateTime;
 use mongodb::bson::oid::ObjectId;
@@ -76,6 +77,9 @@ pub struct RepairDocument {
     /// Device identifier that last updated this repair record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by_device: Option<String>,
+    /// "Print as one line", in its API shape (camelCase); absent when the job prints its items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_line: Option<JobOneLine>,
 }
 
 impl RepairDocument {
@@ -106,6 +110,7 @@ impl RepairDocument {
             status: self.status,
             kind: self.kind,
             items: self.items,
+            one_line: self.one_line,
             price_cents: self.price_cents,
             cost_cents: self.cost_cents,
             assigned_employee_id: self.assigned_employee_id,

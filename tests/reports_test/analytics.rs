@@ -280,6 +280,7 @@ async fn employee_commissions_survive_a_rename() {
         .and_utc();
 
     let make_repair = |key_suffix: &str, name: &str| RepairDocument {
+        one_line: None,
         id: None,
         key: generate_id("rep"),
         ticket_number: format!("REP-{key_suffix}"),

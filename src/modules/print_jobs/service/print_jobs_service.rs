@@ -9,6 +9,7 @@ use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today_rang
 use crate::domain::billing::Handover;
 use crate::domain::customers::Customer;
 use crate::domain::inventory::StockMovementType;
+use crate::domain::job_one_line::JobOneLine;
 use crate::domain::jobs::{JobFilter, JobStage};
 use crate::domain::print_jobs::{
     CreatePrintJobRequest, PrintJob, PrintJobAssignment, PrintJobFrame, PrintJobItem, PrintJobKind,
@@ -53,6 +54,7 @@ pub async fn create_print_job(
         };
         ensure_framing_job(&body.job_type, &frames)?;
         let kind = PrintJobKind::Standard;
+        let one_line = body.one_line.map(JobOneLine::validated).transpose()?;
         let priced = price_items(db, body.items, &[], &kind).await?;
         validate_price_required_for_status(&status, &kind, &priced.items)?;
         if status == "delivered" {
@@ -87,6 +89,7 @@ pub async fn create_print_job(
                 note,
                 kind,
                 items: priced.items,
+                one_line,
                 frames,
                 price_cents: priced.price_cents,
                 cost_cents: priced.cost_cents,
@@ -131,6 +134,7 @@ struct NewJob {
     note: Option<String>,
     kind: PrintJobKind,
     items: Vec<PrintJobItem>,
+    one_line: Option<JobOneLine>,
     frames: Vec<PrintJobFrame>,
     price_cents: i64,
     cost_cents: i64,
@@ -174,6 +178,7 @@ async fn insert_job(db: &Db, job: NewJob) -> AppResult<PrintJob> {
         note: job.note,
         kind: job.kind,
         items: job.items,
+        one_line: job.one_line,
         frames: (!job.frames.is_empty()).then_some(job.frames),
         price_cents: job.price_cents,
         cost_cents: job.cost_cents,
@@ -234,6 +239,7 @@ pub(crate) async fn create_rework(db: &Db, rework: NewPrintRework<'_>) -> AppRes
         insert_job(
             db,
             NewJob {
+                one_line: None,
                 customer: JobCustomer {
                     key: original.customer_key,
                     name: original.customer_name,
@@ -285,6 +291,7 @@ pub(crate) async fn create_paid_job(db: &Db, paid: NewPaidJob<'_>) -> AppResult<
         insert_job(
             db,
             NewJob {
+                one_line: None,
                 customer: customer.into(),
                 job_type: original.job_type,
                 quantity: original.quantity,
@@ -635,6 +642,27 @@ pub(crate) async fn update_print_job(
             Some(priced) => &priced.items,
             None => &existing.items,
         };
+        let one_line_change = match body.one_line {
+            None => None,
+            Some(_) if billed_invoice_key.is_some() || was_delivered => {
+                return Err(AppError::conflict(
+                    codes::PRINT_JOB_ITEMS_LOCKED,
+                    "This job has been billed or handed back; how it prints can no longer be \
+                     changed.",
+                ));
+            }
+            Some(Some(_)) if existing.kind.is_rework() => {
+                return Err(AppError::conflict(
+                    codes::PRINT_JOB_IS_REWORK,
+                    "A free warranty rework is never billed, so it has no line to name.",
+                ));
+            }
+            Some(change) => Some(change.map(JobOneLine::validated).transpose()?),
+        };
+        let one_line = match &one_line_change {
+            Some(change) => change.as_ref(),
+            None => existing.one_line.as_ref(),
+        };
         validate_price_required_for_status(&status, &existing.kind, items)?;
         let handing_back = status == "delivered" && !was_delivered;
         let taken_back = was_delivered && status != "delivered";
@@ -655,6 +683,15 @@ pub(crate) async fn update_print_job(
             set_doc.insert("items", mongodb::bson::serialize_to_bson(&priced.items)?);
             set_doc.insert("price_cents", priced.price_cents);
             set_doc.insert("cost_cents", priced.cost_cents);
+        }
+        match &one_line_change {
+            Some(Some(one_line)) => {
+                set_doc.insert("one_line", mongodb::bson::serialize_to_bson(one_line)?);
+            }
+            Some(None) => {
+                set_doc.insert("one_line", Bson::Null);
+            }
+            None => {}
         }
         if let Some(frames) = &new_frames {
             if frames.is_empty() {
@@ -738,6 +775,7 @@ pub(crate) async fn update_print_job(
                     print_job_key: &existing.key,
                     ticket_number: &existing.ticket_number,
                     items,
+                    one_line,
                 },
                 invoice_key,
                 actor,
@@ -800,6 +838,7 @@ struct HandedBack<'a> {
     print_job_key: &'a str,
     ticket_number: &'a str,
     items: &'a [PrintJobItem],
+    one_line: Option<&'a JobOneLine>,
 }
 
 /// Gives the lines of a job billed with the hand-over later their warranties, starting today, for
@@ -840,6 +879,7 @@ async fn issue_handback_warranties(
             print_job_key: job.print_job_key,
             ticket_number: job.ticket_number,
             items: job.items,
+            one_line: job.one_line,
             actor,
             device_id,
         },

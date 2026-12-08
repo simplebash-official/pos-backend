@@ -317,7 +317,7 @@ pub struct ProductSupplierIntake {
 
 /// Reads a field that is present as `Some(value)`, and an explicit `null` as `Some(None)`; a field
 /// that is absent never reaches this function and stays `None` through `#[serde(default)]`.
-fn present_or_null<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+pub(crate) fn present_or_null<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
