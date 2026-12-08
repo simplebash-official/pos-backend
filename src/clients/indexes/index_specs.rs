@@ -575,6 +575,36 @@ pub fn index_specs(tenant_mode: TenantMode) -> Vec<IndexSpec> {
     ] {
         specs.add("notification_reads", name, keys, unique);
     }
+    specs.add(
+        "notification_devices",
+        "notification_devices_key_unique",
+        doc! { "key": 1 },
+        true,
+    );
+    specs.add(
+        "notification_devices",
+        "notification_devices_user_device",
+        doc! { "user_key": 1, "device_id": 1 },
+        true,
+    );
+    specs.add(
+        "notification_settings",
+        "notification_settings_key_unique",
+        doc! { "key": 1 },
+        true,
+    );
+    specs.add(
+        "notification_settings",
+        "notification_settings_user_unique",
+        doc! { "user_key": 1 },
+        true,
+    );
+    specs.add(
+        "notification_actions",
+        "notification_actions_notif",
+        doc! { "notification_key": 1, "created_at": -1 },
+        false,
+    );
     // Warranty condition templates: condition checklist options per shop.
     specs.add(
         "warranty_condition_templates",

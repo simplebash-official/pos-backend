@@ -1433,5 +1433,51 @@ CREATE TABLE IF NOT EXISTS drawer_state (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_drawer_state_key_unique ON drawer_state(key);
 
+-- Registered mobile push tokens per user and device.
+CREATE TABLE IF NOT EXISTS notification_devices (
+    key TEXT PRIMARY KEY,
+    user_key TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    token TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notification_devices_user_device
+    ON notification_devices(user_key, device_id);
+
+-- Per-user notification preferences, quiet hours, and channel flags.
+CREATE TABLE IF NOT EXISTS notification_settings (
+    key TEXT PRIMARY KEY,
+    user_key TEXT NOT NULL,
+    push_enabled INTEGER NOT NULL,
+    quiet_hours_enabled INTEGER NOT NULL,
+    quiet_hours_start TEXT NOT NULL,
+    quiet_hours_end TEXT NOT NULL,
+    time_sensitive_enabled INTEGER NOT NULL,
+    badge_sync_enabled INTEGER NOT NULL,
+    geofence_enabled INTEGER NOT NULL,
+    enabled_settings TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notification_settings_user
+    ON notification_settings(user_key);
+
+-- Recorded interactive notification actions (approve, reject, snooze, mark_read, reply).
+CREATE TABLE IF NOT EXISTS notification_actions (
+    key TEXT PRIMARY KEY,
+    notification_key TEXT NOT NULL,
+    user_key TEXT NOT NULL,
+    action TEXT NOT NULL,
+    reply_text TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_actions_notif
+    ON notification_actions(notification_key, created_at);
+
+
 
 
