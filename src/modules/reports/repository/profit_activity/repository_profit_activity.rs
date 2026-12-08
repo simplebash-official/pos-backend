@@ -45,7 +45,6 @@ pub(crate) struct ReturnRow {
 /// whose bill was voided.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct UnbilledJobRow {
-    pub key: String,
     pub customer_key: String,
     pub customer_name: String,
     pub customer_phone: String,
@@ -250,7 +249,6 @@ pub(crate) async fn list_unbilled_jobs(
                         ],
                     },
                     &[
-                        "key",
                         "customer_key",
                         "customer_name",
                         "customer_phone",
@@ -263,7 +261,7 @@ pub(crate) async fn list_unbilled_jobs(
             }
             Db::Sqlite(pool) => {
                 let rows = sqlx::query(&format!(
-                    "SELECT key, customer_key, customer_name, customer_phone, cost_cents, \
+                    "SELECT customer_key, customer_name, customer_phone, cost_cents, \
                             delivered_at, updated_at \
                      FROM {table} \
                      WHERE status = 'delivered' AND deleted_at IS NULL \
@@ -281,7 +279,6 @@ pub(crate) async fn list_unbilled_jobs(
                     .map(|row| {
                         let delivered_at: Option<String> = row.try_get("delivered_at")?;
                         Ok(UnbilledJobRow {
-                            key: row.try_get("key")?,
                             customer_key: row.try_get("customer_key")?,
                             customer_name: row.try_get("customer_name")?,
                             customer_phone: row.try_get("customer_phone")?,
