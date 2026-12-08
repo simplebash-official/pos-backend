@@ -4,6 +4,7 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::utils::shop_day;
+use crate::domain::job_one_line::JobOneLine;
 use crate::domain::print_jobs::{PrintItemSource, PrintJobItem};
 use crate::domain::repairs::RepairItem;
 use crate::domain::sequences::ReserveSequenceRequest;
@@ -183,14 +184,28 @@ pub(crate) struct RepairLine<'a> {
     /// The customer's device, which is what staff scan when it comes back.
     pub device_serial: Option<&'a str>,
     pub items: &'a [RepairItem],
+    /// "Print as one line": one warranty for the whole job instead of one per item.
+    pub one_line: Option<&'a JobOneLine>,
     pub actor: &'a WarrantyActor,
     pub device_id: Option<String>,
+}
+
+/// One warranty a handed-back job gives: for one of its items, or for the whole job.
+#[derive(Debug)]
+struct JobCover<'a> {
+    item_key: Option<&'a str>,
+    /// What the warranty is for, without the device or ticket it is named with.
+    work: &'a str,
+    warranty: &'a ProductWarranty,
+    serial_number: Option<&'a str>,
+    price_cents: i64,
 }
 
 /// Gives each covered item of a handed-back repair job its own warranty, starting on the
 /// shop-local day it was handed back, against the customer's device serial. An uncovered item
 /// gets none. The item's description and device name it, so one job can carry a screen under
-/// six months and a cleaning under none.
+/// six months and a cleaning under none. A one-line job gets a single warranty, named and
+/// covered as it prints.
 pub(crate) async fn issue_for_repair(
     db: &Db,
     line: RepairLine<'_>,
@@ -198,14 +213,34 @@ pub(crate) async fn issue_for_repair(
     let starts_on = shop_day(line.delivered_at);
     let line_index = i64::try_from(line.line_index).expect("an invoice has few lines");
     let mut issued = Vec::new();
-    for item in line.items {
-        if !item.warranty.is_covered() {
+    let covers: Vec<JobCover<'_>> = match line.one_line {
+        Some(one_line) => vec![JobCover {
+            item_key: None,
+            work: &one_line.name,
+            warranty: &one_line.warranty,
+            serial_number: line.device_serial,
+            price_cents: line.items.iter().map(RepairItem::net_cents).sum(),
+        }],
+        None => line
+            .items
+            .iter()
+            .map(|item| JobCover {
+                item_key: Some(&item.key),
+                work: &item.description,
+                warranty: &item.warranty,
+                serial_number: line.device_serial,
+                price_cents: item.net_cents(),
+            })
+            .collect(),
+    };
+    for cover in covers {
+        if !cover.warranty.is_covered() {
             continue;
         }
-        let warranty_type = item.warranty.warranty_type.ok_or_else(|| {
+        let warranty_type = cover.warranty.warranty_type.ok_or_else(|| {
             AppError::internal("a covered repair item warranty always has a warranty type")
         })?;
-        let ends_on = match warranty::ends_on(starts_on, item.warranty.coverage)? {
+        let ends_on = match warranty::ends_on(starts_on, cover.warranty.coverage)? {
             WarrantyEnd::On(day) => Some(day.to_string()),
             WarrantyEnd::Never => None,
         };
@@ -220,21 +255,21 @@ pub(crate) async fn issue_for_repair(
             line_index,
             product_key: None,
             repair_key: Some(line.repair_key.to_string()),
-            repair_item_key: Some(item.key.clone()),
+            repair_item_key: cover.item_key.map(str::to_string),
             print_job_key: None,
             print_job_item_key: None,
-            item_name: format!("{} ({})", item.description, line.device_model),
-            serial_number: line.device_serial.map(str::to_string),
+            item_name: format!("{} ({})", cover.work, line.device_model),
+            serial_number: cover.serial_number.map(str::to_string),
             quantity: 1,
             claimed_quantity: Some(0),
             customer_key: Some(line.customer.key.to_string()),
             customer_name: Some(line.customer.name.to_string()),
             customer_phone: Some(line.customer.phone.to_string()),
             customer_phone_tail: phone_tail(line.customer.phone),
-            coverage: item.warranty.coverage,
+            coverage: cover.warranty.coverage,
             warranty_type,
-            terms: item.warranty.terms.clone(),
-            unit_price_cents: item.net_cents(),
+            terms: cover.warranty.terms.clone(),
+            unit_price_cents: cover.price_cents,
             starts_on: starts_on.to_string(),
             ends_on,
             status: WarrantyStatus::Active,
@@ -282,6 +317,8 @@ pub(crate) struct PrintJobLine<'a> {
     pub print_job_key: &'a str,
     pub ticket_number: &'a str,
     pub items: &'a [PrintJobItem],
+    /// "Print as one line": one warranty for the whole job instead of one per item.
+    pub one_line: Option<&'a JobOneLine>,
     pub actor: &'a WarrantyActor,
     pub device_id: Option<String>,
 }
@@ -297,20 +334,50 @@ pub(crate) async fn issue_for_print_job(
     let starts_on = shop_day(line.delivered_at);
     let line_index = i64::try_from(line.line_index).expect("an invoice has few lines");
     let mut issued = Vec::new();
-    for item in line.items {
-        if !item.warranty.is_covered() {
+    let covers: Vec<(JobCover<'_>, String)> = match line.one_line {
+        // shortcut: a one-line print job is not found by a part's serial, add it if shops ask.
+        Some(one_line) => vec![(
+            JobCover {
+                item_key: None,
+                work: &one_line.name,
+                warranty: &one_line.warranty,
+                serial_number: None,
+                price_cents: line.items.iter().map(PrintJobItem::net_cents).sum(),
+            },
+            format!("{} ({})", one_line.name, line.ticket_number),
+        )],
+        None => line
+            .items
+            .iter()
+            .map(|item| {
+                let cover = JobCover {
+                    item_key: Some(&item.key),
+                    work: &item.description,
+                    warranty: &item.warranty,
+                    serial_number: match &item.source {
+                        PrintItemSource::Stock { serial_number, .. } => serial_number.as_deref(),
+                        PrintItemSource::Service { .. } | PrintItemSource::Outside { .. } => None,
+                    },
+                    price_cents: item.net_cents(),
+                };
+                let name = format!(
+                    "{} x {} ({})",
+                    item.description, item.quantity, line.ticket_number
+                );
+                (cover, name)
+            })
+            .collect(),
+    };
+    for (cover, item_name) in covers {
+        if !cover.warranty.is_covered() {
             continue;
         }
-        let warranty_type = item.warranty.warranty_type.ok_or_else(|| {
+        let warranty_type = cover.warranty.warranty_type.ok_or_else(|| {
             AppError::internal("a covered print job line warranty always has a warranty type")
         })?;
-        let ends_on = match warranty::ends_on(starts_on, item.warranty.coverage)? {
+        let ends_on = match warranty::ends_on(starts_on, cover.warranty.coverage)? {
             WarrantyEnd::On(day) => Some(day.to_string()),
             WarrantyEnd::Never => None,
-        };
-        let serial_number = match &item.source {
-            PrintItemSource::Stock { serial_number, .. } => serial_number.clone(),
-            PrintItemSource::Service { .. } | PrintItemSource::Outside { .. } => None,
         };
         let now = BsonDateTime::now();
         let document = WarrantyDocument {
@@ -325,22 +392,19 @@ pub(crate) async fn issue_for_print_job(
             repair_key: None,
             repair_item_key: None,
             print_job_key: Some(line.print_job_key.to_string()),
-            print_job_item_key: Some(item.key.clone()),
-            item_name: format!(
-                "{} x {} ({})",
-                item.description, item.quantity, line.ticket_number
-            ),
-            serial_number,
+            print_job_item_key: cover.item_key.map(str::to_string),
+            item_name,
+            serial_number: cover.serial_number.map(str::to_string),
             quantity: 1,
             claimed_quantity: Some(0),
             customer_key: Some(line.customer.key.to_string()),
             customer_name: Some(line.customer.name.to_string()),
             customer_phone: Some(line.customer.phone.to_string()),
             customer_phone_tail: phone_tail(line.customer.phone),
-            coverage: item.warranty.coverage,
+            coverage: cover.warranty.coverage,
             warranty_type,
-            terms: item.warranty.terms.clone(),
-            unit_price_cents: item.net_cents(),
+            terms: cover.warranty.terms.clone(),
+            unit_price_cents: cover.price_cents,
             starts_on: starts_on.to_string(),
             ends_on,
             status: WarrantyStatus::Active,

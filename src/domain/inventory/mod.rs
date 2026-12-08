@@ -37,6 +37,7 @@ pub use product::ProductListQuery;
 pub use product::ProductListResponse;
 pub use product::ProductSupplierIntake;
 pub use product::UpdateProductRequest;
+pub(crate) use product::present_or_null;
 pub use serial::ProductSerial;
 pub use serial::ProductSerialListQuery;
 pub use serial::ProductSerialListResponse;

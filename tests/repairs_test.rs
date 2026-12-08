@@ -703,6 +703,7 @@ async fn seed_repair_with_named(
     let key = generate_id("rep");
     db.collection::<RepairDocument>("repairs")
         .insert_one(RepairDocument {
+            one_line: None,
             id: None,
             key: key.clone(),
             ticket_number: format!("REP-{}", &key[4..]),

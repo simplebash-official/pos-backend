@@ -500,6 +500,7 @@ async fn employee_commissions_and_performance_report() {
 
     // Completed repair with percentage split (30% on profit)
     let rep = RepairDocument {
+        one_line: None,
         id: None,
         key: generate_id("rep"),
         ticket_number: format!("REP-{}", generate_id("t")),
@@ -549,6 +550,7 @@ async fn employee_commissions_and_performance_report() {
 
     // Completed print job with fixed split (LKR 500 = 50000 cents)
     let prn = PrintJobDocument {
+        one_line: None,
         id: None,
         key: generate_id("prj"),
         ticket_number: format!("PRN-{}", generate_id("t")),

@@ -30,7 +30,7 @@ async fn execute_raw(
     (status, headers, bytes)
 }
 
-async fn send_authed_raw(
+pub(crate) async fn send_authed_raw(
     router: &axum::Router,
     method: &str,
     uri: &str,

@@ -245,8 +245,8 @@ pub(crate) async fn insert(db: &Db, mut document: RepairDocument) -> AppResult<R
                     status, kind, items, price_cents, cost_cents, assigned_employee_id,
                     assigned_employee_name, split_type, split_value, billed_invoice_key,
                     billed_invoice_number, version, created_at, updated_at, deleted_at,
-                    updated_by_device, delivered_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    updated_by_device, delivered_at, one_line
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#,
             )
             .bind(&document.key)
@@ -276,6 +276,9 @@ pub(crate) async fn insert(db: &Db, mut document: RepairDocument) -> AppResult<R
             .bind(&deleted_at_iso)
             .bind(&document.updated_by_device)
             .bind(&delivered_at_iso)
+            .bind(document.one_line.as_ref().map(|one_line| {
+                serde_json::to_string(one_line).expect("a one-line setting serializes to JSON")
+            }))
             .execute(pool)
             .await?;
 
@@ -478,6 +481,13 @@ pub(super) fn row_to_repair_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<Repa
         status: row.get("status"),
         kind: stored_json(row, "kind")?,
         items: stored_json(row, "items")?,
+        one_line: row
+            .get::<Option<String>, _>("one_line")
+            .map(|text| serde_json::from_str(&text))
+            .transpose()
+            .map_err(|err| {
+                AppError::internal(format!("stored repair one_line is not readable: {err}"))
+            })?,
         price_cents: row.get("price_cents"),
         cost_cents: row.get("cost_cents"),
         assigned_employee_id: row.get("assigned_employee_id"),
@@ -657,7 +667,7 @@ pub(crate) async fn update(
                         bindings.push(Some(f.to_string()));
                     }
                     mongodb::bson::Bson::Array(_) | mongodb::bson::Bson::Document(_) => {
-                        // `items` and `kind` are JSON columns.
+                        // `items`, `kind` and `one_line` are JSON columns.
                         assignments.push(format!("{k} = ?"));
                         bindings.push(Some(serde_json::to_string(v).map_err(|err| {
                             AppError::internal(format!("repair {k} does not serialize: {err}"))
