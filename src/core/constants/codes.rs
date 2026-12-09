@@ -90,6 +90,13 @@ pub const JOB_RECEIPT_CUSTOMERS_DIFFER: &str = "JOB_RECEIPT_CUSTOMERS_DIFFER";
 pub const QUOTATION_NOT_FOUND: &str = "QUOTATION_NOT_FOUND";
 pub const QUOTATION_ALREADY_CANCELLED: &str = "QUOTATION_ALREADY_CANCELLED";
 
+// Bundles Status Codes
+pub const BUNDLE_NOT_FOUND: &str = "BUNDLE_NOT_FOUND";
+/// 400 - a bundle names a product that does not exist (or was deleted).
+pub const BUNDLE_PRODUCT_NOT_FOUND: &str = "BUNDLE_PRODUCT_NOT_FOUND";
+/// 400 - a bundle names a serial-tracked product, which needs a serial number per unit at the till.
+pub const BUNDLE_SERIAL_PRODUCT: &str = "BUNDLE_SERIAL_PRODUCT";
+
 // Billing Status Codes
 pub const INVOICE_NOT_FOUND: &str = "INVOICE_NOT_FOUND";
 pub const INVOICE_ALREADY_VOIDED: &str = "INVOICE_ALREADY_VOIDED";

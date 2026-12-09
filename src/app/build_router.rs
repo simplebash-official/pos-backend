@@ -184,6 +184,10 @@ pub fn build_router(state: AppState) -> Router {
             modules::quotations::routes::router(),
         )
         .nest(
+            &format!("/{}", mod_names::BUNDLES),
+            modules::bundles::routes::router(),
+        )
+        .nest(
             &format!("/{}", mod_names::REPAIRS),
             modules::repairs::routes::router(),
         )

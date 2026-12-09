@@ -7,6 +7,7 @@ use crate::modules::balances::model::BalanceOpeningDocument;
 use crate::modules::billing::model::CreditNoteDocument;
 use crate::modules::billing::model::InvoiceDocument;
 use crate::modules::billing::model::PaymentDocument;
+use crate::modules::bundles::model::BundleDocument;
 use crate::modules::cash_categories::model::CashCategoryDocument;
 use crate::modules::cash_settings::model::CashSettingsDocument;
 use crate::modules::customers::model::CustomerDocument;
@@ -128,6 +129,7 @@ pub const STORED_COLLECTIONS: &[StoredCollection] = &[
     stored!("repair_service_templates", RepairServiceDocument),
     stored!("print_service_templates", PrintServiceDocument),
     stored!("print_frame_sizes", PrintFrameSizeDocument),
+    stored!("bundles", BundleDocument),
     stored!("notifications", NotificationDocument),
     stored!("notification_reads", NotificationReadDocument),
 ];
