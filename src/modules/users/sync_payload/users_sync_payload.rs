@@ -126,7 +126,7 @@ mod tests {
             "role": "staff",
             "is_active": true,
             "email": "cashier@example.com",
-            "preferences": { "billingCatalogSort": "price_desc" },
+            "preferences": { "billingCatalogSort": "price_desc", "billingLayout": "counter" },
             "version": 1_i64,
         };
         let payload = hydrate_sync_documents(vec![stored]).expect("hydrate succeeds");
@@ -141,12 +141,12 @@ mod tests {
         let user: UserDocument =
             bson::deserialize_from_document(fields).expect("the stored user loads");
         assert_eq!(user.email.as_deref(), Some("cashier@example.com"));
+        let preferences = user.preferences.expect("the preferences survive");
         assert_eq!(
-            user.preferences
-                .and_then(|p| p.billing_catalog_sort)
-                .as_deref(),
+            preferences.billing_catalog_sort.as_deref(),
             Some("price_desc")
         );
+        assert_eq!(preferences.billing_layout.as_deref(), Some("counter"));
     }
 
     #[test]
