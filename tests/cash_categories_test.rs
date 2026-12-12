@@ -95,9 +95,11 @@ async fn scenario(app: &common::TestApp) {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let petty = body["data"].as_array().expect("the value is an array");
-    // Ten everyday ones plus the system "Stock charges" a receipt files its courier payments under.
-    assert_eq!(petty.len(), 11);
+    // Ten everyday ones plus two system ones: "Stock charges" for a receipt's courier payments and
+    // "One-time charge costs" for what a one-time charge cost.
+    assert_eq!(petty.len(), 12);
     assert!(petty.iter().any(|c| c["name"] == "Stock charges"));
+    assert!(petty.iter().any(|c| c["name"] == "One-time charge costs"));
     assert_eq!(petty[0]["name"], "Tea and refreshments");
     assert!(
         petty
