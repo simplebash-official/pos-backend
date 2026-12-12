@@ -24,6 +24,7 @@ use utoipa::{Modify, OpenApi};
         (name = "job_receipts", description = "Job slips"),
         (name = "jobs", description = "One list of repair and print jobs"),
         (name = "quotations", description = "Customer quotations (Admin and Manager)"),
+        (name = "bundles", description = "Bundles: saved lists of products and quantities loaded into a sale"),
         (name = "repairs", description = "Repairs"),
         (name = "reports", description = "Reports"),
         (name = "suppliers", description = "Suppliers"),

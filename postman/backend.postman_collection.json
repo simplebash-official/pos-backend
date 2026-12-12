@@ -6106,6 +6106,147 @@
       ]
     },
     {
+      "name": "Bundles",
+      "description": "Saved lists of products and quantities a cashier loads into a sale. A bundle holds no prices; the till reads the live price and stock when it loads one. Serial-tracked products cannot be in a bundle. Reading needs `bundles:use` (every role); changing needs `bundles:manage` (Admin, Manager).",
+      "item": [
+        {
+          "name": "List Bundles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/bundles?page=1&limit=50&search=exam",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bundles"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number, from 1."
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Bundles per page (at most 200)."
+                },
+                {
+                  "key": "search",
+                  "value": "exam",
+                  "description": "Keeps bundles whose name contains this text.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Bundles by name, one page. Needs `bundles:use`."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Bundle",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/bundles",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bundles"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Exam kit\",\n  \"items\": [\n    {\n      \"productKey\": \"{{productKey}}\",\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Saves a bundle. 400 for a blank name, no items, a quantity outside 1 to 10000, a product listed twice, a missing product (`BUNDLE_PRODUCT_NOT_FOUND`) or a serial-tracked one (`BUNDLE_SERIAL_PRODUCT`). Needs `bundles:manage`."
+          },
+          "response": []
+        },
+        {
+          "name": "Replace Bundle",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The bundle's current version, from the list."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/bundles/{{bundleKey}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bundles",
+                "{{bundleKey}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Exam kit\",\n  \"items\": [\n    {\n      \"productKey\": \"{{productKey}}\",\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Replaces a bundle's name and items. `If-Match` is required; an older version is 409 `VERSION_CONFLICT` with the stored bundle in `details.server`. 404 `BUNDLE_NOT_FOUND`. Needs `bundles:manage`."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Bundle",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The bundle's current version, from the list."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/bundles/{{bundleKey}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bundles",
+                "{{bundleKey}}"
+              ]
+            },
+            "description": "Deletes a bundle (kept as a tombstone so the deletion syncs). `If-Match` is required. Needs `bundles:manage`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Repairs",
       "item": [
         {
@@ -10805,6 +10946,10 @@
       "key": "expensePaymentKey",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "bundleKey",
+      "value": "bnd_"
     }
   ]
 }

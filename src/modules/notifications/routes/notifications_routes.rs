@@ -6,12 +6,14 @@ use crate::core::middleware::auth::CurrentUser;
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::notifications::{
     CreateNotificationRequest, MarkAllReadRequest, MarkReadRequest, MarkReadResponse, Notification,
-    NotificationListQuery, NotificationPage, NotificationSummary,
+    NotificationActionRequest, NotificationActionResponse, NotificationListQuery, NotificationPage,
+    NotificationSettingsDto, NotificationSummary, PushDevice, RegisterPushDeviceRequest,
+    UpdateNotificationSettingsRequest,
 };
 use crate::modules::notifications::{live, service};
 use crate::modules::sync::live as sync_live;
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::response::sse::Sse;
@@ -166,6 +168,123 @@ pub(super) async fn notification_events(current_user: CurrentUser) -> AppResult<
     ))
 }
 
+// ----- Push Devices, Settings & Interactive Actions -------------------------------------------
+
+#[utoipa::path(
+    post,
+    path = "/devices",
+    request_body = RegisterPushDeviceRequest,
+    responses(
+        (status = 200, description = "Registered or updated push device token", body = ApiResponse<PushDevice>),
+        (status = 400, description = "Empty deviceId or token", body = ErrorResponse)
+    ),
+    security(("bearerAuth" = [])),
+    tag = modules::NOTIFICATIONS
+)]
+pub(super) async fn register_push_device(
+    State(state): State<AppState>,
+    current_user: CurrentUser,
+    Json(body): Json<RegisterPushDeviceRequest>,
+) -> AppResult<Json<ApiResponse<PushDevice>>> {
+    current_user.require_permission(perm::NOTIFICATIONS_VIEW)?;
+    let device = service::register_device(&state.db, &current_user, body).await?;
+    Ok(Json(ApiResponse::success(device, "Push device registered")))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/devices/{device_id}",
+    params(("device_id" = String, Path, description = "Client device identifier")),
+    responses(
+        (status = 200, description = "Unregistered push device token", body = ApiResponse<bool>)
+    ),
+    security(("bearerAuth" = [])),
+    tag = modules::NOTIFICATIONS
+)]
+pub(super) async fn unregister_push_device(
+    State(state): State<AppState>,
+    current_user: CurrentUser,
+    Path(device_id): Path<String>,
+) -> AppResult<Json<ApiResponse<bool>>> {
+    current_user.require_permission(perm::NOTIFICATIONS_VIEW)?;
+    let removed = service::unregister_device(&state.db, &current_user, &device_id).await?;
+    Ok(Json(ApiResponse::success(
+        removed,
+        "Push device unregistered",
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/settings",
+    responses(
+        (status = 200, description = "Caller's notification & push preferences", body = ApiResponse<NotificationSettingsDto>)
+    ),
+    security(("bearerAuth" = [])),
+    tag = modules::NOTIFICATIONS
+)]
+pub(super) async fn get_notification_settings(
+    State(state): State<AppState>,
+    current_user: CurrentUser,
+) -> AppResult<Json<ApiResponse<NotificationSettingsDto>>> {
+    current_user.require_permission(perm::NOTIFICATIONS_VIEW)?;
+    let settings = service::get_settings(&state.db, &current_user).await?;
+    Ok(Json(ApiResponse::success(
+        settings,
+        "Notification settings retrieved",
+    )))
+}
+
+#[utoipa::path(
+    put,
+    path = "/settings",
+    request_body = UpdateNotificationSettingsRequest,
+    responses(
+        (status = 200, description = "Updated notification & push preferences", body = ApiResponse<NotificationSettingsDto>),
+        (status = 400, description = "Invalid quiet hours format", body = ErrorResponse)
+    ),
+    security(("bearerAuth" = [])),
+    tag = modules::NOTIFICATIONS
+)]
+pub(super) async fn update_notification_settings(
+    State(state): State<AppState>,
+    current_user: CurrentUser,
+    Json(body): Json<UpdateNotificationSettingsRequest>,
+) -> AppResult<Json<ApiResponse<NotificationSettingsDto>>> {
+    current_user.require_permission(perm::NOTIFICATIONS_VIEW)?;
+    let settings = service::update_settings(&state.db, &current_user, body).await?;
+    Ok(Json(ApiResponse::success(
+        settings,
+        "Notification settings updated",
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/{key}/action",
+    params(("key" = String, Path, description = "Notification key")),
+    request_body = NotificationActionRequest,
+    responses(
+        (status = 200, description = "Interactive action recorded", body = ApiResponse<NotificationActionResponse>),
+        (status = 400, description = "Invalid action payload", body = ErrorResponse)
+    ),
+    security(("bearerAuth" = [])),
+    tag = modules::NOTIFICATIONS
+)]
+pub(super) async fn perform_notification_action(
+    State(state): State<AppState>,
+    current_user: CurrentUser,
+    Path(key): Path<String>,
+    Json(body): Json<NotificationActionRequest>,
+) -> AppResult<Json<ApiResponse<NotificationActionResponse>>> {
+    current_user.require_permission(perm::NOTIFICATIONS_VIEW)?;
+    let result = service::perform_action(&state.db, &current_user, &key, body).await?;
+    Ok(Json(ApiResponse::success(
+        result,
+        "Notification action recorded",
+    )))
+}
+
 /// Routes of the notifications module, mounted at `/api/notifications`.
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -175,6 +294,14 @@ pub fn router() -> OpenApiRouter<AppState> {
         // Read state
         .routes(routes!(mark_notifications_read))
         .routes(routes!(mark_all_notifications_read))
+        // Push devices, settings & interactive actions
+        .routes(routes!(register_push_device))
+        .routes(routes!(unregister_push_device))
+        .routes(routes!(
+            get_notification_settings,
+            update_notification_settings
+        ))
+        .routes(routes!(perform_notification_action))
         // Live
         .routes(routes!(notification_events))
 }

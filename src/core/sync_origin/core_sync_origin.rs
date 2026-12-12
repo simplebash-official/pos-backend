@@ -136,6 +136,7 @@ pub const SYNCED_COLLECTIONS: &[&str] = &[
     "print_frame_sizes",
     "notifications",
     "notification_reads",
+    "bundles",
 ];
 
 /// Prefix for a browser session's `X-Device-Id`. Keeps a browser from ever

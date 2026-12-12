@@ -476,4 +476,15 @@ pub const SYNC_RESOURCES: &[ResourceSpec] = &[
         order: 170,
         phase: Phase::P3a,
     },
+    // Saved lists of products and quantities. Editable and deletable, so `Lww` with tombstones.
+    ResourceSpec {
+        name: "bundles",
+        table: "bundles",
+        class: MergeClass::Lww,
+        soft_delete: true,
+        derived: &[],
+        local_only: &[],
+        order: 171,
+        phase: Phase::P3a,
+    },
 ];

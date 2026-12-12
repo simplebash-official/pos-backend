@@ -20,7 +20,7 @@ pub fn label_column(table: &str) -> Option<&'static str> {
         "cash_movements" => Some("movement_number"),
         "shop_profiles" => Some("trading_name"),
         "drawer_state" => Some("user_key"),
-        "cash_categories" | "payees" => Some("name"),
+        "cash_categories" | "payees" | "bundles" => Some("name"),
         "expenses" => Some("expense_number"),
         "receipt_settlements" => Some("payment_key"),
         "supplier_credits" => Some("key"),

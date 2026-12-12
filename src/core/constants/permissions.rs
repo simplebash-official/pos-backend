@@ -114,6 +114,12 @@ pub const EMPLOYEES_WRITE: &str = "employees:write";
 /// not sales). Granted to Admin, Manager and Staff.
 pub const QUOTATIONS_MANAGE: &str = "quotations:manage";
 
+/// List the shop's bundles (saved item lists) so one can be loaded into a sale. Granted to
+/// Admin, Manager and Staff.
+pub const BUNDLES_USE: &str = "bundles:use";
+/// Create, edit and delete bundles. Granted to Admin and Manager.
+pub const BUNDLES_MANAGE: &str = "bundles:manage";
+
 /// Look up warranties and see their history. Granted to every role: checking a warranty is a
 /// counter task.
 pub const WARRANTIES_VIEW: &str = "warranties:view";

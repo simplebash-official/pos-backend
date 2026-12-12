@@ -141,7 +141,10 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
     }
 }
 
-/// The oldest desktop app that may sync with this cloud: 1.43.0 is the first release that knows
+/// The oldest desktop app that may sync with this cloud: 1.47.0 keeps a login's billing screen
+/// layout (`preferences.billingLayout`); an older app drops it when it reads a user and erases it
+/// on the cloud when it pushes that user back.
+/// 1.43.0 is the first release that knows
 /// service items and the photo copy and print out job types. An older app would erase a service
 /// item's price by editing it, and cannot save those jobs, so it is held back until it updates.
 /// 1.45.0 must keep how a repair or print job prints as one line (`one_line`). It must also send a
@@ -154,7 +157,7 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
 /// items, with print services, frame sizes, work costs and credit note customers; 1.36.0 the money
 /// ledgers and shop rules; 1.31.0 shared shop sessions and drawer state; 1.24.0 lot-priced
 /// purchase lines and receipt charges; 1.23.0 supplier receipts; 1.14.0 stock batches.)
-pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (1, 45, 0);
+pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (1, 47, 0);
 
 /// `"1.13.0"` (a `-suffix` such as `-dev` is ignored) as comparable numbers;
 /// `None` for anything that is not three dot-separated numbers.

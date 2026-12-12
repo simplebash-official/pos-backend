@@ -59,6 +59,7 @@ async fn main() {
             "repair_service_templates",
             "print_service_templates",
             "print_frame_sizes",
+            "bundles",
             "warranty_events",
             "warranties",
             "credit_notes",
