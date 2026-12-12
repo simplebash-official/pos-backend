@@ -94,6 +94,7 @@ async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
                 {
                     "name": "Delivery fee",
                     "unitPriceCents": 300,
+                    "unitCostCents": 0,
                     "quantity": 1,
                     "discountCents": 0,
                     "sourceType": "charge"

@@ -590,8 +590,10 @@ async fn compute_kpis(
         for line in &event.lines {
             match line.stream {
                 Stream::Retail => retail_cogs_cents += line.cost_cents,
-                Stream::Repair | Stream::Print => service_material_cost_cents += line.cost_cents,
-                Stream::Other => {}
+                // `Other` is the one-time charges, so the two costs add up to the whole.
+                Stream::Repair | Stream::Print | Stream::Other => {
+                    service_material_cost_cents += line.cost_cents
+                }
             }
             if event.kind == EventKind::Bill && line.stream == Stream::Retail {
                 retail_sold_cents += line.revenue_cents;

@@ -729,6 +729,7 @@ async fn charge_line_is_refunded_without_touching_stock_and_voids_cleanly() {
             "items": [{
                 "name": "Delivery fee",
                 "unitPriceCents": 1500,
+                "unitCostCents": 0,
                 "quantity": 2,
                 "discountCents": 0,
                 "sourceType": "charge"

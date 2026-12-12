@@ -36,7 +36,7 @@ pub struct AnalyticsKpis {
     /// Retail cost of goods sold — `Σ unitCostCents · quantity` over retail
     /// lines that carry a cost snapshot.
     pub retail_cogs_cents: i64,
-    /// Repair/print material cost recognised in the period.
+    /// Repair and print material cost, and one-time charge cost, recognised in the period.
     pub service_material_cost_cents: i64,
     pub gross_profit_cents: i64,
     /// Gross margin as a share of revenue, in basis points.

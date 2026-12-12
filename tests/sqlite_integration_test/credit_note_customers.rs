@@ -36,6 +36,7 @@ async fn sqlite_startup_gives_old_credit_notes_their_customer() {
     let customer = json!({ "name": "Jane Doe", "primaryPhone": "0771234567" });
     let customer_key = create(&ctx, &token, "/api/customers", customer).await;
     let item = json!([{ "name": "Delivery", "sourceType": "charge", "unitPriceCents": 500,
+                        "unitCostCents": 0,
                         "quantity": 1, "discountCents": 0 }]);
     let shop = json!({ "tradingName": "TechFix Repairs" });
     let named = returned_sale(

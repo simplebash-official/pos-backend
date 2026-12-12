@@ -211,6 +211,14 @@ async fn compute_refund_shape(
                     "A repair or print job cannot be given in exchange. Bill it on a new sale.",
                     codes::EXCHANGE_JOB_NOT_ALLOWED,
                 ));
+            } else if exchange_reqs
+                .iter()
+                .any(|item| item.source_type == "charge")
+            {
+                // An exchange has no step for paying a charge's cost.
+                return Err(AppError::validation(
+                    "A one-time charge cannot be given in exchange. Bill it on a new sale.",
+                ));
             } else {
                 // An exchange replacement is resolved exactly like a sale line:
                 // priced from the picked tier, units planned from its batches.

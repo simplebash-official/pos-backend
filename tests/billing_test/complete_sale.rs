@@ -659,7 +659,7 @@ async fn sales_and_invoice_payments_return_session_closing_during_shared_blind_c
 }
 
 #[tokio::test]
-async fn complete_sale_charge_line_moves_no_stock_and_records_no_cost() {
+async fn complete_sale_charge_line_moves_no_stock_and_records_its_cost() {
     let app = common::spawn_app().await;
     let token = staff_token(&app.config);
     let (product_id, product_key, price) = seed_product(&app).await;
@@ -676,6 +676,8 @@ async fn complete_sale_charge_line_moves_no_stock_and_records_no_cost() {
         {
             "name": "  Delivery fee ",
             "unitPriceCents": 1500,
+            "unitCostCents": 900,
+            "costPayment": { "paidFrom": "already_paid" },
             "quantity": 2,
             "discountCents": 0,
             "sourceType": "charge",
@@ -704,10 +706,7 @@ async fn complete_sale_charge_line_moves_no_stock_and_records_no_cost() {
     assert_eq!(charge["name"], "Delivery fee", "the name is stored trimmed");
     assert_eq!(charge["totalCents"], 3000);
     assert!(charge["productKey"].is_null(), "a charge has no product");
-    assert!(
-        charge["unitCostCents"].is_null(),
-        "a charge records no cost, never a zero"
-    );
+    assert_eq!(charge["unitCostCents"], 900);
     assert_eq!(charge["batchAllocations"], json!([]));
     assert_eq!(charge["serialNumbers"], json!([]));
 
@@ -727,10 +726,12 @@ async fn complete_sale_refuses_a_malformed_charge_line() {
     let valid = json!({
         "name": "Setup fee",
         "unitPriceCents": 2500,
+        "unitCostCents": 0,
         "quantity": 1,
         "discountCents": 0,
         "sourceType": "charge",
     });
+    let paid = json!({ "paidFrom": "already_paid" });
     let cases = [
         ("no name", json!({ "name": null })),
         ("blank name", json!({ "name": "   " })),
@@ -742,6 +743,18 @@ async fn complete_sale_refuses_a_malformed_charge_line() {
         ("a ticket", json!({ "sourceTicketKey": "rep_x" })),
         ("an employee", json!({ "assignedEmployeeName": "Nimal" })),
         ("serial numbers", json!({ "serialNumbers": ["SN-1"] })),
+        ("no cost", json!({ "unitCostCents": null })),
+        ("a negative cost", json!({ "unitCostCents": -1 })),
+        ("a cost and no payment", json!({ "unitCostCents": 100 })),
+        ("a payment and no cost", json!({ "costPayment": paid })),
+        (
+            "a name over 100 letters",
+            json!({ "name": "a".repeat(101) }),
+        ),
+        (
+            "a cost on a stock line",
+            json!({ "sourceType": "retail", "productKey": product_key, "sellingPriceCents": price }),
+        ),
     ];
     for (label, change) in cases {
         let mut item = valid.clone();
@@ -765,4 +778,48 @@ async fn complete_sale_refuses_a_malformed_charge_line() {
             "a charge with {label} must be refused: {body}"
         );
     }
+}
+
+/// The drawer movement is written in the invoice's transaction, which MongoDB only allows on a
+/// replica set, so this runs against the real engine too.
+#[tokio::test]
+async fn complete_sale_saves_a_charge_cost_with_its_invoice() {
+    let app = common::spawn_app_isolated().await;
+    let token = admin_token(&app.config);
+    let mut payload = base_sale_payload();
+    payload["items"] = json!([
+        {
+            "name": "Mouse pad", "unitPriceCents": 500, "unitCostCents": 300,
+            "costPayment": { "paidFrom": "drawer", "terminalId": "till-1" },
+            "quantity": 1, "discountCents": 0, "sourceType": "charge",
+        },
+        {
+            "name": "Courier", "unitPriceCents": 400, "unitCostCents": 200,
+            "costPayment": { "paidFrom": "bank" },
+            "quantity": 1, "discountCents": 0, "sourceType": "charge",
+        },
+    ]);
+    payload["payment"]["amountReceivedCents"] = json!(900);
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/billing/sales",
+        Some(payload),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "Body: {body}");
+
+    for (uri, list, amount) in [
+        ("/api/sessions/movements", "movements", 300),
+        ("/api/expenses?source=ledger", "expenses", 200),
+    ] {
+        let (status, body) = send_authed(&app.router, "GET", uri, None, &token).await;
+        assert_eq!(status, StatusCode::OK, "Body: {body}");
+        let rows = body["data"][list].as_array().expect("the value is a list");
+        assert_eq!(rows.len(), 1, "{body}");
+        assert_eq!(rows[0]["amountCents"], amount);
+    }
+
+    let _ = app.mongo().drop().await;
 }

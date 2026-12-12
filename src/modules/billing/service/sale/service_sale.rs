@@ -377,8 +377,7 @@ pub(crate) async fn resolve_sale_item(
                 0,
             ),
         },
-        // A one-time charge: nothing to look up, no stock, and no cost on record (profit is the
-        // whole price; any cost the shop paid for the service belongs in Expenses).
+        // A one-time charge: nothing to look up and no stock; its cost is what was typed.
         "charge" => (
             item.name
                 .as_deref()
@@ -390,7 +389,10 @@ pub(crate) async fn resolve_sale_item(
                 .ok_or_else(|| AppError::validation("A charge must include unitPriceCents"))?,
             None,
             None,
-            None,
+            Some(
+                item.unit_cost_cents
+                    .ok_or_else(|| AppError::validation("A charge must include unitCostCents"))?,
+            ),
             Vec::new(),
             0,
         ),
