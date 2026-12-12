@@ -711,6 +711,15 @@ pub(crate) struct PreparedExpense {
 }
 
 impl PreparedExpense {
+    /// Sets the reference once it is known, for a caller that checks the expense before the
+    /// record it refers to is numbered.
+    pub(crate) fn set_reference_no(&mut self, reference_no: &str) {
+        self.expense.reference_no = Some(reference_no.to_string());
+        if let Some(payment) = &mut self.payment {
+            payment.reference_no = Some(reference_no.to_string());
+        }
+    }
+
     /// The key of the payment row, when the expense is paid in full on entry.
     pub(crate) fn payment_key(&self) -> Option<&str> {
         self.payment.as_ref().map(|p| p.key.as_str())

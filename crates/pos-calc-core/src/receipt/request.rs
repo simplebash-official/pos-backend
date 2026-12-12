@@ -21,8 +21,8 @@ pub struct CalcLine {
     /// 0 while nothing is typed.
     pub cost_cents: i64,
     pub pricing_mode: PricingMode,
-    /// The typed price; only used in `price` mode. 0 while nothing is typed.
-    pub selling_price_cents: i64,
+    /// The typed price; only used in `price` mode. `None` while the box is empty; 0 is free.
+    pub selling_price_cents: Option<i64>,
     /// Per mille (255 is 25.5%); only used in `margin` mode.
     pub margin_tenths: Option<i64>,
     /// Only used in `margin` mode; 1 means no rounding.

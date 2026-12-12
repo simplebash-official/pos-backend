@@ -1,3 +1,4 @@
+mod charge_costs;
 mod charges;
 #[path = "../common/mod.rs"]
 mod common;

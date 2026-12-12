@@ -73,7 +73,7 @@ fn receipt_request() -> Value {
         "supplierKey": "sup_1", "referenceNo": "INV-1", "date": "2026-10-26",
         "lines": [
             { "productKey": "prod_a", "serialized": false, "quantity": 10, "costMode": "unit",
-              "costCents": 5000, "pricingMode": "margin", "sellingPriceCents": 0,
+              "costCents": 5000, "pricingMode": "margin", "sellingPriceCents": null,
               "marginTenths": 250, "stepCents": 100, "serialNumbers": [] },
             { "productKey": "prod_b", "serialized": false, "quantity": 3, "costMode": "lot",
               "costCents": 1000, "pricingMode": "price", "sellingPriceCents": 500,

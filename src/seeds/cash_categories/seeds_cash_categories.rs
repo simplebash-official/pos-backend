@@ -48,6 +48,8 @@ pub const SYSTEM_CATEGORIES: &[(CashMovementType, &str, ReportGroup)] = &[
     // Paid to a courier or agent while receiving stock: stock cost, so not an operating expense.
     (T::PettyExpense, "Stock charges", G::Purchases),
     (T::PettyExpense, "Other", G::OperatingExpense),
+    // What a one-time charge cost, paid at the till: the sale line already counts it as cost.
+    (T::PettyExpense, "One-time charge costs", G::Purchases),
     (T::ShopSupplies, "Other", G::OperatingExpense),
     (T::RentAndBills, "Shop rent", G::OperatingExpense),
     (T::RentAndBills, "Electricity", G::OperatingExpense),

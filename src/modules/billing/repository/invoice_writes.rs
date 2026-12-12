@@ -4,6 +4,8 @@ use super::billing_shared::invoices;
 use super::invoice_lookups::find_invoice_by_id;
 use crate::clients::db::Db;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex, now_utc_iso};
+use crate::clients::uow::Backend;
+use crate::clients::uow::Unit;
 use crate::core::error::AppResult;
 use crate::modules::billing::model::InvoiceDocument;
 
@@ -11,12 +13,13 @@ use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{Document, doc};
 
 pub(crate) async fn insert_invoice(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     mut document: InvoiceDocument,
 ) -> AppResult<InvoiceDocument> {
-    match db {
-        Db::Mongo(db) => {
-            let result = invoices(db).insert_one(&document).await?;
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let result = invoices(db).insert_one_in(&document, session).await?;
             document.id = Some(
                 result
                     .inserted_id
@@ -25,7 +28,7 @@ pub(crate) async fn insert_invoice(
             );
             Ok(document)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id = document
                 .id
                 .map(|oid| oid.to_hex())
@@ -106,7 +109,7 @@ pub(crate) async fn insert_invoice(
             .bind(&created_at_iso)
             .bind(&updated_at_iso)
             .bind(&document.updated_by_device)
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
 
             document.id = ObjectId::parse_str(&id).ok();

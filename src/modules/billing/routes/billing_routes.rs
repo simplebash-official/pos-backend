@@ -5,6 +5,7 @@ use crate::core::middleware::auth::{AdminUser, CurrentUser};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::core::utils::module_status_response;
 use crate::domain::ModuleStatusResponse;
+use crate::domain::billing::ChargeCostPayment;
 use crate::domain::billing::{
     BillingStats, CompleteSaleResponse, CreateCreditNoteRequest, CreateSaleRequest, CreditNote,
     CreditNoteListQuery, CreditNoteListResponse, Invoice, InvoiceListQuery, InvoiceListResponse,
@@ -73,7 +74,24 @@ pub(super) async fn complete_sale(
     {
         user.require_permission(perm::WARRANTIES_ADJUST_AT_SALE)?;
     }
-    let response = sale::complete_sale(&state.db, body, user.user_id, device_id.0).await?;
+    let payments = || {
+        body.items
+            .iter()
+            .filter_map(|item| item.cost_payment.as_ref())
+    };
+    if payments().any(|payment| matches!(payment, ChargeCostPayment::Drawer { .. })) {
+        user.require_permission(perm::CASH_MOVEMENTS_CREATE)?;
+    }
+    if payments().any(|payment| {
+        !matches!(
+            payment,
+            ChargeCostPayment::Drawer { .. } | ChargeCostPayment::AlreadyPaid
+        )
+    }) {
+        user.require_permission(perm::EXPENSES_MANAGE)?;
+    }
+    let caller = user.approval_caller(&state.db).await?;
+    let response = sale::complete_sale(&state.db, body, caller, device_id.0).await?;
     state.reports_engine.invalidate_active();
     Ok(Json(ApiResponse::success(
         response,

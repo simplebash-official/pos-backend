@@ -55,8 +55,13 @@ pub struct CreateSaleItemRequest {
     /// Discount allocated directly to this line item in cents.
     pub discount_cents: i64,
     /// Line type: `"retail"`, `"repair"`, `"print"`, or `"charge"` (a one-time charge: a name,
-    /// a price and a quantity, with no stock behind it).
+    /// a price, a cost and a quantity, with no stock behind it).
     pub source_type: String,
+    /// What one unit of a one-time charge cost the shop, in cents. Required on a charge (`0` for
+    /// a charge that cost nothing), refused on every other line.
+    pub unit_cost_cents: Option<i64>,
+    /// How a charge's cost was paid. Required when `unitCostCents` is above 0, refused otherwise.
+    pub cost_payment: Option<ChargeCostPayment>,
     /// Ticket key if checking out a completed repair or print job.
     pub source_ticket_key: Option<String>,
     /// Employee assigned to the job if applicable.
@@ -75,6 +80,39 @@ pub struct CreateSaleItemRequest {
     /// The key of the job's own customer, confirming that the job is billed to someone else
     /// (or to a walk-in). Required on such a repair or print line, refused on every other line.
     pub confirmed_job_customer_key: Option<String>,
+}
+
+/// How the cost of a one-time charge was paid. The payment is saved with the invoice.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(tag = "paidFrom", rename_all = "snake_case")]
+pub enum ChargeCostPayment {
+    /// Cash out of the register drawer.
+    #[serde(rename_all = "camelCase")]
+    Drawer {
+        /// The register the drawer belongs to.
+        terminal_id: String,
+    },
+    /// Cash that did not come from the drawer.
+    Cash,
+    Bank,
+    Card,
+    Online,
+    /// A bill still to be paid.
+    #[serde(rename_all = "camelCase")]
+    Unpaid {
+        /// `YYYY-MM-DD`.
+        due_date: Option<String>,
+    },
+    /// Paid earlier, or nothing to record: the cost only counts against profit.
+    AlreadyPaid,
+}
+
+/// A manager's approval for cash a sale's charge costs take out of the drawer.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CostApproval {
+    pub manager_pin: String,
+    pub override_reason: Option<String>,
 }
 
 /// What billing a repair or print job does to its status. Either way the job is marked as billed
@@ -136,4 +174,6 @@ pub struct CreateSaleRequest {
     pub document_selection: Option<String>,
     /// Quotation key if this sale fulfills a quotation.
     pub quotation_key: Option<String>,
+    /// Approval for charge costs paid from the drawer, when a payment needs one.
+    pub cost_approval: Option<CostApproval>,
 }

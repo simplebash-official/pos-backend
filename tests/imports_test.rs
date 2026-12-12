@@ -156,7 +156,7 @@ async fn imports_process_valid_inventory_rows_and_record_batch() {
                 "name": item_2,
                 "category": cat_name,
                 "subcategory": subcat_name,
-                "sellingPrice": 2200,
+                "sellingPrice": 0,
                 "costPrice": 1100,
                 "stockQuantity": 0,
                 "minStockThreshold": 2
