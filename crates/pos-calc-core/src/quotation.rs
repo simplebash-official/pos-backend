@@ -62,7 +62,8 @@ pub struct CalcQuotationLine {
     /// The form line's id, echoed in its answer.
     pub key: String,
     pub name: String,
-    pub unit_price_cents: i64,
+    /// `None` while the price box is empty; 0 is a free line.
+    pub unit_price_cents: Option<i64>,
     pub quantity: i64,
     pub discount: Option<CalcQuotationLineDiscount>,
 }
@@ -119,6 +120,7 @@ pub enum QuotationBlockerCode {
     CustomerMissing,
     NoLines,
     NameMissing,
+    PriceMissing,
     QuantityInvalid,
     OrderDiscountNegative,
     OrderDiscountOver100,
@@ -145,6 +147,7 @@ pub struct QuotationBlocker {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "tsify", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct CalcQuotationReply {
+    /// The priced lines, in form order; a line without a price has no figures yet.
     pub lines: Vec<CalcQuotationLineReply>,
     /// Price times quantity over all lines, before any discount.
     pub gross_subtotal_cents: i64,
@@ -188,7 +191,9 @@ pub fn compute(req: &CalcQuotationRequest, today: NaiveDate) -> CalcResult<CalcQ
         return Err(CalcError::validation("There are too many lines"));
     }
     for line in &req.lines {
-        if !(0..=MAX_CENTS).contains(&line.unit_price_cents)
+        if line
+            .unit_price_cents
+            .is_some_and(|cents| !(0..=MAX_CENTS).contains(&cents))
             || !(0..=MAX_QUANTITY).contains(&line.quantity)
         {
             return Err(CalcError::validation("An amount or count is out of range"));
@@ -206,13 +211,16 @@ pub fn compute(req: &CalcQuotationRequest, today: NaiveDate) -> CalcResult<CalcQ
     }
 
     let mut cart = Vec::with_capacity(req.lines.len());
-    let mut discounts = Vec::with_capacity(req.lines.len());
+    let mut priced = Vec::with_capacity(req.lines.len());
     for line in &req.lines {
-        let gross = line_totals(line.unit_price_cents, line.quantity, 0)?.gross_cents;
+        let Some(unit_price_cents) = line.unit_price_cents else {
+            continue;
+        };
+        let gross = line_totals(unit_price_cents, line.quantity, 0)?.gross_cents;
         let cents = line_discount_cents(line, gross);
-        discounts.push(cents);
+        priced.push(line);
         cart.push(CartLine {
-            unit_price_cents: line.unit_price_cents,
+            unit_price_cents,
             quantity: line.quantity,
             discount: LineDiscount::Fixed(cents),
             source: LineSource::Retail,
@@ -242,6 +250,8 @@ pub fn compute(req: &CalcQuotationRequest, today: NaiveDate) -> CalcResult<CalcQ
     for (index, line) in req.lines.iter().enumerate() {
         if line.name.trim().is_empty() {
             block(QuotationBlockerCode::NameMissing, Some(index));
+        } else if line.unit_price_cents.is_none() {
+            block(QuotationBlockerCode::PriceMissing, Some(index));
         } else if line.quantity < 1 {
             block(QuotationBlockerCode::QuantityInvalid, Some(index));
         }
@@ -263,8 +273,7 @@ pub fn compute(req: &CalcQuotationRequest, today: NaiveDate) -> CalcResult<CalcQ
     }
 
     Ok(CalcQuotationReply {
-        lines: req
-            .lines
+        lines: priced
             .iter()
             .zip(&totals.lines)
             .map(|(line, t)| CalcQuotationLineReply {

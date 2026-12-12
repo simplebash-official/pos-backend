@@ -550,3 +550,48 @@ async fn cancel_once_then_conflict() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_product_priced_zero_can_be_quoted_for_free() {
+    let ctx = setup().await;
+    let tok = token(&ctx.config, Role::Admin);
+    let (_, cat) = call(
+        &ctx.router,
+        "POST",
+        "/api/inventory/categories",
+        Some(json!({ "name": "Gifts", "icon": "devices", "color": "blue" })),
+        &tok,
+    )
+    .await;
+    let category_key = cat["data"]["key"].as_str().expect("a category key");
+    let (_, sub) = call(
+        &ctx.router,
+        "POST",
+        &format!("/api/inventory/categories/{category_key}/subcategories"),
+        Some(json!({ "name": "Free" })),
+        &tok,
+    )
+    .await;
+    let (status, product) = call(
+        &ctx.router,
+        "POST",
+        "/api/inventory/products",
+        Some(json!({
+            "name": "Sticker", "categoryKey": category_key,
+            "subcategoryKey": sub["data"]["subcategories"][0]["key"],
+            "warranty": { "coverage": { "kind": "none" } }, "minStockThreshold": 1,
+            "openingStock": { "quantity": 5, "unitCostCents": 100, "sellingPriceCents": 0 }
+        })),
+        &tok,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{product}");
+
+    let mut body = valid_body();
+    body["items"] = json!([{
+        "productKey": product["data"]["key"], "sellingPriceCents": 0, "quantity": 2
+    }]);
+    let (status, quotation) = create(&ctx.router, &tok, body).await;
+    assert_eq!(status, StatusCode::OK, "{quotation}");
+    assert_eq!(quotation["data"]["totalCents"], 0);
+}

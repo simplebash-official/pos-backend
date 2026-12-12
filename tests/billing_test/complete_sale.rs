@@ -736,7 +736,7 @@ async fn complete_sale_refuses_a_malformed_charge_line() {
         ("no name", json!({ "name": null })),
         ("blank name", json!({ "name": "   " })),
         ("no price", json!({ "unitPriceCents": null })),
-        ("zero price", json!({ "unitPriceCents": 0 })),
+        ("a negative price", json!({ "unitPriceCents": -1 })),
         ("zero quantity", json!({ "quantity": 0 })),
         ("a product", json!({ "productKey": product_key })),
         ("a price tier", json!({ "sellingPriceCents": price })),

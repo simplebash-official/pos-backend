@@ -916,9 +916,9 @@ fn validate_item_kind(
             None => Ok(()),
         };
     }
-    if !service_price_cents.is_some_and(|price| price > 0) {
+    if !service_price_cents.is_some_and(|price| price >= 0) {
         return Err(AppError::validation(
-            "A service item needs a selling price greater than 0",
+            "A service item needs a selling price of 0 or more",
         ));
     }
     if min_stock_threshold.is_some() || is_serialized || warranty.is_covered() {

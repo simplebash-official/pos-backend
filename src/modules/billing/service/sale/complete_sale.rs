@@ -66,9 +66,9 @@ fn validate_charge_item(item: &CreateSaleItemRequest) -> AppResult<()> {
             "A charge that cost nothing has no payment",
         ));
     }
-    if item.unit_price_cents.is_none_or(|price| price < 1) {
+    if item.unit_price_cents.is_none_or(|price| price < 0) {
         return Err(AppError::validation(
-            "A charge must include unitPriceCents greater than 0",
+            "A charge must include unitPriceCents of 0 or more",
         ));
     }
     if item.product_key.is_some()
@@ -180,6 +180,29 @@ fn validate_sale_request(body: &CreateSaleRequest) -> AppResult<()> {
     }
     if body.staff.cashier_name.trim().is_empty() {
         return Err(AppError::validation("staff.cashierName is required"));
+    }
+    Ok(())
+}
+
+/// A bill whose total is 0 is given away: it is recorded as cash, not on credit, with no money
+/// handed over and no card or split details.
+fn check_free_sale(body: &CreateSaleRequest, total_cents: i64) -> AppResult<()> {
+    let payment = &body.payment;
+    let takes_money = payment.payment_method != "cash"
+        || payment.is_credit
+        || payment
+            .amount_received_cents
+            .is_some_and(|cents| cents != 0)
+        || payment
+            .split_payments
+            .as_ref()
+            .is_some_and(|legs| !legs.is_empty())
+        || payment.card_last4.is_some()
+        || payment.card_ref.is_some();
+    if total_cents == 0 && takes_money {
+        return Err(AppError::validation(
+            "A free bill takes no money: send it as cash with no amount, card or credit details",
+        ));
     }
     Ok(())
 }
@@ -614,6 +637,7 @@ pub async fn complete_sale(
         // subtotal/discount/total/change are calculated via the authoritative calculation engine.
         let (subtotal_cents, discount_type, discount_value, discount_cents, total_cents) =
             calculations::compute_sale_totals(&resolved_items, body.pricing_adjustments.as_ref());
+        check_free_sale(&body, total_cents)?;
         let change_due_cents =
             calculations::compute_change_due(body.payment.amount_received_cents, total_cents);
 
@@ -754,7 +778,7 @@ pub async fn complete_sale(
         let mut warnings: Vec<String> = Vec::new();
 
         let mut payment_documents = Vec::new();
-        if !body.payment.is_credit {
+        if !body.payment.is_credit && total_cents > 0 {
             // Matches the mock's simplicity (`mockInvoices.ts::createInvoice`):
             // a non-credit sale is fully paid at completion, regardless of the
             // tendered/change breakdown recorded for display.

@@ -342,12 +342,12 @@ pub(crate) async fn process_inventory_import(
                 "retail_price",
             ],
         ) {
-            Ok(Some(cents)) if cents > 0 => cents,
+            Ok(Some(cents)) if cents >= 0 => cents,
             Ok(Some(cents)) => {
                 errors.push(ImportRowError {
                     row_number,
                     field: Some("sellingPrice".to_string()),
-                    message: "Selling price must be greater than 0".to_string(),
+                    message: "Selling price cannot be negative".to_string(),
                     raw_value: Some(cents.to_string()),
                 });
                 failed_count += 1;

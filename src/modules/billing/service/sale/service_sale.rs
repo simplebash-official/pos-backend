@@ -403,8 +403,21 @@ pub(crate) async fn resolve_sale_item(
         }
     };
 
+    if unit_price_cents < 0 {
+        return Err(AppError::validation(format!(
+            "'{name}' cannot have a price below 0"
+        )));
+    }
     // A job's own discount and the cashier's extra both come off its price.
     let discount_cents = item.discount_cents + included_discount_cents;
+    let gross_cents = unit_price_cents
+        .checked_mul(item.quantity)
+        .ok_or_else(|| AppError::validation(format!("'{name}' total is too large")))?;
+    if discount_cents > gross_cents {
+        return Err(AppError::validation(format!(
+            "The discount on '{name}' cannot be more than its price"
+        )));
+    }
     let total_cents =
         calculations::compute_line_total(unit_price_cents, item.quantity, discount_cents);
 

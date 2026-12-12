@@ -715,6 +715,7 @@ pub async fn create_credit_note(
                 }
 
                 let unit_price_cents = calculations::returned_unit_price_cents(
+                    invoice.total_cents,
                     inv_item.total_cents,
                     inv_item.quantity,
                     inv_item.unit_price_cents,

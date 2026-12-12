@@ -34,8 +34,8 @@ pub struct CalcReceiptLineReply {
     pub cost_as_unit_cents: Option<i64>,
     /// The cost as the whole-lot price.
     pub cost_as_lot_cents: i64,
-    /// The selling price each that will be saved; 0 while it cannot be worked out yet.
-    pub selling_price_cents: i64,
+    /// The selling price each that will be saved; `None` while it cannot be worked out yet.
+    pub selling_price_cents: Option<i64>,
     /// In margin mode: the price the margin alone asks for, before rounding up.
     pub price_without_rounding_cents: Option<i64>,
     /// True when rounding up moved the price above what the margin alone asks for.

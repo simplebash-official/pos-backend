@@ -115,15 +115,9 @@ async fn resolve_item(db: &Db, line: CreateQuotationItem) -> AppResult<Quotation
                     product.name
                 ))
             })?;
-            if price <= 0 {
-                return Err(AppError::validation(format!(
-                    "Item '{}' needs a price",
-                    product.name
-                )));
-            }
             // A quotation never touches stock. If the product has in-stock
             // tiers, it must match one of them; if out of stock, any valid
-            // positive price is allowed.
+            // price is allowed.
             if !product.price_tiers.is_empty()
                 && !product
                     .price_tiers

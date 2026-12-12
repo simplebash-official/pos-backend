@@ -383,14 +383,17 @@ pub fn quick_tender_suggestions(total_cents: i64) -> Vec<i64> {
 
 /// What one unit of a returned invoice line is worth back: the line's net total (after its
 /// discount) divided by the units sold, to the whole cent below. A line with no units sold falls
-/// back to its listed unit price.
+/// back to its listed unit price. A bill whose total is 0 charged nothing, so it returns nothing.
 #[must_use]
 pub fn returned_unit_price_cents(
+    invoice_total_cents: i64,
     line_total_cents: i64,
     quantity_sold: i64,
     unit_price_cents: i64,
 ) -> i64 {
-    if quantity_sold > 0 {
+    if invoice_total_cents == 0 {
+        0
+    } else if quantity_sold > 0 {
         line_total_cents / quantity_sold
     } else {
         unit_price_cents
@@ -547,9 +550,14 @@ mod tests {
 
     #[test]
     fn a_returned_unit_is_worth_the_net_line_total_over_the_units_sold() {
-        assert_eq!(returned_unit_price_cents(1000, 3, 400), 333);
-        assert_eq!(returned_unit_price_cents(900, 3, 400), 300);
-        assert_eq!(returned_unit_price_cents(0, 0, 400), 400);
+        assert_eq!(returned_unit_price_cents(1000, 1000, 3, 400), 333);
+        assert_eq!(returned_unit_price_cents(900, 900, 3, 400), 300);
+        assert_eq!(returned_unit_price_cents(400, 0, 0, 400), 400);
+        assert_eq!(
+            returned_unit_price_cents(0, 900, 3, 400),
+            0,
+            "nothing was charged, so nothing is returned"
+        );
     }
 
     #[test]

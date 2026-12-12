@@ -829,3 +829,51 @@ async fn charge_line_is_refunded_without_touching_stock_and_voids_cleanly() {
         "a charge has nothing to put back, so no warning: {body}"
     );
 }
+
+/// A whole-bill discount of 100% leaves the lines their prices, but nothing was charged.
+#[tokio::test]
+async fn returning_from_a_free_bill_gives_nothing_back() {
+    let app = common::spawn_app().await;
+    let token = staff_token(&app.config);
+    let sale = json!({
+        "staff": { "cashierName": "Cashier Alice" },
+        "items": [{
+            "name": "Delivery fee", "unitPriceCents": 1500, "unitCostCents": 0,
+            "quantity": 2, "discountCents": 0, "sourceType": "charge"
+        }],
+        "pricingAdjustments": { "discountType": "percentage", "discountValue": 100.0 },
+        "payment": { "paymentMethod": "cash", "isCredit": false },
+        "shopProfileSnapshot": { "tradingName": "Tech Shop" }
+    });
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/billing/sales",
+        Some(sale),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "Body: {body}");
+    assert_eq!(body["data"]["invoice"]["totalCents"], 0);
+
+    let refund = json!({
+        "invoiceKey": body["data"]["invoice"]["key"],
+        "returnedItems": [{
+            "name": "Delivery fee", "quantity": 1, "reason": "defective",
+            "condition": "resalable"
+        }],
+        "paymentMethod": "cash"
+    });
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/billing/credit-notes",
+        Some(refund),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "Body: {body}");
+    assert_eq!(body["data"]["returnSubtotalCents"], 0);
+    assert_eq!(body["data"]["refundCashCents"], 0);
+    assert_eq!(body["data"]["balanceReductionCents"], 0);
+}
