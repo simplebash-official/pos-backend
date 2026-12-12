@@ -12,7 +12,7 @@ fn line(quantity: i64, unit_cents: i64) -> CalcLine {
         cost_mode: CostMode::Unit,
         cost_cents: unit_cents,
         pricing_mode: PricingMode::Price,
-        selling_price_cents: 1,
+        selling_price_cents: Some(1),
         margin_tenths: None,
         step_cents: None,
         serial_numbers: vec![],
@@ -70,7 +70,7 @@ fn one_line_with_a_courier_charge_and_a_margin() {
     assert_eq!(l.goods_cents, 50_000);
     assert_eq!(l.landed_cents, 53_000);
     assert_eq!(l.unit_cost_cents, 5_300);
-    assert_eq!(l.selling_price_cents, 7_100);
+    assert_eq!(l.selling_price_cents, Some(7_100));
     assert_eq!(l.price_without_rounding_cents, Some(7_067));
     assert!(l.price_rounded_up);
     let m = l.margin.as_ref().unwrap();
@@ -207,4 +207,24 @@ fn out_of_range_input_is_refused() {
     req.lines[0].cost_cents = MAX_CENTS;
     req.lines[0].quantity = Some(MAX_QUANTITY);
     assert!(compute(&req).is_err());
+}
+
+#[test]
+fn a_typed_price_of_zero_is_a_free_line_and_an_empty_box_is_not() {
+    let mut free = line(2, 500);
+    free.selling_price_cents = Some(0);
+    let reply = compute(&request(vec![free], vec![])).expect("the receipt computes");
+    assert_eq!(reply.lines[0].selling_price_cents, Some(0));
+    assert!(reply.lines[0].margin.is_none(), "0 has no margin share");
+    assert!(reply.blockers.is_empty(), "{:?}", reply.blockers);
+
+    let mut empty = line(2, 500);
+    empty.selling_price_cents = None;
+    let reply = compute(&request(vec![empty], vec![])).expect("the receipt computes");
+    assert!(
+        reply
+            .blockers
+            .iter()
+            .any(|blocker| blocker.code == BlockerCode::PriceMissing)
+    );
 }

@@ -1,3 +1,5 @@
+use super::charge_cost::CostContext;
+use super::charge_cost::prepare_charge_costs;
 use super::job_customer;
 use super::service_sale::resolve_sale_items;
 use crate::clients::db::Db;
@@ -11,6 +13,7 @@ use crate::domain::billing::{
 };
 use crate::domain::inventory::{Product, StockMovementType};
 use crate::domain::sequences::ReserveSequenceRequest;
+use crate::domain::users::ApprovalCaller;
 use crate::domain::warranties::ProductWarranty;
 use crate::modules::billing::model::InvoiceDocument;
 use crate::modules::billing::repository;
@@ -24,9 +27,12 @@ const VALID_SOURCE_TYPES: &[&str] = &["retail", "repair", "print", "charge"];
 
 const VALID_DISCOUNT_TYPES: &[&str] = &["percentage", "fixed"];
 
-/// A one-time charge is a name, a price and a quantity and nothing else: it has no product,
-/// price tier, ticket, serial number or employee to resolve, so any of those on it is a client
-/// bug and is refused instead of ignored.
+/// The longest name of a charge: it also describes the expense its cost is filed under.
+const CHARGE_NAME_MAX: usize = 100;
+
+/// A one-time charge is a name, a price, a cost, a quantity and how the cost was paid: it has no
+/// product, price tier, ticket, serial number or employee to resolve, so any of those on it is a
+/// client bug and is refused instead of ignored.
 fn validate_charge_item(item: &CreateSaleItemRequest) -> AppResult<()> {
     if item
         .name
@@ -35,9 +41,34 @@ fn validate_charge_item(item: &CreateSaleItemRequest) -> AppResult<()> {
     {
         return Err(AppError::validation("A charge must include a name"));
     }
-    if item.unit_price_cents.is_none_or(|price| price < 1) {
+    if item
+        .name
+        .as_deref()
+        .is_some_and(|name| name.trim().chars().count() > CHARGE_NAME_MAX)
+    {
+        return Err(AppError::validation(format!(
+            "A charge's name must be at most {CHARGE_NAME_MAX} characters"
+        )));
+    }
+    let Some(unit_cost_cents) = item.unit_cost_cents else {
+        return Err(AppError::validation("A charge must include unitCostCents"));
+    };
+    if unit_cost_cents < 0 {
+        return Err(AppError::validation("A charge's cost cannot be negative"));
+    }
+    if unit_cost_cents > 0 && item.cost_payment.is_none() {
         return Err(AppError::validation(
-            "A charge must include unitPriceCents greater than 0",
+            "Say how the charge's cost was paid (costPayment)",
+        ));
+    }
+    if unit_cost_cents == 0 && item.cost_payment.is_some() {
+        return Err(AppError::validation(
+            "A charge that cost nothing has no payment",
+        ));
+    }
+    if item.unit_price_cents.is_none_or(|price| price < 0) {
+        return Err(AppError::validation(
+            "A charge must include unitPriceCents of 0 or more",
         ));
     }
     if item.product_key.is_some()
@@ -97,6 +128,10 @@ fn validate_sale_request(body: &CreateSaleRequest) -> AppResult<()> {
         }
         if item.source_type == "charge" {
             validate_charge_item(item)?;
+        } else if item.unit_cost_cents.is_some() || item.cost_payment.is_some() {
+            return Err(AppError::validation(
+                "Only a one-time charge can carry unitCostCents and costPayment",
+            ));
         }
         if item.quantity < 1 {
             return Err(AppError::validation(format!(
@@ -145,6 +180,29 @@ fn validate_sale_request(body: &CreateSaleRequest) -> AppResult<()> {
     }
     if body.staff.cashier_name.trim().is_empty() {
         return Err(AppError::validation("staff.cashierName is required"));
+    }
+    Ok(())
+}
+
+/// A bill whose total is 0 is given away: it is recorded as cash, not on credit, with no money
+/// handed over and no card or split details.
+fn check_free_sale(body: &CreateSaleRequest, total_cents: i64) -> AppResult<()> {
+    let payment = &body.payment;
+    let takes_money = payment.payment_method != "cash"
+        || payment.is_credit
+        || payment
+            .amount_received_cents
+            .is_some_and(|cents| cents != 0)
+        || payment
+            .split_payments
+            .as_ref()
+            .is_some_and(|legs| !legs.is_empty())
+        || payment.card_last4.is_some()
+        || payment.card_ref.is_some();
+    if total_cents == 0 && takes_money {
+        return Err(AppError::validation(
+            "A free bill takes no money: send it as cash with no amount, card or credit details",
+        ));
     }
     Ok(())
 }
@@ -486,15 +544,52 @@ async fn apply_line_item_side_effects(
     }
 }
 
+/// What the sale takes in as `(cash, card, online, left on credit)`.
+fn money_by_method(
+    body: &CreateSaleRequest,
+    total_cents: i64,
+    credit_deposit_cents: i64,
+) -> (i64, i64, i64, i64) {
+    if body.payment.is_credit {
+        let unpaid = total_cents - credit_deposit_cents;
+        return if body.payment.deposit_method.as_deref() == Some("card") {
+            (0, credit_deposit_cents, 0, unpaid)
+        } else {
+            (credit_deposit_cents, 0, 0, unpaid)
+        };
+    }
+    let (mut cash, mut card, mut online) = (0, 0, 0);
+    match &body.payment.split_payments {
+        Some(split) if body.payment.payment_method == "split" => {
+            for leg in split {
+                match leg.method.as_str() {
+                    "cash" => cash += leg.amount_cents,
+                    "card" => card += leg.amount_cents,
+                    "online" => online += leg.amount_cents,
+                    _ => {}
+                }
+            }
+        }
+        _ => match body.payment.payment_method.as_str() {
+            "cash" => cash += total_cents,
+            "card" => card += total_cents,
+            "online" => online += total_cents,
+            _ => {}
+        },
+    }
+    (cash, card, online, 0)
+}
+
 /// Completes the sale.
 pub async fn complete_sale(
     db: &Db,
     body: CreateSaleRequest,
-    cashier_id: String,
+    caller: ApprovalCaller,
     device_id: Option<String>,
 ) -> AppResult<CompleteSaleResponse> {
     crate::core::logging::domain::tracked("billing.sale_completed", async move {
         validate_sale_request(&body)?;
+        let cashier_id = caller.user_id.clone();
         let handovers: Vec<Option<Handover>> =
             body.items.iter().map(|item| item.handover).collect();
         let warranty_overrides = body
@@ -542,6 +637,7 @@ pub async fn complete_sale(
         // subtotal/discount/total/change are calculated via the authoritative calculation engine.
         let (subtotal_cents, discount_type, discount_value, discount_cents, total_cents) =
             calculations::compute_sale_totals(&resolved_items, body.pricing_adjustments.as_ref());
+        check_free_sale(&body, total_cents)?;
         let change_due_cents =
             calculations::compute_change_due(body.payment.amount_received_cents, total_cents);
 
@@ -570,6 +666,22 @@ pub async fn complete_sale(
             ),
             None => None,
         };
+
+        let (cash_delta, card_delta, online_delta, credit_delta) =
+            money_by_method(&body, total_cents, credit_deposit_cents);
+
+        let mut charge_costs = prepare_charge_costs(
+            db,
+            &body.items,
+            CostContext {
+                caller: &caller,
+                session_key: active_session_key.as_deref(),
+                cash_in_cents: cash_delta,
+                approval: body.cost_approval.as_ref(),
+                device_id: device_id.as_deref(),
+            },
+        )
+        .await?;
 
         let reservation = sequences::service::reserve_sequence(
             db,
@@ -652,11 +764,21 @@ pub async fn complete_sale(
         // From this point on, the sale is committed: nothing below reports
         // failure back to the cashier (D4) — every sub-step collects into
         // `warnings` instead.
-        let inserted_invoice = repository::insert_invoice(db, invoice_document).await?;
+        charge_costs.set_invoice_number(&invoice_document.invoice_number);
+        let inserted_invoice = if charge_costs.is_empty() {
+            repository::insert_invoice(db, invoice_document).await?
+        } else {
+            // The money a charge cost is saved with its invoice, or neither is.
+            let mut tx = db.begin().await?;
+            let inserted = repository::insert_invoice(&mut tx, invoice_document).await?;
+            charge_costs.write(&mut tx).await?;
+            tx.commit().await?;
+            inserted
+        };
         let mut warnings: Vec<String> = Vec::new();
 
         let mut payment_documents = Vec::new();
-        if !body.payment.is_credit {
+        if !body.payment.is_credit && total_cents > 0 {
             // Matches the mock's simplicity (`mockInvoices.ts::createInvoice`):
             // a non-credit sale is fully paid at completion, regardless of the
             // tendered/change breakdown recorded for display.
@@ -736,43 +858,6 @@ pub async fn complete_sale(
         }
 
         // Track payment breakdown against register session and cash drawer
-        let (cash_delta, card_delta, online_delta, credit_delta) = if !body.payment.is_credit {
-            let mut cash = 0i64;
-            let mut card = 0i64;
-            let mut online = 0i64;
-            match &body.payment.split_payments {
-                Some(split) if body.payment.payment_method == "split" => {
-                    for leg in split {
-                        match leg.method.as_str() {
-                            "cash" => cash += leg.amount_cents,
-                            "card" => card += leg.amount_cents,
-                            "online" => online += leg.amount_cents,
-                            _ => {}
-                        }
-                    }
-                }
-                _ => match body.payment.payment_method.as_str() {
-                    "cash" => cash += total_cents,
-                    "card" => card += total_cents,
-                    "online" => online += total_cents,
-                    _ => {}
-                },
-            }
-            (cash, card, online, 0i64)
-        } else {
-            let unpaid = total_cents - credit_deposit_cents;
-            let (cash, card) = if credit_deposit_cents > 0 {
-                if deposit_method == "card" {
-                    (0i64, credit_deposit_cents)
-                } else {
-                    (credit_deposit_cents, 0i64)
-                }
-            } else {
-                (0i64, 0i64)
-            };
-            (cash, card, 0i64, unpaid)
-        };
-
         if let (Some(sess_key), Some(owner)) = (&active_session_key, &active_session_owner) {
             if let Err(err) =
                 crate::modules::sessions::repository::sessions::increment_session_sales(

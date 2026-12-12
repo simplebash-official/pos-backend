@@ -17,7 +17,7 @@ fn line(
     CalcQuotationLine {
         key: key.into(),
         name: format!("Item {key}"),
-        unit_price_cents: unit,
+        unit_price_cents: Some(unit),
         quantity,
         discount,
     }
@@ -133,6 +133,31 @@ fn today_is_still_valid_and_out_of_range_input_is_refused() {
     let mut req = request(vec![line("a", 100, 1, None)]);
     req.valid_until = "2026-10-26".into();
     assert!(compute(&req, today()).unwrap().blockers.is_empty());
-    req.lines[0].unit_price_cents = -1;
+    req.lines[0].unit_price_cents = Some(-1);
     assert!(compute(&req, today()).is_err());
+}
+
+#[test]
+fn an_empty_price_blocks_and_a_price_of_zero_does_not() {
+    let mut req = request(vec![line("a", 500, 1, None), line("b", 0, 1, None)]);
+    let free = compute(&req, today()).expect("computes");
+    assert_eq!(free.total_cents, 500);
+    assert_eq!(free.lines.len(), 2);
+    assert!(
+        free.blockers
+            .iter()
+            .all(|b| b.code != QuotationBlockerCode::PriceMissing)
+    );
+
+    req.lines[0].unit_price_cents = None;
+    let empty = compute(&req, today()).expect("computes");
+    assert_eq!(empty.total_cents, 0);
+    let priced: Vec<&str> = empty.lines.iter().map(|l| l.key.as_str()).collect();
+    assert_eq!(priced, ["b"]);
+    assert!(
+        empty
+            .blockers
+            .iter()
+            .any(|b| b.code == QuotationBlockerCode::PriceMissing && b.line == Some(0))
+    );
 }

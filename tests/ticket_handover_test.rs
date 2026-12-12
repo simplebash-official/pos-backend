@@ -499,9 +499,21 @@ async fn hand_back_rules(app: &common::TestApp, shop: &Shop) {
     .await;
     assert_eq!(status, StatusCode::OK, "{created}");
     let free = text(&created["data"]["key"]);
-    let (status, sold) = shop
-        .bill(app, json!([line("repair", &free, Some("now"))]), false)
-        .await;
+    // A free bill takes no money, so no amount received is sent.
+    let mut free_bill = sale(
+        &shop.customer,
+        json!([line("repair", &free, Some("now"))]),
+        false,
+    );
+    free_bill["payment"] = json!({ "paymentMethod": "cash", "isCredit": false });
+    let (status, sold) = send(
+        app,
+        "POST",
+        "/api/billing/sales",
+        Some(free_bill),
+        &shop.staff,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{sold}");
     no_warnings(&sold);
     assert_eq!(sold["data"]["invoice"]["totalCents"], 0);
