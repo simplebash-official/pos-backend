@@ -18,6 +18,10 @@ pub const CATALOG_SORT_IDS: &[&str] = &[
     "sku_asc",
 ];
 
+/// Billing screen layouts a login can pick. Kept in sync with the frontend's
+/// `features/billing/lib/billingLayout.ts`; the backend only stores and validates the id.
+pub const BILLING_LAYOUT_IDS: &[&str] = &["classic", "counter"];
+
 /// Body for `POST /users`. Admin-provisioned only — there is no public
 /// self-registration endpoint, so `role` is always caller-supplied rather
 /// than defaulted.
@@ -98,6 +102,8 @@ impl std::str::FromStr for Role {
 pub struct UpdateMyPreferencesRequest {
     /// New billing catalog sort id; must be one of `CATALOG_SORT_IDS`.
     pub billing_catalog_sort: Option<String>,
+    /// New billing screen layout id; must be one of `BILLING_LAYOUT_IDS`.
+    pub billing_layout: Option<String>,
 }
 
 /// Body for `PATCH /users/{id}`. Every field optional so a client sends
@@ -195,6 +201,10 @@ pub struct UserPreferences {
     /// Last sort method picked on the billing catalog (one of `CATALOG_SORT_IDS`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub billing_catalog_sort: Option<String>,
+    /// Billing screen layout this login picked (one of `BILLING_LAYOUT_IDS`); unset until they
+    /// pick one, and the app asks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_layout: Option<String>,
 }
 
 /// Response for `GET /users`. Not paginated — a shop's staff roster is

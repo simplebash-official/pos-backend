@@ -978,6 +978,22 @@ CREATE TABLE IF NOT EXISTS print_frame_sizes (
 
 CREATE INDEX IF NOT EXISTS idx_print_frame_sizes_sync ON print_frame_sizes(updated_at, key);
 
+-- Bundles (`modules::bundles`): a shop-wide saved list of products and quantities, no prices.
+-- `items` is a JSON array of `{productKey, quantity}`. Deleted with `deleted_at`, never removed.
+CREATE TABLE IF NOT EXISTS bundles (
+    key TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    items JSON NOT NULL,
+    version INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    updated_by_device TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_bundles_sync ON bundles(updated_at, key);
+
 -- Shop notifications (`modules::notifications`): written once, removed after the retention
 -- window. The audience is `audience_type` ('everyone' | 'permission' | 'user') with the
 -- permission or user key in `audience_value`; a link is `link_path` + `link_label` or neither.

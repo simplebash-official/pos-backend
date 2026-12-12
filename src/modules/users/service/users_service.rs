@@ -5,8 +5,9 @@ use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::domain::employees::EmployeeLoginSummary;
 use crate::domain::users::{
-    ApprovalCaller, ApprovedBy, CATALOG_SORT_IDS, CreateUserRequest, ManagerApproval, Role,
-    UpdateMyPreferencesRequest, UpdateUserRequest, User, UserListQuery, UsersResponse,
+    ApprovalCaller, ApprovedBy, BILLING_LAYOUT_IDS, CATALOG_SORT_IDS, CreateUserRequest,
+    ManagerApproval, Role, UpdateMyPreferencesRequest, UpdateUserRequest, User, UserListQuery,
+    UsersResponse,
 };
 use crate::modules::employees;
 use crate::modules::users::model::UserDocument;
@@ -586,6 +587,13 @@ pub(crate) async fn update_own_preferences(
             "Unknown billing catalog sort '{sort}'"
         )));
     }
+    if let Some(layout) = changes.billing_layout.as_deref()
+        && !BILLING_LAYOUT_IDS.contains(&layout)
+    {
+        return Err(AppError::validation(format!(
+            "Unknown billing screen layout '{layout}'"
+        )));
+    }
 
     let existing = repository::find_user_by_id(db, id)
         .await?
@@ -594,6 +602,9 @@ pub(crate) async fn update_own_preferences(
     let mut merged = existing.preferences.unwrap_or_default();
     if changes.billing_catalog_sort.is_some() {
         merged.billing_catalog_sort = changes.billing_catalog_sort;
+    }
+    if changes.billing_layout.is_some() {
+        merged.billing_layout = changes.billing_layout;
     }
     let preferences_doc = mongodb::bson::serialize_to_document(&merged)
         .map_err(|e| AppError::internal(format!("failed to encode preferences: {e}")))?;

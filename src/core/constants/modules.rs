@@ -26,6 +26,7 @@ pub const SYSTEM: &str = "system";
 pub const SETTINGS: &str = "settings";
 pub const TENANTS: &str = "tenants";
 pub const QUOTATIONS: &str = "quotations";
+pub const BUNDLES: &str = "bundles";
 pub const LABELS: &str = "labels";
 pub const SESSIONS: &str = "sessions";
 pub const CASH_CATEGORIES: &str = "cash_categories";

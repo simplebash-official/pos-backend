@@ -291,10 +291,12 @@ pub(crate) async fn hydrate(
         | "notification_reads" | "payees" | "cashCategories" | "cash_categories"
         | "recurringExpenses" | "recurring_expenses" | "incomes" | "accountOpenings"
         | "account_openings" | "balanceOpenings" | "balance_openings" | "advanceRecoveries"
-        | "advance_recoveries" | "attachments" | "cashSettings" | "cash_settings" => documents
-            .into_iter()
-            .map(stored_fields_to_json)
-            .collect::<AppResult<_>>()?,
+        | "advance_recoveries" | "attachments" | "cashSettings" | "cash_settings" | "bundles" => {
+            documents
+                .into_iter()
+                .map(stored_fields_to_json)
+                .collect::<AppResult<_>>()?
+        }
         "stockMovements" | "stock_movements" => {
             to_values(inventory_stock::hydrate_sync_documents(documents)?)?
         }

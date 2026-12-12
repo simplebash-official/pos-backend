@@ -53,7 +53,7 @@ Rules that keep it correct:
 - **Outdated desktop apps are held back, never refused with a 4xx.** `POST /devices/register`
   records the `appVersion` every agent sends; push, pull and snapshot answer
   `503 APP_UPDATE_REQUIRED` while a device's recorded version is missing or below
-  `cloud_store::MIN_DESKTOP_APP_VERSION` (1.45.0, which keeps how a job prints as one line; 1.40.0, the first app that records when a job was handed back; 1.38.0 was print jobs as items; 1.36.0 was the money ledgers and shop rules; 1.31.0 shared shop sessions; 1.24.0 lot-priced purchase lines and receipt charges; 1.23.0 supplier receipts; 1.14.0 stock batches). A 503 on
+  `cloud_store::MIN_DESKTOP_APP_VERSION` (1.47.0, which keeps a login's billing screen layout in `preferences.billingLayout`; 1.45.0 kept how a job prints as one line; 1.40.0, the first app that records when a job was handed back; 1.38.0 was print jobs as items; 1.36.0 was the money ledgers and shop rules; 1.31.0 shared shop sessions; 1.24.0 lot-priced purchase lines and receipt charges; 1.23.0 supplier receipts; 1.14.0 stock batches). A 503 on
   purpose: shipped agents retry a 5xx and keep the change, but bisect a 4xx batch down to the
   refused change and drop it. Raise the minimum whenever the synced data shape changes in a way
   an older app would corrupt, and release that desktop version right after the cloud deploy.

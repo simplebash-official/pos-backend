@@ -543,6 +543,14 @@ pub fn index_specs(tenant_mode: TenantMode) -> Vec<IndexSpec> {
         doc! { "updated_at": 1, "key": 1 },
         false,
     );
+    // Bundles: listed whole and synced.
+    specs.add("bundles", "bundles_key_unique", doc! { "key": 1 }, true);
+    specs.add(
+        "bundles",
+        "bundles_sync",
+        doc! { "updated_at": 1, "key": 1 },
+        false,
+    );
     // Notifications: the history and bell read newest first; read marks are looked up per
     // notification (and unique per user).
     for (name, keys, unique) in [

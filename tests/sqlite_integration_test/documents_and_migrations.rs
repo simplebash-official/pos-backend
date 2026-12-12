@@ -479,7 +479,7 @@ async fn test_sqlite_product_sort_is_stable_and_preferences_are_per_login() {
         &ctx.router,
         "PATCH",
         "/api/auth/me/preferences",
-        Some(json!({ "billingCatalogSort": "price_desc" })),
+        Some(json!({ "billingCatalogSort": "price_desc", "billingLayout": "counter" })),
         &tokens[0],
     )
     .await;
@@ -489,6 +489,7 @@ async fn test_sqlite_product_sort_is_stable_and_preferences_are_per_login() {
         me_a["data"]["preferences"]["billingCatalogSort"],
         "price_desc"
     );
+    assert_eq!(me_a["data"]["preferences"]["billingLayout"], "counter");
     let (_, me_b) = send_authed(&ctx.router, "GET", "/api/auth/me", None, &tokens[1]).await;
     assert!(me_b["data"]["preferences"]["billingCatalogSort"].is_null());
 

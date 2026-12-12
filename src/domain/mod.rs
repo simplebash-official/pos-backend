@@ -8,6 +8,7 @@ pub mod auth;
 pub mod backup;
 pub mod balances;
 pub mod billing;
+pub mod bundles;
 pub mod cash_categories;
 pub mod cash_settings;
 pub mod customers;

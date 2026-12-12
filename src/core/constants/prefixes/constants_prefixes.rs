@@ -85,6 +85,9 @@ pub const PURCHASE_RECEIPT: &str = "prc";
 
 pub const QUOTATION: &str = "quo";
 
+/// A bundle: a saved list of products and quantities loaded into a sale.
+pub const BUNDLE: &str = "bnd";
+
 pub const RECEIPT_CHARGE: &str = "rchg";
 
 pub const RECEIPT_SETTLEMENT: &str = "rset";
