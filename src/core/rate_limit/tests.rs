@@ -23,10 +23,19 @@ fn blocks_after_max_failures_and_reset_clears_it() {
 
 #[test]
 fn an_expired_window_unblocks() {
-    let limiter = FailureLimiter::new(1, Duration::from_millis(20));
+    let window = Duration::from_secs(60);
+    let limiter = FailureLimiter::new(1, window);
     limiter.record_failure("k");
     assert!(limiter.check("k").is_err());
-    std::thread::sleep(Duration::from_millis(30));
+    // Ages the window instead of sleeping, so a slow machine cannot change the result.
+    let expired = Instant::now()
+        .checked_sub(window)
+        .expect("the clock is past one window");
+    limiter
+        .entries
+        .lock()
+        .expect("failure limiter mutex poisoned")
+        .insert("k".to_string(), (1, expired));
     assert!(limiter.check("k").is_ok());
     // A failure after expiry starts a new window at 1, which (max 1)
     // blocks again — the count did not carry over from the old window.
