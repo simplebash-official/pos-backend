@@ -13,6 +13,7 @@ pub mod middleware;
 pub mod openapi;
 pub mod rate_limit;
 pub mod response;
+pub mod secrets_match;
 pub mod sync_merge;
 pub mod sync_origin;
 #[cfg(any(test, feature = "sync-sim"))]

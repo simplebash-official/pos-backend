@@ -69,14 +69,19 @@ pub struct PrintJobItem {
 }
 
 impl PrintJobItem {
+    /// What was taken off this item; 0 for none.
+    #[must_use]
+    pub fn discount_cents(&self) -> i64 {
+        match &self.discount {
+            Some(discount) => discount.amount_cents,
+            None => 0,
+        }
+    }
+
     /// What the customer pays for this line: quantity times the price of one, less its discount.
     #[must_use]
     pub fn net_cents(&self) -> i64 {
-        let discount_cents = match &self.discount {
-            Some(discount) => discount.amount_cents,
-            None => 0,
-        };
-        self.quantity * self.unit_price_cents - discount_cents
+        self.quantity * self.unit_price_cents - self.discount_cents()
     }
 
     /// The line's money, as the totals are worked out from it.

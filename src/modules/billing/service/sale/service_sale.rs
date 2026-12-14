@@ -6,6 +6,7 @@ use crate::domain::billing::{
     CreateSaleItemRequest, Invoice, InvoiceItem, InvoiceStatus, VoidInvoiceRequest,
 };
 use crate::domain::inventory::{Product, StockMovementType};
+use crate::domain::print_jobs::PrintJobType;
 use crate::modules::billing::repository;
 use crate::modules::{customers, inventory, print_jobs, repairs, warranties};
 use mongodb::bson::{DateTime as BsonDateTime, doc};
@@ -106,6 +107,7 @@ pub(crate) async fn resolve_sale_item(
         unit_cost_cents,
         batch_allocations,
         included_discount_cents,
+        job_items,
     ) = match item.source_type.as_str() {
         "retail" => match &item.product_key {
             Some(product_key) => {
@@ -182,6 +184,7 @@ pub(crate) async fn resolve_sale_item(
                     )),
                     allocations,
                     0,
+                    None,
                 )
             }
             None => (
@@ -197,6 +200,7 @@ pub(crate) async fn resolve_sale_item(
                 None,
                 Vec::new(),
                 0,
+                None,
             ),
         },
         "repair" => match &item.source_ticket_key {
@@ -255,13 +259,11 @@ pub(crate) async fn resolve_sale_item(
                     )));
                 }
                 let ticket_discount_cents = ticket.discount_cents();
+                let job_items = ticket.billed_items();
                 (
                     match ticket.one_line {
                         Some(one_line) => one_line.name,
-                        None => item
-                            .name
-                            .clone()
-                            .unwrap_or_else(|| ticket.device_model.clone()),
+                        None => ticket.device_model,
                     },
                     None,
                     ticket.price_cents + ticket_discount_cents,
@@ -270,6 +272,7 @@ pub(crate) async fn resolve_sale_item(
                     Some(ticket.cost_cents / item.quantity.max(1)),
                     Vec::new(),
                     ticket_discount_cents,
+                    job_items,
                 )
             }
             None => (
@@ -289,6 +292,7 @@ pub(crate) async fn resolve_sale_item(
                 None,
                 Vec::new(),
                 0,
+                None,
             ),
         },
         "print" => match &item.source_ticket_key {
@@ -346,10 +350,21 @@ pub(crate) async fn resolve_sale_item(
                     )));
                 }
                 let ticket_discount_cents = ticket.discount_cents();
+                let job_items = ticket.billed_items();
                 (
                     match ticket.one_line {
                         Some(one_line) => one_line.name,
-                        None => item.name.clone().unwrap_or_else(|| ticket.job_type.clone()),
+                        None => ticket
+                            .job_type
+                            .parse::<PrintJobType>()
+                            .map_err(|_| {
+                                AppError::internal(format!(
+                                    "print job {} is stored with an unknown type `{}`",
+                                    ticket.ticket_number, ticket.job_type
+                                ))
+                            })?
+                            .bill_name()
+                            .to_string(),
                     },
                     None,
                     ticket.price_cents + ticket_discount_cents,
@@ -358,6 +373,7 @@ pub(crate) async fn resolve_sale_item(
                     Some(ticket.cost_cents),
                     Vec::new(),
                     ticket_discount_cents,
+                    job_items,
                 )
             }
             None => (
@@ -375,6 +391,7 @@ pub(crate) async fn resolve_sale_item(
                 None,
                 Vec::new(),
                 0,
+                None,
             ),
         },
         // A one-time charge: nothing to look up and no stock; its cost is what was typed.
@@ -395,6 +412,7 @@ pub(crate) async fn resolve_sale_item(
             ),
             Vec::new(),
             0,
+            None,
         ),
         other => {
             return Err(AppError::validation(format!(
@@ -434,6 +452,7 @@ pub(crate) async fn resolve_sale_item(
         source_ticket_key: item.source_ticket_key.clone(),
         source_ticket_number,
         assigned_employee_name,
+        job_items,
         returned_quantity: 0,
         serial_numbers: item.serial_numbers.clone().unwrap_or_default(),
         batch_allocations,

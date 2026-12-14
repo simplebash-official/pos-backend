@@ -44,13 +44,22 @@ fn line_note(warranty: &Warranty) -> AppResult<Value> {
         WarrantySourceType::Repair | WarrantySourceType::Print => warranty.item_name.clone(),
         WarrantySourceType::ProductSale => warranty.serial_number.clone().unwrap_or_default(),
     };
-    Ok(json!({
+    let mut note = json!({
         "number": warranty.warranty_number,
         "subject": subject,
         "coverageLabel": printed_coverage(warranty)?,
         "validUntil": printed_end(warranty)?,
         "terms": warranty.terms.clone().unwrap_or_default(),
-    }))
+    });
+    // The job item the warranty is for, so a design can print it under that item's row.
+    let job_item_key = warranty
+        .repair_item_key
+        .as_ref()
+        .or(warranty.print_job_item_key.as_ref());
+    if let Some(key) = job_item_key {
+        note["jobItemKey"] = json!(key);
+    }
+    Ok(note)
 }
 
 /// Puts each warranty under its line as `items[i].warranties` (left out on a line without

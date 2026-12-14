@@ -89,7 +89,7 @@ impl PrintJobDocument {
     /// Converts the stored document into the type the API returns.
     pub fn into_print_job(self) -> PrintJob {
         let is_overdue = compute_job_is_overdue(&self.status, self.promised_ready_at.as_deref());
-        PrintJob {
+        let mut job = PrintJob {
             id: self
                 .id
                 .expect("persisted print job document must have an id")
@@ -124,6 +124,9 @@ impl PrintJobDocument {
             version: self.version,
             deleted_at: self.deleted_at.map(|d| d.to_chrono()),
             updated_by_device: self.updated_by_device,
-        }
+            bill_items: None,
+        };
+        job.bill_items = job.billed_items();
+        job
     }
 }
