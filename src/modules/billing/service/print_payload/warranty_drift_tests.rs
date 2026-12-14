@@ -4,6 +4,7 @@
 use super::schema_drift_tests::{assert_matches_schema, cash_sale_invoice};
 use super::warranty_print::{add_line_warranties, build_warranty_card_data};
 use super::{build_a4_invoice_data, build_thermal_receipt_data};
+use crate::domain::billing::BilledJobItem;
 use crate::domain::warranties::{Warranty, WarrantyCardPaper};
 use serde_json::{Value, json};
 
@@ -90,6 +91,30 @@ fn line_warranties_print_under_their_lines_and_match_every_invoice_schema() {
     assert_eq!(repair["validUntil"], Value::Null);
     assert_eq!(repair["terms"], "");
 
+    assert_matches_schema("a4-invoice", &a4);
+    assert_matches_schema("thermal-receipt", &receipt);
+}
+
+#[test]
+fn an_itemised_job_line_and_its_row_warranty_match_every_invoice_schema() {
+    let mut invoice = cash_sale_invoice();
+    invoice.items[1].job_items = Some(vec![BilledJobItem {
+        key: "rit_screen".to_string(),
+        description: "Screen replacement".to_string(),
+        quantity: 1,
+        unit_price_cents: 90_000,
+        discount_cents: 5_000,
+    }]);
+    let row_warranty =
+        warranty(json!({"sourceType": "repair", "lineIndex": 1, "repairItemKey": "rit_screen"}));
+    let mut a4 = build_a4_invoice_data(&invoice, "ORIGINAL", false, 104_500);
+    add_line_warranties(&mut a4, std::slice::from_ref(&row_warranty)).expect("notes are added");
+    let mut receipt = build_thermal_receipt_data(&invoice, 58, 104_500);
+    add_line_warranties(&mut receipt, &[row_warranty]).expect("notes are added");
+
+    assert_eq!(a4["items"][1]["jobItems"][0]["unitPriceCents"], 90_000);
+    assert_eq!(a4["items"][1]["warranties"][0]["jobItemKey"], "rit_screen");
+    assert!(a4["items"][0].get("jobItems").is_none());
     assert_matches_schema("a4-invoice", &a4);
     assert_matches_schema("thermal-receipt", &receipt);
 }

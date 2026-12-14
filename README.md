@@ -125,7 +125,7 @@ and exits with the name of the first missing or invalid one.
 | `SEED_ADMIN_NAME`, `SEED_ADMIN_PASSWORD` | First admin account (its username is always `admin`) |
 | `INSTALLATION_ID`, `PLATFORM` | What this installation reports in its record and sync captures |
 | `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SEC` | Per-client bucket for every route |
-| `RATE_LIMIT_SENSITIVE_BURST`, `RATE_LIMIT_SENSITIVE_REFILL_PER_SEC` | Tighter bucket for `/api/auth`, `/api/system`, `/api/internal` (`429 RATE_LIMITED`) |
+| `RATE_LIMIT_SENSITIVE_BURST`, `RATE_LIMIT_SENSITIVE_REFILL_PER_SEC` | Tighter bucket for `/api/auth`, `/api/system`, `/api/internal` (`429 RATE_LIMITED`). An `/api/internal` call with the right `x-provision-secret` spends none of it, so our own services are held only to the general bucket |
 | `RATE_LIMIT_LIVE_BURST`, `RATE_LIMIT_LIVE_REFILL_PER_SEC` | Bucket for `/api/calc` |
 | `LOG_FILTER`, `LOG_FORMAT`, `LOG_BODY_CAP_BYTES`, `LOG_SQL`, `LOG_HTTP_BODIES` | Logging (`LOG_FORMAT=json` is used by the desktop app) |
 

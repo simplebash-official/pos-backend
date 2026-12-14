@@ -10,11 +10,13 @@
 //! atomic write (never edited), with `void_credit_note` as the only
 //! after-the-fact reversal.
 
+mod billed_job_item;
 mod credit_note;
 mod invoice;
 mod payment;
 mod sale;
 
+pub use billed_job_item::BilledJobItem;
 pub use credit_note::CreateCreditNoteItemRequest;
 pub use credit_note::CreateCreditNoteRequest;
 pub use credit_note::CreditNote;

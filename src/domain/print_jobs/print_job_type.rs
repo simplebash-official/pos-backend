@@ -44,6 +44,21 @@ impl PrintJobType {
         }
     }
 
+    /// What the work is called on the bill; the till's `BILL_NAMES` says the same.
+    #[must_use]
+    pub fn bill_name(self) -> &'static str {
+        match self {
+            Self::Mug => "Mug printing",
+            Self::TShirt => "T-shirt printing",
+            Self::Handbill => "Handbill printing",
+            Self::Banner => "Banner printing",
+            Self::PhotoFraming => "Photo & Framing",
+            Self::PhotoCopy => "Photo Copy",
+            Self::PrintOut => "Print Outs",
+            Self::Custom => "Custom printing",
+        }
+    }
+
     /// The name the shop and its customers read.
     #[must_use]
     pub fn title(self) -> &'static str {

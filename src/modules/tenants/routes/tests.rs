@@ -3,7 +3,7 @@ use super::tenants_routes::ShopActivityItem;
 use super::tenants_routes::ShopLoginItem;
 use super::tenants_routes::ShopLoginsResponse;
 use super::tenants_routes::ShopUserResponse;
-use super::tenants_routes::secrets_match;
+use crate::core::secrets_match::secrets_match;
 use crate::domain::users::Role;
 use chrono::Utc;
 

@@ -1,4 +1,5 @@
 use super::repair_item::{RepairItem, RepairItemInput, RepairKind};
+use crate::domain::billing::BilledJobItem;
 use crate::domain::inventory::present_or_null;
 use crate::domain::job_one_line::JobOneLine;
 use chrono::{DateTime, Utc};
@@ -147,9 +148,21 @@ pub struct Repair {
     /// Set when the customer reads one named line with one warranty instead of the items.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub one_line: Option<JobOneLine>,
+    /// The rows the bill will show, for the till; absent for a one-line job. Never stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bill_items: Option<Vec<BilledJobItem>>,
 }
 
 impl Repair {
+    /// The rows the bill shows under this job's line; `None` when it prints as one line.
+    #[must_use]
+    pub fn billed_items(&self) -> Option<Vec<BilledJobItem>> {
+        match self.one_line {
+            Some(_) => None,
+            None => Some(self.items.iter().map(BilledJobItem::from).collect()),
+        }
+    }
+
     /// All the item discounts together: what was taken off the price the items add up to.
     #[must_use]
     pub fn discount_cents(&self) -> i64 {

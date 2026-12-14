@@ -315,9 +315,10 @@ pub fn build_router(state: AppState) -> Router {
         // Inside CORS/trace so a 429 still carries CORS headers and is logged.
         // Inside CORS/trace so a 429 still carries CORS headers and is logged.
         .layer(axum::middleware::from_fn_with_state(
-            std::sync::Arc::new(crate::core::rate_limit::RequestLimits::new(
-                &state.config.rate_limits,
-            )),
+            std::sync::Arc::new(
+                crate::core::rate_limit::RequestLimits::new(&state.config.rate_limits)
+                    .with_provisioning(state.config.provisioning.clone()),
+            ),
             crate::core::rate_limit::limit_requests,
         ))
         .layer(cors)

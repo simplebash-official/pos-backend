@@ -97,6 +97,7 @@ fn seed_invoice(
             discount_cents: 0,
             total_cents: line_total_cents,
             unit_cost_cents: Some(unit_cost_cents),
+            job_items: None,
             source_type: "retail".to_string(),
             source_ticket_key: None,
             source_ticket_number: None,
