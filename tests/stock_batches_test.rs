@@ -196,7 +196,7 @@ impl Shop {
             Some(json!({
                 "staff": { "cashierName": "Cashier" },
                 "items": items,
-                "payment": { "paymentMethod": "cash", "isCredit": false },
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
                 "shopProfileSnapshot": { "name": "Batch Shop" },
             })),
             &self.admin,
@@ -336,7 +336,7 @@ async fn item_a_scenario(app: &common::TestApp) {
         Some(json!({
             "staff": { "cashierName": "Cashier" },
             "items": [{ "productKey": shop.product_key, "quantity": 1, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
                 "shopProfileSnapshot": { "name": "Batch Shop" },
         })),
         &shop.admin,

@@ -155,6 +155,8 @@ pub async fn generate_z_report(db: &Db, session_key: &str) -> AppResult<ZReportR
         pay_in_cents: session_doc.total_pay_in_cents,
         pay_out_cents: session_doc.total_pay_out_cents,
         cash_refunds_cents: session_doc.total_cash_refunds_cents,
+        cash_advances_cents: session_doc.total_cash_advances_cents,
+        cash_advance_refunds_cents: session_doc.total_cash_advance_refunds_cents,
         owner_withdrawals_cents: session_doc.total_owner_withdrawals_cents,
         cash_drops_cents: session_doc.total_cash_drops_cents,
         expected_cash_cents: expected_cash,
@@ -164,6 +166,7 @@ pub async fn generate_z_report(db: &Db, session_key: &str) -> AppResult<ZReportR
         safe_deposit_cents: session_doc.cash_drop_to_safe_cents.unwrap_or_default(),
     };
 
+    let advances = crate::modules::advances::service::session_totals(db, &session_doc.key).await?;
     let session = session_doc.into_register_session();
 
     Ok(ZReportResponse {
@@ -176,6 +179,7 @@ pub async fn generate_z_report(db: &Db, session_key: &str) -> AppResult<ZReportR
         payment_methods,
         cash_movements: movement::to_movements(db, session_movements).await?,
         movement_summary,
+        advances,
         cash_reconciliation,
         generated_at: Utc::now(),
     })

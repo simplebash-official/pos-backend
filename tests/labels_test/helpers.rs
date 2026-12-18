@@ -673,7 +673,7 @@ pub(crate) async fn scenario(app: &common::TestApp) {
                 "productKey": phone_key, "quantity": 1, "discountCents": 0,
                 "sourceType": "retail", "serialNumbers": [serial],
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 80_000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 80_000 },
             "shopProfileSnapshot": { "tradingName": "Label Shop" },
         })),
         &shop.admin,

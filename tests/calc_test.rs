@@ -158,7 +158,7 @@ fn checkout_request() -> Value {
         "orderDiscount": { "type": "percentage", "value": 7.5 },
         "payment": {
             "method": "cash", "tenderedCents": 5000, "splitLegsCents": [],
-            "customerBalanceCents": 0, "isCredit": false, "creditDepositCents": 0
+            "customerBalanceCents": 0, "isCredit": false, "creditDepositCents": 0, "advanceCents": 0
         }
     })
 }
@@ -184,6 +184,45 @@ async fn the_checkout_is_worked_out_on_the_server() {
     assert_eq!(data["items"][2]["discountCents"], 300);
     assert_eq!(data["items"][2]["key"], "line-3");
     golden("checkout", &request, data);
+}
+
+#[tokio::test]
+async fn an_advance_is_taken_off_what_is_left_to_pay() {
+    let app = common::spawn_app_sqlite().await;
+    let token = common::mint_token(
+        &app.config,
+        Some(Role::Staff),
+        roles::default_permissions(Role::Staff),
+    );
+    // The cart of `checkout_request` totals 6_373 cents.
+    let mut request = checkout_request();
+    request["payment"]["advanceCents"] = json!(2_000);
+    request["payment"]["tenderedCents"] = json!(5_000);
+    let (status, body) = post(&app, "/api/calc/checkout", &request, Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = &body["data"];
+    assert_eq!(data["totalCents"], 6_373);
+    assert_eq!(data["payment"]["advanceCents"], 2_000);
+    assert_eq!(data["payment"]["payableCents"], 4_373);
+    assert_eq!(data["payment"]["changeDueCents"], 627);
+    assert_eq!(data["payment"]["isFullyPaid"], true);
+    golden("checkout-advance", &request, data);
+
+    // An advance covering the whole bill leaves nothing to pay, and credit cannot be used.
+    request["payment"]["advanceCents"] = json!(6_373);
+    request["payment"]["tenderedCents"] = json!(0);
+    let (status, body) = post(&app, "/api/calc/checkout", &request, Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["payment"]["payableCents"], 0);
+    assert_eq!(body["data"]["payment"]["isFullyPaid"], true);
+    assert_eq!(body["data"]["payment"]["maxCreditDepositCents"], 0);
+
+    // More than the bill, or a negative amount, is refused.
+    for bad in [6_374, -1] {
+        request["payment"]["advanceCents"] = json!(bad);
+        let (status, _) = post(&app, "/api/calc/checkout", &request, Some(&token)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "advance {bad}");
+    }
 }
 
 #[tokio::test]

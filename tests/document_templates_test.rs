@@ -443,7 +443,7 @@ async fn make_sale(app: &common::TestApp, cashier: &str) -> String {
                 "discountCents": 0,
                 "sourceType": "retail",
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "TechFix Repairs" },
         })),
     )

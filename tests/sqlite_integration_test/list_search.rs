@@ -202,7 +202,7 @@ async fn sqlite_search_filters_the_sales_documents() {
             "items": [{ "name": "Screen Replacement", "quantity": 1, "discountCents": 0,
                         "sourceType": "repair", "sourceTicketKey": repair_key,
                         "handover": "now" }],
-            "payment": { "paymentMethod": "cash", "isCredit": true },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": true },
             "shopProfileSnapshot": { "tradingName": "TechFix Repairs" },
         });
         let (status, sold) = send_authed(
@@ -316,7 +316,7 @@ async fn sqlite_sorts_customers_by_every_offered_field() {
         "items": [{ "name": "Repair", "quantity": 1, "discountCents": 0,
                     "sourceType": "repair", "sourceTicketKey": repair_key,
                     "handover": "now" }],
-        "payment": { "paymentMethod": "cash", "isCredit": false,
+        "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false,
                      "amountReceivedCents": 5000 },
         "shopProfileSnapshot": { "tradingName": "TechFix Repairs" },
     });

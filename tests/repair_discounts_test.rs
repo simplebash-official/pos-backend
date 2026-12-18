@@ -100,7 +100,7 @@ fn sale(customer: &str, lines: Value) -> Value {
         "staff": { "cashierName": "Cashier Kamal" },
         "customer": { "customerKey": customer },
         "items": lines,
-        "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 10_000_000 },
+        "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 10_000_000 },
         "shopProfileSnapshot": { "tradingName": "Repair Test Shop" },
     })
 }

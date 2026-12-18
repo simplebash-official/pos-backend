@@ -45,7 +45,7 @@ fn sale(customer: &str, source_type: &str, ticket: &str, handover: &str) -> Valu
             "discountCents": 0, "handover": handover }],
         "customer": { "customerKey": customer },
         "pricingAdjustments": { "discountType": "fixed", "discountValue": 0 },
-        "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 44800 },
+        "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 44800 },
         "shopProfileSnapshot": { "tradingName": "TechFix" }
     })
 }

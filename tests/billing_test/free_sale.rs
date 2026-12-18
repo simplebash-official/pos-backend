@@ -75,7 +75,7 @@ async fn a_free_sale_refuses_anything_that_takes_money() {
             "split",
             json!({ "paymentMethod": "split", "splitPayments": [{ "method": "cash", "amountCents": 0 }] }),
         ),
-        ("credit", json!({ "isCredit": true })),
+        ("credit", json!({ "advances": [], "isCredit": true })),
         ("cash handed over", json!({ "amountReceivedCents": 500 })),
         ("card digits", json!({ "cardLast4": "1234" })),
     ];

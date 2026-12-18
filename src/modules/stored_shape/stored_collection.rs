@@ -1,5 +1,6 @@
 use super::stored_shape_probe::{Fault, probe};
 use crate::modules::accounts::model::AccountOpeningDocument;
+use crate::modules::advances::model::{AdvanceDocument, AdvanceSettlementDocument};
 use crate::modules::attachments::model::AttachmentDocument;
 use crate::modules::auth::model::LoginSessionDocument;
 use crate::modules::balances::model::AdvanceRecoveryDocument;
@@ -130,6 +131,8 @@ pub const STORED_COLLECTIONS: &[StoredCollection] = &[
     stored!("print_service_templates", PrintServiceDocument),
     stored!("print_frame_sizes", PrintFrameSizeDocument),
     stored!("bundles", BundleDocument),
+    stored!("advances", AdvanceDocument),
+    stored!("advance_settlements", AdvanceSettlementDocument),
     stored!("notifications", NotificationDocument),
     stored!("notification_reads", NotificationReadDocument),
 ];

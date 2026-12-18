@@ -57,7 +57,7 @@ async fn sqlite_lists_invoices_by_the_ticket_they_billed() {
                 "sourceTicketKey": ticket_keys[0],
                 "handover": "now",
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false,
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false,
                          "amountReceivedCents": 850000 },
             "shopProfileSnapshot": { "tradingName": "TechFix Repairs" },
         })),

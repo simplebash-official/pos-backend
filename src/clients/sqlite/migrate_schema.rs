@@ -134,6 +134,45 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
                 .await?;
         }
     }
+    // The two advance cash buckets arrived with customer advances.
+    let session_cols = table_columns(pool, "register_sessions").await?;
+    for column in [
+        "total_cash_advances_cents",
+        "total_cash_advance_refunds_cents",
+    ] {
+        if !session_cols.is_empty() && !session_cols.iter().any(|c| c == column) {
+            tracing::info!("Migrating 'register_sessions' table: adding '{column}' column");
+            pool.execute(
+                format!(
+                    "ALTER TABLE register_sessions ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+                )
+                .as_str(),
+            )
+            .await?;
+        }
+    }
+    // `invoices.advance_cents` arrived with applying a customer's advance to a bill.
+    let invoice_cols = table_columns(pool, "invoices").await?;
+    if !invoice_cols.is_empty() && !invoice_cols.iter().any(|c| c == "advance_cents") {
+        tracing::info!("Migrating 'invoices' table: adding 'advance_cents' column");
+        pool.execute("ALTER TABLE invoices ADD COLUMN advance_cents INTEGER NOT NULL DEFAULT 0")
+            .await?;
+    }
+    // `payments.advance_key` arrived with applying a customer's advance to a bill.
+    let payment_cols = table_columns(pool, "payments").await?;
+    if !payment_cols.is_empty() && !payment_cols.iter().any(|c| c == "advance_key") {
+        tracing::info!("Migrating 'payments' table: adding 'advance_key' column");
+        pool.execute("ALTER TABLE payments ADD COLUMN advance_key TEXT")
+            .await?;
+    }
+    // Created here, not in the schema file, because an older database has the table without the
+    // column until the step above has run.
+    if !payment_cols.is_empty() {
+        pool.execute(
+            "CREATE INDEX IF NOT EXISTS idx_payments_advance_key ON payments(advance_key)",
+        )
+        .await?;
+    }
     // `credit_notes.resolution` arrived with resolving a credit note held for inspection.
     let credit_note_cols = table_columns(pool, "credit_notes").await?;
     if !credit_note_cols.is_empty() && !credit_note_cols.iter().any(|c| c == "resolution") {

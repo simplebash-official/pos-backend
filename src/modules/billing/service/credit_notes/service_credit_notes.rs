@@ -36,11 +36,22 @@ pub(crate) fn hydrate_sync_documents(documents: Vec<Document>) -> AppResult<Vec<
 
 /// What an invoice has been paid so far, one entry per payment (method, cents), refunds being
 /// negative. The refund preview caps the cash refund at their sum and splits it across them.
+/// What an advance paid is listed under the way that advance was received, because that is how
+/// it is paid back.
 pub async fn invoice_payment_legs(db: &Db, invoice_key: &str) -> AppResult<Vec<(String, i64)>> {
-    Ok(repository::list_payments_for_invoice(db, invoice_key)
-        .await?
+    let payments = repository::list_payments_for_invoice(db, invoice_key).await?;
+    let advance_keys: Vec<String> = payments
+        .iter()
+        .filter_map(|p| p.advance_key.clone())
+        .collect();
+    let advance_methods =
+        crate::modules::advances::service::methods_of_advances(db, &advance_keys).await?;
+    Ok(payments
         .into_iter()
-        .map(|p| (p.payment_method, p.amount_cents))
+        .map(|p| match &p.advance_key {
+            Some(key) => (advance_methods[key].to_string(), p.amount_cents),
+            None => (p.payment_method, p.amount_cents),
+        })
         .collect())
 }
 
@@ -239,6 +250,7 @@ pub async fn void_credit_note(
                     version: 1,
                     created_at: now,
                     updated_at: now,
+                    advance_key: None,
                 };
                 if let Err(err) = repository::insert_payment(db, reversal).await {
                     tracing::warn!(payment_key, error = %err, "could not reverse credit note refund payment");

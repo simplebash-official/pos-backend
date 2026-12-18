@@ -1,3 +1,4 @@
+use super::advance_application;
 use super::charge_cost::CostContext;
 use super::charge_cost::prepare_charge_costs;
 use super::job_customer;
@@ -21,7 +22,7 @@ use crate::modules::{customers, inventory, print_jobs, repairs, sequences, warra
 use mongodb::bson::DateTime as BsonDateTime;
 use std::collections::{HashMap, HashSet};
 
-const VALID_PAYMENT_METHODS: &[&str] = &["cash", "card", "online", "split", "credit"];
+const VALID_PAYMENT_METHODS: &[&str] = &["cash", "card", "online", "split", "credit", "advance"];
 
 const VALID_SOURCE_TYPES: &[&str] = &["retail", "repair", "print", "charge"];
 
@@ -202,6 +203,40 @@ fn check_free_sale(body: &CreateSaleRequest, total_cents: i64) -> AppResult<()> 
     if total_cents == 0 && takes_money {
         return Err(AppError::validation(
             "A free bill takes no money: send it as cash with no amount, card or credit details",
+        ));
+    }
+    Ok(())
+}
+
+/// An advance and the rest of the payment must agree: when the advances cover the whole bill the
+/// method is `advance` with no other money, and `advance` is refused when they do not.
+fn check_advance_method(
+    body: &CreateSaleRequest,
+    advance_cents: i64,
+    payable_cents: i64,
+) -> AppResult<()> {
+    let payment = &body.payment;
+    let covers_everything = advance_cents > 0 && payable_cents == 0;
+    if payment.payment_method == "advance" {
+        let takes_other_money = payment.is_credit
+            || payment
+                .amount_received_cents
+                .is_some_and(|cents| cents != 0)
+            || payment
+                .split_payments
+                .as_ref()
+                .is_some_and(|legs| !legs.is_empty())
+            || payment.card_last4.is_some()
+            || payment.card_ref.is_some()
+            || payment.online_ref.is_some();
+        if !covers_everything || takes_other_money {
+            return Err(AppError::validation(
+                "Pay by advance only when the advances cover the whole bill, with no other money",
+            ));
+        }
+    } else if covers_everything {
+        return Err(AppError::validation(
+            "The advances cover the whole bill: send it as paid by advance",
         ));
     }
     Ok(())
@@ -547,11 +582,11 @@ async fn apply_line_item_side_effects(
 /// What the sale takes in as `(cash, card, online, left on credit)`.
 fn money_by_method(
     body: &CreateSaleRequest,
-    total_cents: i64,
+    payable_cents: i64,
     credit_deposit_cents: i64,
 ) -> (i64, i64, i64, i64) {
     if body.payment.is_credit {
-        let unpaid = total_cents - credit_deposit_cents;
+        let unpaid = payable_cents - credit_deposit_cents;
         return if body.payment.deposit_method.as_deref() == Some("card") {
             (0, credit_deposit_cents, 0, unpaid)
         } else {
@@ -571,9 +606,9 @@ fn money_by_method(
             }
         }
         _ => match body.payment.payment_method.as_str() {
-            "cash" => cash += total_cents,
-            "card" => card += total_cents,
-            "online" => online += total_cents,
+            "cash" => cash += payable_cents,
+            "card" => card += payable_cents,
+            "online" => online += payable_cents,
             _ => {}
         },
     }
@@ -638,16 +673,28 @@ pub async fn complete_sale(
         let (subtotal_cents, discount_type, discount_value, discount_cents, total_cents) =
             calculations::compute_sale_totals(&resolved_items, body.pricing_adjustments.as_ref());
         check_free_sale(&body, total_cents)?;
+
+        let applied_advances = advance_application::resolve(
+            db,
+            &body.payment.advances,
+            customer_key.as_deref(),
+            total_cents,
+        )
+        .await?;
+        let advance_cents = advance_application::covered_cents(&applied_advances);
+        // What is left once the advances have paid their part: the rest of the sale works on it.
+        let payable_cents = total_cents - advance_cents;
+        check_advance_method(&body, advance_cents, payable_cents)?;
         let change_due_cents =
-            calculations::compute_change_due(body.payment.amount_received_cents, total_cents);
+            calculations::compute_change_due(body.payment.amount_received_cents, payable_cents);
 
         // An up-front partial payment on a credit sale ("pay Rs 500 now, rest on
         // account"). `0` for a plain credit sale or any non-credit sale.
-        let credit_deposit_cents = resolve_credit_deposit(&body, total_cents)?;
+        let credit_deposit_cents = resolve_credit_deposit(&body, payable_cents)?;
 
         if body.payment.payment_method == "split" {
             let legs = body.payment.split_payments.as_deref().unwrap_or(&[]);
-            calculations::validate_split_payments(total_cents, legs)?;
+            calculations::validate_split_payments(payable_cents, legs)?;
         }
 
         // Resolve and lock-check the register session (rejects closed or mid-count closing shifts).
@@ -668,7 +715,7 @@ pub async fn complete_sale(
         };
 
         let (cash_delta, card_delta, online_delta, credit_delta) =
-            money_by_method(&body, total_cents, credit_deposit_cents);
+            money_by_method(&body, payable_cents, credit_deposit_cents);
 
         let mut charge_costs = prepare_charge_costs(
             db,
@@ -700,7 +747,7 @@ pub async fn complete_sale(
         );
 
         let status = if body.payment.is_credit {
-            InvoiceStatus::from_payment_progress(total_cents, credit_deposit_cents)
+            InvoiceStatus::from_payment_progress(total_cents, advance_cents + credit_deposit_cents)
         } else {
             InvoiceStatus::Paid
         };
@@ -728,6 +775,7 @@ pub async fn complete_sale(
             discount_value,
             discount_cents,
             total_cents,
+            advance_cents,
             payment_method: body.payment.payment_method.clone(),
             split_payments: body.payment.split_payments.clone(),
             is_credit: body.payment.is_credit,
@@ -765,20 +813,34 @@ pub async fn complete_sale(
         // failure back to the cashier (D4) — every sub-step collects into
         // `warnings` instead.
         charge_costs.set_invoice_number(&invoice_document.invoice_number);
-        let inserted_invoice = if charge_costs.is_empty() {
+        let advance_payments = advance_application::payment_documents(
+            &applied_advances,
+            &invoice_document.key,
+            &advance_application::Cashier {
+                user_id: &cashier_id,
+                name: &body.staff.cashier_name,
+                session_key: active_session_key.as_deref(),
+                at: now,
+            },
+        );
+        let mut payment_documents = Vec::new();
+        let inserted_invoice = if charge_costs.is_empty() && advance_payments.is_empty() {
             repository::insert_invoice(db, invoice_document).await?
         } else {
-            // The money a charge cost is saved with its invoice, or neither is.
+            // The money a charge cost and the advances a bill used are saved with the invoice,
+            // or none of them is.
             let mut tx = db.begin().await?;
             let inserted = repository::insert_invoice(&mut tx, invoice_document).await?;
+            for advance_payment in advance_payments {
+                payment_documents.push(repository::insert_payment(&mut tx, advance_payment).await?);
+            }
             charge_costs.write(&mut tx).await?;
             tx.commit().await?;
             inserted
         };
         let mut warnings: Vec<String> = Vec::new();
 
-        let mut payment_documents = Vec::new();
-        if !body.payment.is_credit && total_cents > 0 {
+        if !body.payment.is_credit && payable_cents > 0 {
             // Matches the mock's simplicity (`mockInvoices.ts::createInvoice`):
             // a non-credit sale is fully paid at completion, regardless of the
             // tendered/change breakdown recorded for display.
@@ -789,7 +851,7 @@ pub async fn complete_sale(
                     .collect(),
                 _ => vec![(
                     body.payment.payment_method.clone(),
-                    total_cents,
+                    payable_cents,
                     body.payment.card_last4.clone(),
                 )],
             };
@@ -809,6 +871,7 @@ pub async fn complete_sale(
                     version: 1,
                     created_at: now,
                     updated_at: now,
+                    advance_key: None,
                 };
                 match repository::insert_payment(db, payment_document).await {
                     Ok(inserted) => payment_documents.push(inserted),
@@ -847,6 +910,7 @@ pub async fn complete_sale(
                 version: 1,
                 created_at: now,
                 updated_at: now,
+                advance_key: None,
             };
             match repository::insert_payment(db, deposit_document).await {
                 Ok(inserted) => payment_documents.push(inserted),
@@ -944,7 +1008,7 @@ pub async fn complete_sale(
             // grows only by the part left on account (total minus any deposit
             // taken now).
             let balance_delta = if body.payment.is_credit {
-                total_cents - credit_deposit_cents
+                payable_cents - credit_deposit_cents
             } else {
                 0
             };

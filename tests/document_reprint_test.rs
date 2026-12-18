@@ -69,7 +69,7 @@ async fn an_older_print_is_drawn_again_and_stays_the_original() {
                 "name": "Widget", "unitPriceCents": 1_000, "quantity": 1,
                 "discountCents": 0, "sourceType": "retail",
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "TechFix" },
         })),
     )

@@ -46,7 +46,8 @@
       "splitLegsCents": [],
       "customerBalanceCents": 0,
       "isCredit": false,
-      "creditDepositCents": 0
+      "creditDepositCents": 0,
+      "advanceCents": 0
     }
   },
   "reply": {
@@ -88,6 +89,8 @@
       "chargesCents": 0
     },
     "payment": {
+      "advanceCents": 0,
+      "payableCents": 6373,
       "effectiveTenderedCents": 5000,
       "changeDueCents": 0,
       "shortByCents": 1373,

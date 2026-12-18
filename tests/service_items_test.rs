@@ -69,7 +69,7 @@ fn sale(product_key: &str, price: i64, quantity: i64, discount: i64) -> Value {
             "discountCents": discount, "sourceType": "retail"
         }],
         "payment": {
-            "paymentMethod": "cash", "isCredit": false,
+            "paymentMethod": "cash", "advances": [], "isCredit": false,
             "amountReceivedCents": price * quantity - discount
         },
         "shopProfileSnapshot": { "tradingName": "Copy Shop" }

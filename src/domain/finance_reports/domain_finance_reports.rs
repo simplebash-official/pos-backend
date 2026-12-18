@@ -148,6 +148,9 @@ pub struct PayablesResponse {
     pub suppliers: Vec<PayableSupplier>,
     pub suppliers_cents: i64,
     pub total_cents: i64,
+    /// Customer money held as advances: owed to customers as a bill or a refund, so it is not
+    /// in `total_cents`.
+    pub advances_held_cents: i64,
 }
 
 /// Response of `GET /finance-reports/profit-loss`.
@@ -168,9 +171,11 @@ pub struct ProfitLossResponse {
     /// Money received that is not a sale (scrap, commission, supplier refunds, interest).
     pub other_income: Vec<CategoryTotal>,
     pub other_income_cents: i64,
+    /// Customer advances the shop kept, counted on the day they were kept.
+    pub forfeited_advances_cents: i64,
     /// Running costs and staff pay. Supplier stock payments are left out: stock is already in the cost of goods.
     pub expenses: Vec<ExpenseGroupTotal>,
     pub expenses_cents: i64,
-    /// Gross profit plus other income, less costs. Negative when the shop made a loss.
+    /// Gross profit plus other income and forfeited advances, less costs. Negative when the shop made a loss.
     pub net_profit_cents: i64,
 }

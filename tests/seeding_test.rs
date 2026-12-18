@@ -236,7 +236,7 @@ async fn test_seeded_data_works_in_sale_transaction() {
         ],
         "payment": {
             "paymentMethod": "cash",
-            "isCredit": false,
+            "advances": [], "isCredit": false,
             "amountReceivedCents": unit_price_cents * 2
         },
         "shopProfileSnapshot": {

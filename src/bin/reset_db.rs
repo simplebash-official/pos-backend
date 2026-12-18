@@ -60,6 +60,8 @@ async fn main() {
             "print_service_templates",
             "print_frame_sizes",
             "bundles",
+            "advance_settlements",
+            "advances",
             "warranty_events",
             "warranties",
             "credit_notes",

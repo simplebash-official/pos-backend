@@ -3,7 +3,9 @@
 mod constants_prefixes;
 
 pub use constants_prefixes::ACCOUNT_OPENING;
+pub use constants_prefixes::ADVANCE;
 pub use constants_prefixes::ADVANCE_RECOVERY;
+pub use constants_prefixes::ADVANCE_SETTLEMENT;
 pub use constants_prefixes::API_KEY;
 pub use constants_prefixes::ATTACHMENT;
 pub use constants_prefixes::BALANCE_OPENING;

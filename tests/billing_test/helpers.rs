@@ -224,7 +224,7 @@ pub(crate) fn base_sale_payload() -> Value {
     json!({
         "staff": { "cashierName": "Nimal Perera" },
         "items": [],
-        "payment": { "paymentMethod": "cash", "isCredit": false },
+        "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
         "shopProfileSnapshot": { "tradingName": "TechFix Repairs" },
     })
 }

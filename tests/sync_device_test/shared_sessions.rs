@@ -243,7 +243,7 @@ async fn shop_profile_drawer_session_and_movement_sync_derived_sqlite_and_late_m
             Some(json!({
                 "staff": { "cashierName": "A" },
                 "items": [{ "productKey": prod_key, "sellingPriceCents": 1000, "quantity": 2, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 2000 },
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 2000 },
                 "shopProfileSnapshot": { "tradingName": "Shared SQLite Shop" }
             })),
         )
@@ -259,7 +259,7 @@ async fn shop_profile_drawer_session_and_movement_sync_derived_sqlite_and_late_m
         Some(json!({
             "staff": { "cashierName": "A" },
             "items": [{ "productKey": prod_key, "sellingPriceCents": 1000, "quantity": 2, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "card", "isCredit": false, "amountReceivedCents": 2000 },
+            "payment": { "paymentMethod": "card", "advances": [], "isCredit": false, "amountReceivedCents": 2000 },
             "shopProfileSnapshot": { "tradingName": "Shared SQLite Shop" }
         })),
     )
@@ -270,7 +270,7 @@ async fn shop_profile_drawer_session_and_movement_sync_derived_sqlite_and_late_m
         Some(json!({
             "staff": { "cashierName": "A" },
             "items": [{ "productKey": prod_key, "sellingPriceCents": 1000, "quantity": 1, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "online", "isCredit": false, "amountReceivedCents": 1000 },
+            "payment": { "paymentMethod": "online", "advances": [], "isCredit": false, "amountReceivedCents": 1000 },
             "shopProfileSnapshot": { "tradingName": "Shared SQLite Shop" }
         })),
     )
@@ -282,7 +282,7 @@ async fn shop_profile_drawer_session_and_movement_sync_derived_sqlite_and_late_m
             "customer": { "customerKey": cust_key },
             "staff": { "cashierName": "A" },
             "items": [{ "productKey": prod_key, "sellingPriceCents": 1000, "quantity": 4, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "cash", "isCredit": true, "amountReceivedCents": 1000, "dueDate": "2099-01-01" },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": true, "amountReceivedCents": 1000, "dueDate": "2099-01-01" },
             "shopProfileSnapshot": { "tradingName": "Shared SQLite Shop" }
         })),
     )

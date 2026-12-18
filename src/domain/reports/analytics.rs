@@ -213,6 +213,8 @@ pub struct PaymentMethodBreakdown {
     pub card_cents: i64,
     pub online_cents: i64,
     pub credit_cents: i64,
+    /// Paid from customer advances, which were counted when they were received.
+    pub advance_cents: i64,
 }
 
 /// Query parameters for date-filtered reports with preset or custom range.

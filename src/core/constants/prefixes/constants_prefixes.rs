@@ -1,5 +1,11 @@
 pub const ACCOUNT_OPENING: &str = "aopen";
 
+/// A customer's advance: money taken before a bill exists.
+pub const ADVANCE: &str = "adv";
+
+/// A refund, forfeit or reversal made against a customer's advance.
+pub const ADVANCE_SETTLEMENT: &str = "ads";
+
 pub const ADVANCE_RECOVERY: &str = "advr";
 
 pub const API_KEY: &str = "ak";

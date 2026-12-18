@@ -269,7 +269,7 @@ impl Shop {
             "customer": { "customerKey": self.customer },
             "items": [{ "quantity": 1, "discountCents": 0, "sourceType": "print",
                         "sourceTicketKey": job_key, "handover": handover }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 10_000_000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 10_000_000 },
             "shopProfileSnapshot": { "tradingName": "Print Test Shop" },
         })
     }

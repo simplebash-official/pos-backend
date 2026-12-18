@@ -341,7 +341,7 @@ pub(crate) async fn seed_tenant(app: &common::TestApp, tid: &str) -> Seed {
         Some(json!({
             "staff": { "cashierName": format!("Cashier-{uniq}") },
             "items": [{ "productKey": product["key"], "sellingPriceCents": 2000, "quantity": 1, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 2000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 2000 },
             "shopProfileSnapshot": { "tradingName": format!("Shop-{uniq}") },
         })),
     )

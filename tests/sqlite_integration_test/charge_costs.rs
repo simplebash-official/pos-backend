@@ -46,7 +46,7 @@ async fn sell(
             "name": "Mouse pad", "sourceType": "charge", "unitPriceCents": 500,
             "unitCostCents": 300, "costPayment": payment, "quantity": 1, "discountCents": 0
         }],
-        "payment": { "paymentMethod": method, "isCredit": false, "amountReceivedCents": 500 },
+        "payment": { "paymentMethod": method, "advances": [], "isCredit": false, "amountReceivedCents": 500 },
         "shopProfileSnapshot": { "tradingName": "TechFix Repairs" }
     });
     send_authed(&ctx.router, "POST", "/api/billing/sales", Some(body), token).await

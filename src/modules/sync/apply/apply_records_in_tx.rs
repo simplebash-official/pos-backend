@@ -514,6 +514,9 @@ fn add_scope(spec: &ResourceSpec, rec: &ChangeRecord, scope: &mut DerivedScope) 
                 scope.drawer_keys.extend(text("recordedByUserId"));
             }
         }
+        "advances" | "advanceSettlements" => {
+            scope.session_keys.extend(text("sessionKey"));
+        }
         "drawerState" => {
             scope.drawer_keys.insert(rec.key.clone());
         }

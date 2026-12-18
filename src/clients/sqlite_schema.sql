@@ -388,6 +388,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     discount_value REAL NOT NULL DEFAULT 0.0,
     discount_cents INTEGER NOT NULL DEFAULT 0,
     total_cents INTEGER NOT NULL,
+    advance_cents INTEGER NOT NULL DEFAULT 0,
     payment_method TEXT NOT NULL,
     split_payments JSON,
     is_credit INTEGER NOT NULL DEFAULT 0,
@@ -439,7 +440,8 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT,
-    updated_by_device TEXT
+    updated_by_device TEXT,
+    advance_key TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_payments_invoice_key ON payments(invoice_key);
@@ -994,6 +996,67 @@ CREATE TABLE IF NOT EXISTS bundles (
 
 CREATE INDEX IF NOT EXISTS idx_bundles_sync ON bundles(updated_at, key);
 
+-- Customer advances (`modules::advances`): money a customer pays before a bill exists. Append-only;
+-- what is left of one is worked out on read from the payments applied to bills and the
+-- settlements below. The job tag is three columns, all set or all NULL.
+CREATE TABLE IF NOT EXISTS advances (
+    key TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
+    advance_number TEXT NOT NULL,
+    customer_key TEXT NOT NULL,
+    customer_name_snapshot TEXT NOT NULL,
+    job_kind TEXT,
+    job_key TEXT,
+    job_ticket_number TEXT,
+    amount_cents INTEGER NOT NULL,
+    payment_method TEXT NOT NULL,
+    card_last4 TEXT,
+    reference TEXT,
+    note TEXT,
+    session_key TEXT,
+    received_by_user_id TEXT NOT NULL,
+    received_by_name_snapshot TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by_device TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_advances_customer_key ON advances(customer_key);
+CREATE INDEX IF NOT EXISTS idx_advances_job_key ON advances(job_key);
+CREATE INDEX IF NOT EXISTS idx_advances_session_key ON advances(session_key);
+CREATE INDEX IF NOT EXISTS idx_advances_received_at ON advances(received_at);
+CREATE INDEX IF NOT EXISTS idx_advances_sync ON advances(updated_at, key);
+
+-- A refund, forfeit or reversal of an advance (append-only). A reversal's key is
+-- `<advance key>_rev`, so two devices reversing the same advance write one row.
+CREATE TABLE IF NOT EXISTS advance_settlements (
+    key TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
+    advance_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    payment_method TEXT,
+    reference TEXT,
+    reason TEXT NOT NULL,
+    session_key TEXT,
+    recorded_by_user_id TEXT NOT NULL,
+    recorded_by_name_snapshot TEXT NOT NULL,
+    approved_by_user_id TEXT,
+    approved_by_name_snapshot TEXT,
+    recorded_at TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by_device TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_advance_settlements_advance_key ON advance_settlements(advance_key);
+CREATE INDEX IF NOT EXISTS idx_advance_settlements_session_key ON advance_settlements(session_key);
+CREATE INDEX IF NOT EXISTS idx_advance_settlements_recorded_at ON advance_settlements(recorded_at);
+CREATE INDEX IF NOT EXISTS idx_advance_settlements_sync ON advance_settlements(updated_at, key);
+
 -- Shop notifications (`modules::notifications`): written once, removed after the retention
 -- window. The audience is `audience_type` ('everyone' | 'permission' | 'user') with the
 -- permission or user key in `audience_value`; a link is `link_path` + `link_label` or neither.
@@ -1128,6 +1191,8 @@ CREATE TABLE IF NOT EXISTS register_sessions (
     total_online_sales_cents INTEGER NOT NULL DEFAULT 0,
     total_credit_sales_cents INTEGER NOT NULL DEFAULT 0,
     total_cash_refunds_cents INTEGER NOT NULL DEFAULT 0,
+    total_cash_advances_cents INTEGER NOT NULL DEFAULT 0,
+    total_cash_advance_refunds_cents INTEGER NOT NULL DEFAULT 0,
     total_pay_in_cents INTEGER NOT NULL DEFAULT 0,
     total_pay_out_cents INTEGER NOT NULL DEFAULT 0,
     total_owner_withdrawals_cents INTEGER NOT NULL DEFAULT 0,

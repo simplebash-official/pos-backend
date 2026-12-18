@@ -211,6 +211,10 @@ pub struct RegisterSessionDocument {
     pub total_online_sales_cents: i64,
     pub total_credit_sales_cents: i64,
     pub total_cash_refunds_cents: i64,
+    /// Cash taken in as customer advances this shift.
+    pub total_cash_advances_cents: i64,
+    /// Cash paid back out as refunded advances this shift.
+    pub total_cash_advance_refunds_cents: i64,
     pub total_pay_in_cents: i64,
     pub total_pay_out_cents: i64,
     pub total_owner_withdrawals_cents: i64,
@@ -232,6 +236,8 @@ impl RegisterSessionDocument {
         self.opening_float_cents + self.total_cash_sales_cents + self.total_pay_in_cents
             - self.total_pay_out_cents
             - self.total_cash_refunds_cents
+            + self.total_cash_advances_cents
+            - self.total_cash_advance_refunds_cents
             - self.total_owner_withdrawals_cents
             - self.total_cash_drops_cents
     }
@@ -287,6 +293,8 @@ impl RegisterSessionDocument {
             total_online_sales_cents: self.total_online_sales_cents,
             total_credit_sales_cents: self.total_credit_sales_cents,
             total_cash_refunds_cents: self.total_cash_refunds_cents,
+            total_cash_advances_cents: self.total_cash_advances_cents,
+            total_cash_advance_refunds_cents: self.total_cash_advance_refunds_cents,
             total_pay_in_cents: self.total_pay_in_cents,
             total_pay_out_cents: self.total_pay_out_cents,
             total_owner_withdrawals_cents: self.total_owner_withdrawals_cents,

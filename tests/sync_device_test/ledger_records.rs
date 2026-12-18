@@ -153,6 +153,7 @@ async fn a_syncing_device_queues_its_ledger_rows_again_exactly_once() {
             "printServices",
             "printFrameSizes",
             "bundles",
+            "advances",
         ]
         .contains(&resource)
         {

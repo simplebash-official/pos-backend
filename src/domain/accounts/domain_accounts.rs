@@ -10,6 +10,10 @@ pub struct AccountActivity {
     pub sales_cents: i64,
     /// Customer refunds paid back by card or online.
     pub refunds_cents: i64,
+    /// Customer advances taken in by card or online.
+    pub advances_cents: i64,
+    /// Customer advances paid back by card or online.
+    pub advance_refunds_cents: i64,
     /// Other income received here (not a sale).
     pub income_cents: i64,
     /// Costs paid from here.

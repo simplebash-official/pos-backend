@@ -550,7 +550,7 @@ async fn credit_note_preview_shows_the_refund_the_server_issues_for_a_discounted
                 "discountCents": 200,
                 "sourceType": "retail"
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 1000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 1000 },
             "shopProfileSnapshot": { "tradingName": "Tech Shop" }
         })),
         &token,

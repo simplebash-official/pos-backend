@@ -127,7 +127,7 @@ async fn seed_shared_session_tenant(app: &common::TestApp, tid: &str) -> Session
             }],
             "payment": {
                 "paymentMethod": "cash",
-                "isCredit": false,
+                "advances": [], "isCredit": false,
                 "amountReceivedCents": 2000
             },
             "shopProfileSnapshot": { "tradingName": "Shared Sync Mart" }

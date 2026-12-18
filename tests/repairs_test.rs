@@ -258,7 +258,7 @@ async fn repair_promised_ready_at_round_trips_and_drives_is_overdue() {
             "customer": { "customerKey": body["data"]["customerKey"] },
             "items": [{ "quantity": 1, "discountCents": 0, "sourceType": "repair",
                         "sourceTicketKey": key, "handover": "now" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false,
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false,
                          "amountReceivedCents": 850000 },
             "shopProfileSnapshot": { "tradingName": "Repair Test Shop" },
         })),
