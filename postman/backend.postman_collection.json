@@ -6382,6 +6382,40 @@
           }
         },
         {
+          "name": "Print Advance Receipt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "The PDF receipt of one advance as it stands now (what a bill used, what was paid back). Needs advances:view. 400 for a missing or unknown paper; 404 ADVANCE_NOT_FOUND; 422 TEMPLATE_UNAVAILABLE.",
+            "url": {
+              "raw": "{{baseUrl}}/api/advances/{{advanceKey}}/documents/advance-receipt?paper=a5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances",
+                "{{advanceKey}}",
+                "documents",
+                "advance-receipt"
+              ],
+              "query": [
+                {
+                  "key": "paper",
+                  "value": "a5",
+                  "description": "a5 | thermal-58 | thermal-80"
+                },
+                {
+                  "key": "template",
+                  "value": "doc_temp_AdvRcpt0V1Std000",
+                  "description": "A design family for this print only",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "Refund Advance",
           "request": {
             "method": "POST",

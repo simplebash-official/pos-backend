@@ -3,6 +3,7 @@
 
 mod advance_balance;
 mod advance_reads;
+mod advance_receipt_query;
 mod advance_settle_requests;
 mod domain_advances;
 mod receive_advance_request;
@@ -16,6 +17,7 @@ pub use advance_reads::AdvanceListQuery;
 pub use advance_reads::AdvanceListResponse;
 pub use advance_reads::HeldAdvanceCustomer;
 pub use advance_reads::HeldAdvanceSummary;
+pub use advance_receipt_query::AdvanceReceiptQuery;
 pub use advance_settle_requests::ForfeitAdvanceRequest;
 pub use advance_settle_requests::RefundAdvanceRequest;
 pub use advance_settle_requests::ReverseAdvanceRequest;

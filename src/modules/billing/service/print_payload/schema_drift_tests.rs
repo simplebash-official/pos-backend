@@ -16,7 +16,7 @@ use serde_json::json;
 /// when that repository isn't checked out next to this one, so the suite
 /// stays runnable in a backend-only checkout — where it prints a notice
 /// instead of silently passing an empty guarantee.
-fn load_schemas_of_kind(kind: &str) -> Vec<(String, serde_json::Value)> {
+pub(super) fn load_schemas_of_kind(kind: &str) -> Vec<(String, serde_json::Value)> {
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../document-server/templates/documents"
@@ -123,6 +123,7 @@ pub(super) fn cash_sale_invoice() -> Invoice {
         "discountValue": 5.0,
         "discountCents": 5500,
         "totalCents": 104500,
+        "advanceCents": 0,
         "paymentMethod": "cash",
         "isCredit": false,
         "amountReceivedCents": 110000,

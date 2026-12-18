@@ -46,4 +46,8 @@ pub(crate) const SELECTABLE_KINDS: &[DocumentKind] = &[
         slug: "job-receipt",
         label: "Job Receipt",
     },
+    DocumentKind {
+        slug: "advance-receipt",
+        label: "Advance Receipt",
+    },
 ];

@@ -8,9 +8,11 @@
 //! renders it. `warranty_print` adds the warranty notes under invoice lines and builds the
 //! "Warranty Card" payload.
 
+mod advance_receipt_print;
 #[cfg(test)]
 mod job_receipt_drift_tests;
 mod job_receipt_print;
+mod payments_print;
 #[cfg(test)]
 mod schema_drift_tests;
 mod service_print_payload;
@@ -20,7 +22,9 @@ mod tests;
 mod warranty_drift_tests;
 mod warranty_print;
 
+pub(crate) use advance_receipt_print::build_advance_receipt_data;
 pub(crate) use job_receipt_print::build_job_receipt_data;
+pub(crate) use payments_print::add_payments;
 pub(crate) use service_print_payload::build_a4_invoice_data;
 pub(crate) use service_print_payload::build_credit_note_data;
 pub(crate) use service_print_payload::build_quotation_data;

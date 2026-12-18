@@ -499,7 +499,7 @@ async fn get_invoice_document_persists_document_server_template_key() {
         record
             .get_str("document_type")
             .expect("the document has this string field"),
-        "a4-invoice--r2"
+        "a4-invoice--r3"
     );
 }
 

@@ -78,6 +78,7 @@ async fn openapi_json_lists_all_module_paths() {
         "/api/advances",
         "/api/advances/held-summary",
         "/api/advances/{key}",
+        "/api/advances/{key}/documents/advance-receipt",
         "/api/advances/{key}/refund",
         "/api/advances/{key}/forfeit",
         "/api/advances/{key}/reverse",

@@ -7,14 +7,17 @@ use crate::core::middleware::auth::CurrentUser;
 use crate::core::middleware::sync_headers::DeviceId;
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::advances::{
-    Advance, AdvanceDetail, AdvanceListQuery, AdvanceListResponse, AdvanceSettlement,
-    ForfeitAdvanceRequest, HeldAdvanceSummary, ReceiveAdvanceRequest, RefundAdvanceRequest,
-    ReverseAdvanceRequest,
+    Advance, AdvanceDetail, AdvanceListQuery, AdvanceListResponse, AdvanceReceiptQuery,
+    AdvanceSettlement, ForfeitAdvanceRequest, HeldAdvanceSummary, ReceiveAdvanceRequest,
+    RefundAdvanceRequest, ReverseAdvanceRequest,
 };
 use crate::modules::advances::service;
 use crate::modules::advances::service::{Receiver, Settler};
 use axum::Json;
+use axum::body::Body;
 use axum::extract::{Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -112,6 +115,36 @@ pub(super) async fn get_advance(
     user.require_permission(perm::ADVANCES_VIEW)?;
     let detail = service::get_advance(&state.db, &key).await?;
     Ok(Json(ApiResponse::success(detail, "Advance retrieved")))
+}
+
+#[utoipa::path(get, path = "/{key}/documents/advance-receipt", tag = modules::ADVANCES,
+    params(("key" = String, Path, description = "The advance's key (`adv_...`)"), AdvanceReceiptQuery),
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "The receipt as the advance stands now", content_type = "application/pdf", body = Vec<u8>),
+        (status = 400, description = "`paper` missing or unknown", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+        (status = 404, description = "Advance not found", body = ErrorResponse),
+        (status = 422, description = "TEMPLATE_UNAVAILABLE: the requested or chosen design is not available; TEMPLATE_OPTIONS_INVALID: saved design settings no longer fit", body = ErrorResponse),
+    )
+)]
+pub(super) async fn get_advance_receipt(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Path(key): Path<String>,
+    Query(query): Query<AdvanceReceiptQuery>,
+) -> AppResult<Response> {
+    user.require_permission(perm::ADVANCES_VIEW)?;
+    let detail = service::get_advance(&state.db, &key).await?;
+    let pdf_bytes =
+        service::print_receipt(&state, &detail, query.paper, query.template.as_deref()).await?;
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/pdf")],
+        Body::from(pdf_bytes),
+    )
+        .into_response())
 }
 
 #[utoipa::path(post, path = "/{key}/refund", tag = modules::ADVANCES,
@@ -232,6 +265,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(receive_advance, list_advances))
         .routes(routes!(held_summary))
         .routes(routes!(get_advance))
+        .routes(routes!(get_advance_receipt))
         .routes(routes!(refund_advance))
         .routes(routes!(forfeit_advance))
         .routes(routes!(reverse_advance))

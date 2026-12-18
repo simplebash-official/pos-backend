@@ -180,6 +180,18 @@ pub(crate) async fn get_advance(db: &Db, key: &str) -> AppResult<AdvanceDetail> 
     })
 }
 
+/// Every advance of one customer with its amounts, oldest first.
+pub(crate) async fn advances_of_customer(db: &Db, customer_key: &str) -> AppResult<Vec<Advance>> {
+    let documents = repository::list_advances_for_customer(db, customer_key).await?;
+    let mut advances = into_advances(db, documents).await?;
+    advances.sort_by(|a, b| {
+        a.received_at
+            .cmp(&b.received_at)
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    Ok(advances)
+}
+
 /// What is held for one customer right now, in cents; zero when nothing is.
 pub(crate) async fn held_cents_of_customer(db: &Db, customer_key: &str) -> AppResult<i64> {
     let documents = repository::list_advances_for_customer(db, customer_key).await?;
