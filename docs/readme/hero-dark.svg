@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img">
+<style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace}
+.rise{animation:rise .9s ease-out both}
+.chip{animation:rise .9s ease-out both;animation-delay:.25s}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+.pk{animation:fall 3s cubic-bezier(.5,0,.5,1) infinite;opacity:0}
+.p1{animation-delay:1s}.p2{animation-delay:2s}
+.ok{animation:blink 3s ease-in-out infinite}
+@keyframes fall{0%{opacity:0;transform:translateY(0)}10%{opacity:1}85%{opacity:1;transform:translateY(222px)}100%{opacity:0;transform:translateY(240px)}}
+@keyframes blink{0%,60%{opacity:.25}75%,90%{opacity:1}100%{opacity:.25}}</style>
+
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d1117"/><stop offset="1" stop-color="#151b23"/></linearGradient>
+  <radialGradient id="glow" cx=".78" cy=".45" r=".55"><stop offset="0" stop-color="#e8590c" stop-opacity="0.35"/><stop offset="1" stop-color="#e8590c" stop-opacity="0"/></radialGradient>
+  <linearGradient id="ac" x1="0" x2="1"><stop offset="0" stop-color="#e8590c"/><stop offset="1" stop-color="#f59f00"/></linearGradient>
+  <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#3d444d" stroke-opacity=".45" stroke-width=".6"/></pattern>
+  <clipPath id="clip"><rect width="1280" height="340" rx="22"/></clipPath>
+</defs>
+<g clip-path="url(#clip)">
+  <rect width="1280" height="340" fill="url(#bg)"/>
+  <rect width="1280" height="340" fill="url(#grid)" opacity=".55"/>
+  <rect width="1280" height="340" fill="url(#glow)"/>
+  <rect x="0" y="0" width="1280" height="5" fill="url(#ac)"/>
+</g>
+<rect x=".5" y=".5" width="1279" height="339" rx="22" fill="none" stroke="#3d444d"/>
+<g class="rise">
+  <rect x="64" y="58" width="34" height="34" rx="9" fill="url(#ac)"/>
+  <g transform="translate(69 63) scale(1)" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l-4 4 4 4M17 8l4 4-4 4M14 4l-4 16"/></g>
+  <text x="110" y="82" font-size="17" font-weight="600" fill="#9198a1">SimpleBash POS</text>
+  <text x="64" y="160" font-size="64" font-weight="800" fill="#f0f6fc" letter-spacing="-1.5">pos-backend</text>
+  <text x="66" y="214" font-size="21" fill="#9198a1">The REST API · Rust · Axum · SQLite or MongoDB</text>
+</g>
+<g class="chip"><rect x="64" y="262" width="164.79999999999998" height="30" rx="15" fill="#e8590c" fill-opacity="0.18" stroke="#e8590c" stroke-opacity=".35"/><text x="146.39999999999998" y="282" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">341 API operations</text></g><g class="chip"><rect x="238.79999999999998" y="262" width="111.6" height="30" rx="15" fill="#e8590c" fill-opacity="0.18" stroke="#e8590c" stroke-opacity=".35"/><text x="294.59999999999997" y="282" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">OpenAPI 3.1</text></g><g class="chip"><rect x="360.4" y="262" width="119.19999999999999" height="30" rx="15" fill="#e8590c" fill-opacity="0.18" stroke="#e8590c" stroke-opacity=".35"/><text x="420" y="282" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">Multi-tenant</text></g><g class="chip"><rect x="489.59999999999997" y="262" width="126.8" height="30" rx="15" fill="#e8590c" fill-opacity="0.18" stroke="#e8590c" stroke-opacity=".35"/><text x="553" y="282" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">Offline-first</text></g>
+<g transform="translate(790 30)">
+<rect x="30" y="14" width="380" height="30" rx="8" fill="#151b23" stroke="#3d444d"/>
+<text x="220" y="34" font-size="13" font-weight="600" fill="#f0f6fc" text-anchor="middle" class="mono">log_requests</text><rect x="30" y="52" width="380" height="30" rx="8" fill="#151b23" stroke="#3d444d"/>
+<text x="220" y="72" font-size="13" font-weight="600" fill="#f0f6fc" text-anchor="middle" class="mono">tenant_context</text><rect x="30" y="90" width="380" height="30" rx="8" fill="#151b23" stroke="#3d444d"/>
+<text x="220" y="110" font-size="13" font-weight="600" fill="#f0f6fc" text-anchor="middle" class="mono">idempotency</text><rect x="30" y="128" width="380" height="30" rx="8" fill="#151b23" stroke="#3d444d"/>
+<text x="220" y="148" font-size="13" font-weight="600" fill="#f0f6fc" text-anchor="middle" class="mono">rate limit</text><rect x="30" y="166" width="380" height="30" rx="8" fill="#151b23" stroke="#e8590c"/>
+<text x="220" y="186" font-size="13" font-weight="600" fill="#e8590c" text-anchor="middle" class="mono">router → service → repository</text>
+<circle cx="110" cy="0" r="6" fill="url(#ac)" class="pk p0"/><circle cx="220" cy="0" r="6" fill="url(#ac)" class="pk p1"/><circle cx="330" cy="0" r="6" fill="url(#ac)" class="pk p2"/>
+<g transform="translate(58 214)"><ellipse cx="62" cy="10" rx="62" ry="10" fill="#212830" stroke="#3d444d"/><path d="M0 10v40a62 10 0 0 0 124 0V10" fill="#212830" stroke="#3d444d"/>
+<text x="62" y="40" font-size="14" font-weight="700" fill="#f0f6fc" text-anchor="middle">SQLite</text><text x="62" y="56" font-size="11" fill="#9198a1" text-anchor="middle">desktop</text></g><g transform="translate(258 214)"><ellipse cx="62" cy="10" rx="62" ry="10" fill="#212830" stroke="#3d444d"/><path d="M0 10v40a62 10 0 0 0 124 0V10" fill="#212830" stroke="#3d444d"/>
+<text x="62" y="40" font-size="14" font-weight="700" fill="#f0f6fc" text-anchor="middle">MongoDB</text><text x="62" y="56" font-size="11" fill="#9198a1" text-anchor="middle">web</text></g>
+<g class="ok"><rect x="420" y="120" width="56" height="26" rx="13" fill="#2f9e44"/><text x="448" y="137" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">200</text></g></g>
+</svg>
