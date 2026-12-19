@@ -5,6 +5,8 @@
   <img alt="pos-backend: the REST API behind SimpleBash POS" src="docs/readme/hero-light.svg" width="100%">
 </picture>
 
+<h1>SimpleBash POS API: open-source point-of-sale backend in Rust</h1>
+
 [![CI](https://github.com/simplebash-official/pos-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/simplebash-official/pos-backend/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/Rust-2024_edition-dea584?logo=rust&logoColor=white)
@@ -32,6 +34,10 @@ The REST API behind **SimpleBash POS**, a point-of-sale system for repair and
 retail shops: billing, repairs, print jobs, inventory, customers, suppliers,
 staff and reports. Written in Rust with [Axum](https://github.com/tokio-rs/axum).
 
+It is free and open source (AGPL-3.0), made in Sri Lanka, and powers the
+hosted SimpleBash POS at [pos.simplebash.com](https://pos.simplebash.com) as well as the offline
+[desktop app](https://github.com/simplebash-official/pos-desktop).
+
 The same binary runs in two very different places:
 
 - **Desktop**: bundled inside the [desktop app](https://github.com/simplebash-official/pos-desktop),
@@ -41,7 +47,7 @@ The same binary runs in two very different places:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/stats-dark.svg">
-  <img alt="341 API operations, 43 modules, 1,300+ Rust tests, 2 databases, 1 binary with two homes" src="docs/readme/stats-light.svg" width="100%">
+  <img alt="340+ API operations, 40+ modules, 1,200+ Rust tests, 2 databases, 1 binary with two homes" src="docs/readme/stats-light.svg" width="100%">
 </picture>
 
 ## 🧩 The SimpleBash POS family
@@ -78,8 +84,8 @@ The same binary runs in two very different places:
   subcategories, and spreadsheet import.
 - **Customers, suppliers & purchases**: customer accounts and balances,
   supplier catalogues, and purchase receipts that update stock.
-- **Money**: cash shifts and drawer movements, expenses, income, dues and
-  advances, cash and bank balances, profit and loss.
+- **Money**: cash shifts and drawer movements, expenses, income, dues,
+  cash and bank balances, profit and loss.
 - **Staff & access control**: Admin / Manager / Staff roles with fixed
   permission sets, Argon2id password hashing, JWT sessions, login audit log,
   failed-login throttling, and instant revocation when an account is
@@ -338,6 +344,29 @@ block that rollout, so follow the
 [deploy checklist](docs/deploy-checklist.md) before pushing. The desktop app
 compiles this crate as a sidecar instead: see
 [pos-desktop](https://github.com/simplebash-official/pos-desktop).
+
+## ❓ FAQ
+
+### What is this repository?
+The REST API of SimpleBash POS, an open-source point-of-sale and billing
+system for repair and retail shops. It handles billing, repair and print jobs,
+inventory, customers, suppliers, staff, money and reports.
+
+### Which databases does it use?
+SQLite when it runs inside the desktop app (one shop, fully offline), and
+MongoDB on a server. The same binary does both.
+
+### Can one server run many shops?
+Yes. Set `TENANT_MODE=multi` (MongoDB only) and every shop's data is kept
+separate; shop staff sign in with a shop code.
+
+### Where is the API documentation?
+Run the server and open `/docs` for Swagger UI; the OpenAPI 3 spec is served
+next to it. See [API overview](#-api-overview).
+
+### Is it free to use?
+Yes, under the AGPL-3.0 licence. If you run a changed version for other
+people over a network, you must share your changes under the same licence.
 
 ## 🤝 Contributing
 
