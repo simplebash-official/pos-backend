@@ -141,6 +141,13 @@ fn catalog() -> Vec<TemplateInfo> {
             "job-receipt",
             true,
         ),
+        template(
+            "doc_temp_advance_receipt",
+            "doc_temp_advance_receipt",
+            "Advance Receipt",
+            "advance-receipt",
+            true,
+        ),
     ]
 }
 

@@ -263,6 +263,7 @@ Every route lives under `/api/<module>` and returns a consistent envelope:
 | Users | `/api/users` |
 | Billing (sales, invoices, payments, credit notes) | `/api/billing` |
 | Repairs / Print jobs | `/api/repairs`, `/api/print-jobs` |
+| Customer advances | `/api/advances` |
 | Inventory (products, stock, categories) | `/api/inventory` |
 | Customers / Employees | `/api/customers`, `/api/employees` |
 | Suppliers / Supplier products / Purchases | `/api/suppliers`, `/api/supplier-products`, `/api/purchases` |
