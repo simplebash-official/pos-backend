@@ -150,10 +150,7 @@ pub(crate) async fn get_advance(db: &Db, key: &str) -> AppResult<AdvanceDetail> 
     let document = repository::find_advance_by_key(db, key)
         .await?
         .ok_or_else(|| {
-            AppError::not_found_with_code(
-                format!("Advance {key} was not found"),
-                codes::ADVANCE_NOT_FOUND,
-            )
+            AppError::not_found_with_code("Advance was not found", codes::ADVANCE_NOT_FOUND)
         })?;
     let advance = into_advances(db, vec![document])
         .await?
