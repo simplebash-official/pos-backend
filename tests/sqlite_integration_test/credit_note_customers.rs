@@ -46,7 +46,7 @@ async fn sqlite_startup_gives_old_credit_notes_their_customer() {
             "staff": { "cashierName": "Default Admin" },
             "customer": { "customerKey": customer_key },
             "items": item,
-            "payment": { "paymentMethod": "cash", "isCredit": true },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": true },
             "shopProfileSnapshot": shop,
         }),
     )
@@ -57,7 +57,7 @@ async fn sqlite_startup_gives_old_credit_notes_their_customer() {
         json!({
             "staff": { "cashierName": "Default Admin" },
             "items": item,
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 500 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 500 },
             "shopProfileSnapshot": shop,
         }),
     )

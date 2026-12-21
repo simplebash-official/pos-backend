@@ -739,6 +739,7 @@ async fn sync_changes_invoices_and_payments_match_the_rest_dto_shape() {
             discount_value: 0.0,
             discount_cents: 0,
             total_cents: 5000,
+            advance_cents: 0,
             payment_method: "cash".to_string(),
             split_payments: None,
             is_credit: false,
@@ -787,6 +788,7 @@ async fn sync_changes_invoices_and_payments_match_the_rest_dto_shape() {
             version: 1,
             created_at: now,
             updated_at: now,
+            advance_key: None,
         })
         .await
         .expect("the awaited step succeeds");

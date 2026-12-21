@@ -281,7 +281,7 @@ async fn session_full_lifecycle_and_z_report() {
                 "quantity": 1,
                 "discountCents": 0
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "Test Shop" }
         })),
         &staff_token,

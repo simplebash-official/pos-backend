@@ -141,6 +141,13 @@ fn catalog() -> Vec<TemplateInfo> {
             "job-receipt",
             true,
         ),
+        template(
+            "doc_temp_advance_receipt",
+            "doc_temp_advance_receipt",
+            "Advance Receipt",
+            "advance-receipt",
+            true,
+        ),
     ]
 }
 
@@ -208,7 +215,7 @@ fn a_kind_without_a_published_default_is_a_server_fault() {
 #[test]
 fn cache_key_names_the_variant_the_design_and_the_render_revision() {
     let default = resolve_in(&catalog(), "a4-invoice", None, &DesignSettings::default()).unwrap();
-    assert_eq!(cache_key("a4-invoice", &default), "a4-invoice--r2");
+    assert_eq!(cache_key("a4-invoice", &default), "a4-invoice--r3");
     let other = resolve_in(
         &catalog(),
         "a4-invoice",
@@ -218,7 +225,7 @@ fn cache_key_names_the_variant_the_design_and_the_render_revision() {
     .unwrap();
     assert_eq!(
         cache_key("a4-invoice", &other),
-        "a4-invoice--doc_temp_modern--r2"
+        "a4-invoice--doc_temp_modern--r3"
     );
 }
 

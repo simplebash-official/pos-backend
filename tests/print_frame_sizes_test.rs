@@ -488,7 +488,7 @@ async fn a_handed_back_job_keeps_its_frames(
             "customer": { "customerKey": ready["customerKey"] },
             "items": [{ "quantity": 1, "discountCents": 0, "sourceType": "print",
                         "sourceTicketKey": job, "handover": "now" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false,
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false,
                          "amountReceivedCents": 50_000 },
             "shopProfileSnapshot": { "tradingName": "Frame Test Shop" },
         })),

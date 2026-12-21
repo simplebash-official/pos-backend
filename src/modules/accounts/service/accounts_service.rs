@@ -12,13 +12,15 @@ use crate::domain::incomes::ReceivedInto;
 use crate::domain::sessions::CashMovementType;
 use crate::modules::accounts::model::AccountOpeningDocument;
 use crate::modules::accounts::repository;
-use crate::modules::{billing, cash_categories, expenses, incomes, sessions};
+use crate::modules::{advances, billing, cash_categories, expenses, incomes, sessions};
 use chrono::{NaiveDate, Utc};
 use mongodb::bson::DateTime as BsonDateTime;
 
 /// What an account holds: where it started, plus what came in, less what went out.
 pub(super) fn balance_of(opening_cents: i64, a: &AccountActivity) -> i64 {
-    opening_cents + a.sales_cents - a.refunds_cents + a.income_cents + a.deposits_cents
+    opening_cents + a.sales_cents - a.refunds_cents + a.advances_cents - a.advance_refunds_cents
+        + a.income_cents
+        + a.deposits_cents
         - a.expenses_cents
         - a.withdrawals_cents
 }
@@ -163,6 +165,15 @@ async fn activity_since(db: &Db, kind: AccountKind, since: &str) -> AppResult<Ac
                 if method == kind.as_str() {
                     activity.sales_cents += received;
                     activity.refunds_cents += refunded;
+                }
+            }
+            for flow in
+                advances::service::flows_between(db, advances::service::day_start(since)?, None)
+                    .await?
+            {
+                if flow.method.as_str() == kind.as_str() {
+                    activity.advances_cents += flow.received_cents;
+                    activity.advance_refunds_cents += flow.paid_back_cents;
                 }
             }
         }

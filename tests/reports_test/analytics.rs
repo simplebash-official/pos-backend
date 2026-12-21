@@ -71,6 +71,7 @@ fn analytics_seed_invoice(
         discount_value: (invoice_discount_cents as f64) / 100.0,
         discount_cents: invoice_discount_cents,
         total_cents: net,
+        advance_cents: 0,
         payment_method: "cash".to_string(),
         is_credit: false,
         amount_received_cents: Some(net),

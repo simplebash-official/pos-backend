@@ -102,9 +102,9 @@ fn shop_today() -> String {
 /// A sale of `lines` by `customer`, paid in cash, or on credit.
 fn sale(customer: &str, lines: Value, credit: bool) -> Value {
     let payment = if credit {
-        json!({ "paymentMethod": "credit", "isCredit": true })
+        json!({ "paymentMethod": "credit", "advances": [], "isCredit": true })
     } else {
-        json!({ "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 10_000_000 })
+        json!({ "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 10_000_000 })
     };
     json!({
         "staff": { "cashierName": "Cashier Kamal" },
@@ -505,7 +505,7 @@ async fn hand_back_rules(app: &common::TestApp, shop: &Shop) {
         json!([line("repair", &free, Some("now"))]),
         false,
     );
-    free_bill["payment"] = json!({ "paymentMethod": "cash", "isCredit": false });
+    free_bill["payment"] = json!({ "paymentMethod": "cash", "advances": [], "isCredit": false });
     let (status, sold) = send(
         app,
         "POST",

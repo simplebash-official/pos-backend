@@ -323,6 +323,23 @@ pub(super) fn mock_templates_json() -> serde_json::Value {
                     true,
                     json!({ "paper": "a5", "jobs": [{ "ticketNumber": "REP-000001", "jobKind": "repair", "estimateCents": null }], "estimateTotalCents": null, "termsText": "", "uncollectedAfterDays": null }),
                 ),
+                mock_template(
+                    "tpl_advance_receipt",
+                    "doc_temp_AdvRcpt0V1Std000",
+                    "Advance Receipt",
+                    "advance-receipt",
+                    json!({
+                        "required": ["paper", "advanceNumber", "amountCents", "heldCents"],
+                        "properties": {
+                            "paper": { "type": "string", "enum": ["a5", "thermal-58", "thermal-80"] },
+                            "advanceNumber": { "type": "string" },
+                            "amountCents": { "type": "integer" },
+                            "heldCents": { "type": "integer" }
+                        }
+                    }),
+                    true,
+                    json!({ "paper": "a5", "advanceNumber": "ADV-000001", "amountCents": 100000, "heldCents": 100000 }),
+                ),
             ]
         }
     })

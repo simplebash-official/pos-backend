@@ -324,11 +324,8 @@ pub(super) async fn get_invoice_document(
     // Sum of every payment against this invoice (checkout deposit + any
     // installments) so a partial-credit slip prints the right "Amount Paid"
     // / "Balance Due".
-    let paid_so_far_cents: i64 = service::payments::list_payments(&state.db, &invoice.key)
-        .await?
-        .iter()
-        .map(|p| p.amount_cents)
-        .sum();
+    let payments = service::payments::list_payments(&state.db, &invoice.key).await?;
+    let paid_so_far_cents: i64 = payments.iter().map(|p| p.amount_cents).sum();
 
     let mut data = match kind {
         "a4-invoice" => service::print_payload::build_a4_invoice_data(
@@ -343,6 +340,8 @@ pub(super) async fn get_invoice_document(
             paid_so_far_cents,
         ),
     };
+    // The dated list of payments, advances included.
+    service::print_payload::add_payments(&state.db, &mut data, &invoice, &payments).await?;
     // Each covered line carries its warranties' numbers and end dates.
     let warranties = warranties::service::for_invoice_print(&state.db, &invoice.key).await?;
     service::print_payload::add_line_warranties(&mut data, &warranties)?;

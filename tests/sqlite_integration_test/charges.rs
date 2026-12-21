@@ -101,7 +101,7 @@ async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
                 }
             ],
             "pricingAdjustments": { "discountType": "percentage", "discountValue": 10 },
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 3960 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 3960 },
             "shopProfileSnapshot": { "tradingName": "TechFix Repairs" }
         })),
         &token,

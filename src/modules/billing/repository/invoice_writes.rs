@@ -55,7 +55,7 @@ pub(crate) async fn insert_invoice(
                     key, id, invoice_number, customer_key, customer_name_snapshot,
                     customer_phone_snapshot, customer_address_snapshot, cashier_id,
                     cashier_name_snapshot, items, subtotal_cents, discount_type,
-                    discount_value, discount_cents, total_cents, payment_method,
+                    discount_value, discount_cents, total_cents, advance_cents, payment_method,
                     split_payments, is_credit, amount_received_cents, change_due_cents,
                     due_date, card_last4, card_ref, online_ref, online_note, status,
                     notes, shop_profile_snapshot, warranty_terms_snapshot, document_selection,
@@ -63,7 +63,7 @@ pub(crate) async fn insert_invoice(
                     refunded_cents, credit_note_count, session_key, version, created_at, updated_at, updated_by_device
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 "#,
             )
@@ -82,6 +82,7 @@ pub(crate) async fn insert_invoice(
             .bind(document.discount_value)
             .bind(document.discount_cents)
             .bind(document.total_cents)
+            .bind(document.advance_cents)
             .bind(&document.payment_method)
             .bind(&split_payments_json)
             .bind(if document.is_credit { 1 } else { 0 })

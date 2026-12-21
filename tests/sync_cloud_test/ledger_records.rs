@@ -144,7 +144,8 @@ async fn the_backfill_publishes_rows_the_feed_never_had() {
             "repairServices",
             "printServices",
             "printFrameSizes",
-            "bundles"
+            "bundles",
+            "advances"
         ]
     );
 

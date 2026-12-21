@@ -17,6 +17,8 @@ pub(crate) struct SessionLedger {
     pub total_online_sales_cents: i64,
     pub total_credit_sales_cents: i64,
     pub total_cash_refunds_cents: i64,
+    pub total_cash_advances_cents: i64,
+    pub total_cash_advance_refunds_cents: i64,
     pub total_pay_in_cents: i64,
     pub total_pay_out_cents: i64,
     pub total_owner_withdrawals_cents: i64,
@@ -50,14 +52,36 @@ impl SessionLedger {
         }
     }
 
+    /// Accumulates one customer advance linked to the session; only cash is drawer money.
+    pub(crate) fn record_advance(&mut self, payment_method: &str, amount_cents: i64) {
+        if payment_method == "cash" {
+            self.total_cash_advances_cents += amount_cents;
+        }
+    }
+
+    /// Accumulates one advance settlement linked to the session; a refund or a reversal of a
+    /// cash advance takes cash out of the drawer, a forfeit moves none.
+    pub(crate) fn record_advance_settlement(
+        &mut self,
+        kind: &str,
+        payment_method: Option<&str>,
+        amount_cents: i64,
+    ) {
+        let pays_out = matches!(kind, "refunded" | "reversed");
+        if pays_out && payment_method == Some("cash") {
+            self.total_cash_advance_refunds_cents += amount_cents;
+        }
+    }
+
     /// Accumulates the unpaid balance booked at checkout on one credit invoice
-    /// linked to the session.
+    /// linked to the session: what is left after the advances and the deposit.
     pub(crate) fn record_credit_invoice(
         &mut self,
         total_cents: i64,
+        advance_cents: i64,
         amount_received_cents: Option<i64>,
     ) {
-        let unpaid = (total_cents - amount_received_cents.unwrap_or(0)).max(0);
+        let unpaid = (total_cents - advance_cents - amount_received_cents.unwrap_or(0)).max(0);
         self.total_credit_sales_cents += unpaid;
     }
 
@@ -95,6 +119,8 @@ impl SessionLedger {
         opening_float_cents + self.total_cash_sales_cents + self.total_pay_in_cents
             - self.total_pay_out_cents
             - self.total_cash_refunds_cents
+            + self.total_cash_advances_cents
+            - self.total_cash_advance_refunds_cents
             - self.total_owner_withdrawals_cents
             - self.total_cash_drops_cents
     }
@@ -149,6 +175,23 @@ mod tests {
     use super::parse_rfc3339_ms;
 
     #[test]
+    fn advances_count_only_in_cash_and_only_refunds_and_reversals_pay_back() {
+        let mut ledger = SessionLedger::default();
+        ledger.record_advance("cash", 5_000);
+        ledger.record_advance("card", 9_000);
+        ledger.record_advance("online", 4_000);
+        ledger.record_advance_settlement("refunded", Some("cash"), 1_500);
+        ledger.record_advance_settlement("reversed", Some("cash"), 500);
+        ledger.record_advance_settlement("refunded", Some("card"), 700);
+        ledger.record_advance_settlement("forfeited", None, 800);
+        assert_eq!(ledger.total_cash_advances_cents, 5_000);
+        assert_eq!(ledger.total_cash_advance_refunds_cents, 2_000);
+        // Advance money is not a sale, and the drawer holds what came in less what went back.
+        assert_eq!(ledger.total_cash_sales_cents, 0);
+        assert_eq!(ledger.expected_cash(10_000), 10_000 + 5_000 - 2_000);
+    }
+
+    #[test]
     fn ledger_aggregates_sales_refunds_credit_movements_and_reversals() {
         let mut ledger = SessionLedger::default();
         ledger.record_payment(5_000, "cash", None);
@@ -162,7 +205,7 @@ mod tests {
         );
         // Partial credit sale deposit (paid cash) + unpaid credit balance.
         ledger.record_payment(1_500, "cash", Some("Deposit at checkout"));
-        ledger.record_credit_invoice(6_000, Some(1_500));
+        ledger.record_credit_invoice(6_000, 0, Some(1_500));
         // Cash refund reduces cash expectation.
         ledger.record_payment(-800, "cash", Some("Refund for credit note CN-000002"));
         ledger.record_payment(-400, "card", Some("Refund for credit note CN-000003"));

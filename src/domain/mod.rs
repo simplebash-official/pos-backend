@@ -2,6 +2,7 @@
 //! Populated as domain modules (billing, repairs, inventory, ...) grow.
 
 pub mod accounts;
+pub mod advances;
 pub mod applied_discount;
 pub mod attachments;
 pub mod auth;

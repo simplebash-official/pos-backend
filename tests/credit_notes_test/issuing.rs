@@ -391,7 +391,7 @@ async fn credit_note_refund_is_capped_at_amount_actually_paid_on_partially_paid_
                 "discountCents": 0,
                 "sourceType": "retail"
             }],
-            "payment": { "paymentMethod": "credit", "isCredit": true },
+            "payment": { "paymentMethod": "credit", "advances": [], "isCredit": true },
             "shopProfileSnapshot": { "tradingName": "Tech Shop" }
         })),
         &token,
@@ -492,7 +492,7 @@ async fn credit_note_refund_breakdown_defaults_proportionally_for_split_paid_inv
             }],
             "payment": {
                 "paymentMethod": "split",
-                "isCredit": false,
+                "advances": [], "isCredit": false,
                 "splitPayments": [
                     { "method": "cash", "amountCents": 6000 },
                     { "method": "card", "amountCents": 4000 }
@@ -734,7 +734,7 @@ async fn charge_line_is_refunded_without_touching_stock_and_voids_cleanly() {
                 "discountCents": 0,
                 "sourceType": "charge"
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": amount },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": amount },
             "shopProfileSnapshot": { "tradingName": "Tech Shop" }
         })
     };
@@ -842,7 +842,7 @@ async fn returning_from_a_free_bill_gives_nothing_back() {
             "quantity": 2, "discountCents": 0, "sourceType": "charge"
         }],
         "pricingAdjustments": { "discountType": "percentage", "discountValue": 100.0 },
-        "payment": { "paymentMethod": "cash", "isCredit": false },
+        "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
         "shopProfileSnapshot": { "tradingName": "Tech Shop" }
     });
     let (status, body) = send_authed(

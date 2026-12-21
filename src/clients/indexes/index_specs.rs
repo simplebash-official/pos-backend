@@ -551,6 +551,57 @@ pub fn index_specs(tenant_mode: TenantMode) -> Vec<IndexSpec> {
         doc! { "updated_at": 1, "key": 1 },
         false,
     );
+    // Customer advances and their settlements: looked up by customer, job, advance and shift.
+    specs.add("advances", "advances_key_unique", doc! { "key": 1 }, true);
+    specs.add(
+        "advances",
+        "advances_customer_key",
+        doc! { "customer_key": 1 },
+        false,
+    );
+    specs.add("advances", "advances_job_key", doc! { "job_key": 1 }, false);
+    specs.add(
+        "advances",
+        "advances_session_key",
+        doc! { "session_key": 1 },
+        false,
+    );
+    specs.add(
+        "advances",
+        "advances_sync",
+        doc! { "updated_at": 1, "key": 1 },
+        false,
+    );
+    specs.add(
+        "advance_settlements",
+        "advance_settlements_key_unique",
+        doc! { "key": 1 },
+        true,
+    );
+    specs.add(
+        "advance_settlements",
+        "advance_settlements_advance_key",
+        doc! { "advance_key": 1 },
+        false,
+    );
+    specs.add(
+        "advance_settlements",
+        "advance_settlements_session_key",
+        doc! { "session_key": 1 },
+        false,
+    );
+    specs.add(
+        "advance_settlements",
+        "advance_settlements_sync",
+        doc! { "updated_at": 1, "key": 1 },
+        false,
+    );
+    specs.add(
+        "payments",
+        "payments_advance_key",
+        doc! { "advance_key": 1 },
+        false,
+    );
     // Notifications: the history and bell read newest first; read marks are looked up per
     // notification (and unique per user).
     for (name, keys, unique) in [

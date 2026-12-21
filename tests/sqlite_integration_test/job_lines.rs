@@ -43,7 +43,7 @@ fn sale(customer: &str, source_type: &str, ticket: &str, discount_cents: i64, du
             "discountCents": discount_cents, "handover": "now" }],
         "customer": { "customerKey": customer },
         "pricingAdjustments": { "discountType": "fixed", "discountValue": 0 },
-        "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": due },
+        "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": due },
         "shopProfileSnapshot": { "tradingName": "TechFix" }
     })
 }

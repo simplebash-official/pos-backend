@@ -5,6 +5,8 @@ use super::billing_shared::payment_from_sqlite_row;
 use super::billing_shared::payments;
 use crate::clients::db::Db;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex};
+use crate::clients::uow::Backend;
+use crate::clients::uow::Unit;
 use crate::core::error::AppResult;
 use crate::core::utils::shop_midnight;
 use crate::modules::billing::model::PaymentDocument;
@@ -52,12 +54,13 @@ pub(crate) async fn find_payment_by_key(db: &Db, key: &str) -> AppResult<Option<
 }
 
 pub(crate) async fn insert_payment(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     mut document: PaymentDocument,
 ) -> AppResult<PaymentDocument> {
-    match db {
-        Db::Mongo(db) => {
-            let result = payments(db).insert_one(&document).await?;
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let result = payments(db).insert_one_in(&document, session).await?;
             document.id = Some(
                 result
                     .inserted_id
@@ -66,7 +69,7 @@ pub(crate) async fn insert_payment(
             );
             Ok(document)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id = document
                 .id
                 .map(|oid| oid.to_hex())
@@ -80,8 +83,8 @@ pub(crate) async fn insert_payment(
                 INSERT INTO payments (
                     key, id, invoice_key, session_key, amount_cents, payment_method, notes,
                     recorded_by_user_id, recorded_by_name_snapshot, recorded_at,
-                    version, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    version, created_at, updated_at, advance_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#,
             )
             .bind(&document.key)
@@ -97,7 +100,8 @@ pub(crate) async fn insert_payment(
             .bind(document.version)
             .bind(&created_at_iso)
             .bind(&updated_at_iso)
-            .execute(pool)
+            .bind(&document.advance_key)
+            .execute(&mut *conn)
             .await?;
 
             document.id = ObjectId::parse_str(&id).ok();
@@ -162,6 +166,10 @@ pub(crate) async fn payment_totals_by_method(
     let mut totals: std::collections::BTreeMap<String, (i64, i64)> =
         std::collections::BTreeMap::new();
     let mut add = |method: String, amount: i64| {
+        // An advance's money counted when it was received, not when a bill used it.
+        if method == "advance" {
+            return;
+        }
         let entry = totals.entry(method).or_default();
         if amount >= 0 {
             entry.0 += amount;
@@ -210,6 +218,112 @@ pub(crate) async fn payment_totals_by_method(
         .into_iter()
         .map(|(method, (received, refunded))| (method, received, refunded))
         .collect())
+}
+
+/// What bills took of each advance: the sum of its payment rows on invoices that are not
+/// voided. An advance no bill used has no entry.
+pub(crate) async fn applied_by_advance(
+    db: &Db,
+    advance_keys: &[String],
+) -> AppResult<std::collections::HashMap<String, i64>> {
+    let mut applied = std::collections::HashMap::new();
+    if advance_keys.is_empty() {
+        return Ok(applied);
+    }
+    match db {
+        Db::Mongo(db) => {
+            let mut cursor = payments(db)
+                .find(doc! { "advance_key": { "$in": advance_keys }, "deleted_at": null })
+                .await?;
+            let mut rows = Vec::new();
+            while let Some(payment) = cursor.try_next().await? {
+                rows.push(payment);
+            }
+            let invoice_keys: Vec<&str> = rows.iter().map(|p| p.invoice_key.as_str()).collect();
+            let mut voided = std::collections::HashSet::new();
+            let mut cursor = invoices(db)
+                .find(doc! {
+                    "key": { "$in": invoice_keys },
+                    "$or": [{ "status": "voided" }, { "voided_at": { "$ne": null } }],
+                })
+                .await?;
+            while let Some(invoice) = cursor.try_next().await? {
+                voided.insert(invoice.key);
+            }
+            for payment in rows
+                .into_iter()
+                .filter(|p| !voided.contains(&p.invoice_key))
+            {
+                let key = payment
+                    .advance_key
+                    .expect("the query matched on advance_key");
+                *applied.entry(key).or_insert(0) += payment.amount_cents;
+            }
+        }
+        Db::Sqlite(pool) => {
+            let placeholders = vec!["?"; advance_keys.len()].join(", ");
+            let sql = format!(
+                "SELECT advance_key, SUM(amount_cents) AS applied FROM payments \
+                 WHERE advance_key IN ({placeholders}) AND deleted_at IS NULL \
+                   AND invoice_key NOT IN \
+                       (SELECT key FROM invoices WHERE status = 'voided' OR voided_at IS NOT NULL) \
+                 GROUP BY advance_key"
+            );
+            let mut query = sqlx::query(&sql);
+            for key in advance_keys {
+                query = query.bind(key);
+            }
+            for row in query.fetch_all(pool).await? {
+                applied.insert(row.get("advance_key"), row.get("applied"));
+            }
+        }
+    }
+    Ok(applied)
+}
+
+/// The payment rows through which bills took money from one advance, oldest first. Rows on
+/// voided invoices are left out, like in [`applied_by_advance`].
+pub(crate) async fn payments_applying_advance(
+    db: &Db,
+    advance_key: &str,
+) -> AppResult<Vec<PaymentDocument>> {
+    match db {
+        Db::Mongo(db) => {
+            let rows: Vec<PaymentDocument> = payments(db)
+                .find(doc! { "advance_key": advance_key, "deleted_at": null })
+                .sort(doc! { "recorded_at": 1, "key": 1 })
+                .await?
+                .try_collect()
+                .await?;
+            let invoice_keys: Vec<&str> = rows.iter().map(|p| p.invoice_key.as_str()).collect();
+            let mut voided = std::collections::HashSet::new();
+            let mut cursor = invoices(db)
+                .find(doc! {
+                    "key": { "$in": invoice_keys },
+                    "$or": [{ "status": "voided" }, { "voided_at": { "$ne": null } }],
+                })
+                .await?;
+            while let Some(invoice) = cursor.try_next().await? {
+                voided.insert(invoice.key);
+            }
+            Ok(rows
+                .into_iter()
+                .filter(|p| !voided.contains(&p.invoice_key))
+                .collect())
+        }
+        Db::Sqlite(pool) => {
+            let rows = sqlx::query(
+                "SELECT * FROM payments WHERE advance_key = ? AND deleted_at IS NULL \
+                   AND invoice_key NOT IN \
+                       (SELECT key FROM invoices WHERE status = 'voided' OR voided_at IS NOT NULL) \
+                 ORDER BY recorded_at ASC, key ASC",
+            )
+            .bind(advance_key)
+            .fetch_all(pool)
+            .await?;
+            rows.iter().map(payment_from_sqlite_row).collect()
+        }
+    }
 }
 
 #[cfg(test)]

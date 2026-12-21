@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PaymentDetails {
-    /// Selected payment method: `"cash"`, `"card"`, `"online"`, `"split"`, or `"credit"`.
+    /// Selected payment method: `"cash"`, `"card"`, `"online"`, `"split"`, `"credit"`, or `"advance"` (the advances cover the whole bill).
     pub payment_method: String,
     /// Indicates if this transaction is recorded as unpaid credit.
     pub is_credit: bool,
@@ -34,6 +34,21 @@ pub struct PaymentDetails {
     /// selects the method recorded on the deposit's payment row. The
     /// invoice's own `payment_method` still stays `"credit"`.
     pub deposit_method: Option<String>,
+    /// Customer advances applied to this bill; an empty list when none are. Each must belong to
+    /// the bill's customer. What they cover is taken off the total first, and the rest is paid
+    /// by the method above. When they cover everything, `payment_method` is `"advance"`.
+    pub advances: Vec<AppliedAdvanceRequest>,
+}
+
+/// One advance applied to a bill, and how much of it.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedAdvanceRequest {
+    /// Key of the advance (`adv_...`).
+    pub advance_key: String,
+    /// How much of the advance this bill takes, in cents; more than zero and no more than what
+    /// the advance still holds.
+    pub amount_cents: i64,
 }
 
 /// Response payload containing all payments recorded against an invoice.
@@ -78,6 +93,10 @@ pub struct PaymentRecord {
     pub updated_at: DateTime<Utc>,
     /// Version number for concurrency control.
     pub version: i64,
+    /// The customer advance this payment applies to the bill (`adv_...`); present exactly when
+    /// the method is `advance`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advance_key: Option<String>,
 }
 
 /// Request body for recording an additional payment against an existing invoice.

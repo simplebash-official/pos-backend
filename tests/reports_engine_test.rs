@@ -94,6 +94,7 @@ fn seed_invoice(
         discount_value: 0.0,
         discount_cents: 0,
         total_cents: line_total_cents,
+        advance_cents: 0,
         payment_method: "cash".to_string(),
         is_credit: false,
         amount_received_cents: Some(line_total_cents),

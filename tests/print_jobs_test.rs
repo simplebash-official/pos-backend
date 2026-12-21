@@ -365,7 +365,7 @@ async fn a_print_job_goes_received_in_production_ready_delivered_and_no_other_wa
             "customer": { "customerKey": created["data"]["customerKey"] },
             "items": [{ "quantity": 1, "discountCents": 0, "sourceType": "print",
                         "sourceTicketKey": key, "handover": "now" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false,
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false,
                          "amountReceivedCents": 240000 },
             "shopProfileSnapshot": { "tradingName": "Print Test Shop" },
         })),

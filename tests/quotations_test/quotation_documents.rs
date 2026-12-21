@@ -301,7 +301,7 @@ async fn out_of_stock_quotation_creation_replenishment_and_fulfillment() {
                 "discountCents": 0,
                 "sourceType": "retail"
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 15000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 15000 },
             "shopProfileSnapshot": { "tradingName": "TechFix Repairs" }
         })),
         &tok,
@@ -439,7 +439,7 @@ async fn out_of_stock_quotation_creation_replenishment_and_fulfillment() {
                 "discountCents": 0,
                 "sourceType": "retail"
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 30000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 30000 },
             "quotationKey": quotation_key,
             "shopProfileSnapshot": { "tradingName": "TechFix Repairs" }
         })),

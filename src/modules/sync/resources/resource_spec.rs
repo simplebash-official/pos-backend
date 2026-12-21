@@ -23,6 +23,8 @@ pub fn label_column(table: &str) -> Option<&'static str> {
         "cash_categories" | "payees" | "bundles" => Some("name"),
         "expenses" => Some("expense_number"),
         "receipt_settlements" => Some("payment_key"),
+        "advances" => Some("advance_number"),
+        "advance_settlements" => Some("key"),
         "supplier_credits" => Some("key"),
         "receipt_charges" => Some("key"),
         "warranties" => Some("warranty_number"),

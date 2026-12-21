@@ -62,6 +62,7 @@ pub async fn reserve_sequence(
             "income" | "incomes" => ("INC-", 6, name.as_str()),
             "warranty" => ("WTY-", 6, name.as_str()),
             "warranty_claim" => ("WCL-", 6, name.as_str()),
+            "advance" | "advances" => ("ADV-", 6, name.as_str()),
             // Four digits: quotations are rarer than invoices. No year in the
             // number — the counter is one running sequence.
             "quotation" | "quotations" => ("QUO-", 4, name.as_str()),

@@ -71,7 +71,7 @@ async fn seed_credit_sale(
             }],
             "payment": {
                 "paymentMethod": "credit",
-                "isCredit": true,
+                "advances": [], "isCredit": true,
                 "amountReceivedCents": deposit_cents,
                 "dueDate": due_date,
             },

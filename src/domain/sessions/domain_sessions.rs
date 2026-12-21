@@ -422,6 +422,8 @@ pub struct RegisterSession {
     pub total_online_sales_cents: i64,
     pub total_credit_sales_cents: i64,
     pub total_cash_refunds_cents: i64,
+    pub total_cash_advances_cents: i64,
+    pub total_cash_advance_refunds_cents: i64,
     pub total_pay_in_cents: i64,
     pub total_pay_out_cents: i64,
     pub total_owner_withdrawals_cents: i64,
@@ -571,6 +573,10 @@ pub struct ZReportCashReconciliation {
     pub pay_in_cents: i64,
     pub pay_out_cents: i64,
     pub cash_refunds_cents: i64,
+    /// Cash taken in as customer advances.
+    pub cash_advances_cents: i64,
+    /// Cash paid back out as refunded advances.
+    pub cash_advance_refunds_cents: i64,
     pub owner_withdrawals_cents: i64,
     pub cash_drops_cents: i64,
     pub expected_cash_cents: i64,
@@ -615,6 +621,8 @@ pub struct ZReportResponse {
     pub cash_movements: Vec<CashMovement>,
     /// The shift's drawer movements totalled by kind and category, in the order the kinds are picked.
     pub movement_summary: Vec<ZReportMovementGroup>,
+    /// The shift's customer advances by payment method; advance money is not sales.
+    pub advances: Vec<crate::domain::advances::AdvanceMethodTotals>,
     pub cash_reconciliation: ZReportCashReconciliation,
     pub generated_at: DateTime<Utc>,
 }

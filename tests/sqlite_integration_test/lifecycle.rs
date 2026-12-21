@@ -357,7 +357,7 @@ async fn test_sqlite_complete_pos_lifecycle() {
             ],
             "payment": {
                 "paymentMethod": "cash",
-                "isCredit": false,
+                "advances": [], "isCredit": false,
                 "amountReceivedCents": 300000
             },
             "shopProfileSnapshot": {

@@ -52,6 +52,7 @@ fn test_checkout_subtotal_and_discounts_vector() {
             customer_balance_cents: 0,
             is_credit: false,
             credit_deposit_cents: 0,
+            advance_cents: 0,
         },
     };
 
@@ -92,6 +93,7 @@ fn test_multi_tender_split_payment() {
             customer_balance_cents: 0,
             is_credit: false,
             credit_deposit_cents: 0,
+            advance_cents: 0,
         },
     };
 

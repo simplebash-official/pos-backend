@@ -16,7 +16,7 @@ use serde_json::json;
 /// when that repository isn't checked out next to this one, so the suite
 /// stays runnable in a backend-only checkout — where it prints a notice
 /// instead of silently passing an empty guarantee.
-fn load_schemas_of_kind(kind: &str) -> Vec<(String, serde_json::Value)> {
+pub(super) fn load_schemas_of_kind(kind: &str) -> Vec<(String, serde_json::Value)> {
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../document-server/templates/documents"
@@ -123,6 +123,7 @@ pub(super) fn cash_sale_invoice() -> Invoice {
         "discountValue": 5.0,
         "discountCents": 5500,
         "totalCents": 104500,
+        "advanceCents": 0,
         "paymentMethod": "cash",
         "isCredit": false,
         "amountReceivedCents": 110000,
@@ -472,6 +473,8 @@ fn base_z_report() -> ZReportResponse {
             total_online_sales_cents: 150_000,
             total_credit_sales_cents: 0,
             total_cash_refunds_cents: 50_000,
+            total_cash_advances_cents: 0,
+            total_cash_advance_refunds_cents: 0,
             total_pay_in_cents: 50_000,
             total_pay_out_cents: 30_000,
             total_owner_withdrawals_cents: 100_000,
@@ -531,12 +534,15 @@ fn base_z_report() -> ZReportResponse {
             version: 1,
         }],
         movement_summary: vec![],
+        advances: vec![],
         cash_reconciliation: ZReportCashReconciliation {
             opening_float_cents: 200_000,
             cash_sales_cents: 1_150_000,
             pay_in_cents: 50_000,
             pay_out_cents: 30_000,
             cash_refunds_cents: 50_000,
+            cash_advances_cents: 0,
+            cash_advance_refunds_cents: 0,
             owner_withdrawals_cents: 100_000,
             cash_drops_cents: 700_000,
             expected_cash_cents: 520_000,

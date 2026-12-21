@@ -345,7 +345,7 @@ async fn complete_serialized_sale_with_quantity(
         }],
         "payment": {
             "paymentMethod": "cash",
-            "isCredit": false,
+            "advances": [], "isCredit": false,
             "amountReceivedCents": unit_price_cents * quantity
         },
         "shopProfileSnapshot": { "tradingName": "Tech Shop" }

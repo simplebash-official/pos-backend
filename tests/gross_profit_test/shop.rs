@@ -152,7 +152,7 @@ impl<'app> Shop<'app> {
         self.ring_up(json!({
             "staff": { "cashierName": "Nimal" },
             "items": items,
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "Profit Shop" },
         }))
         .await
@@ -164,7 +164,7 @@ impl<'app> Shop<'app> {
             "staff": { "cashierName": "Nimal" },
             "customer": { "customerKey": customer_key },
             "items": items,
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "Profit Shop" },
         }))
         .await

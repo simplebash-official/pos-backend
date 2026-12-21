@@ -44,6 +44,7 @@ pub use invoice::PricingAdjustments;
 pub use invoice::StaffRef;
 pub use invoice::VoidInvoiceRequest;
 pub use invoice::compute_is_overdue;
+pub use payment::AppliedAdvanceRequest;
 pub use payment::PaymentDetails;
 pub use payment::PaymentListResponse;
 pub use payment::PaymentRecord;

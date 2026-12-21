@@ -226,6 +226,7 @@ async fn dashboard_overview_and_daily_sales_aggregate_data() {
         discount_value: 500.0,
         discount_cents: 50000,
         total_cents: 750000,
+        advance_cents: 0,
         payment_method: "cash".to_string(),
         is_credit: false,
         amount_received_cents: Some(800000),
@@ -289,6 +290,7 @@ async fn dashboard_overview_and_daily_sales_aggregate_data() {
         discount_value: 0.0,
         discount_cents: 0,
         total_cents: 200000,
+        advance_cents: 0,
         payment_method: "card".to_string(),
         is_credit: false,
         amount_received_cents: Some(200000),
@@ -353,6 +355,7 @@ async fn dashboard_overview_and_daily_sales_aggregate_data() {
         discount_value: 0.0,
         discount_cents: 0,
         total_cents: 1000000,
+        advance_cents: 0,
         payment_method: "credit".to_string(),
         is_credit: true,
         amount_received_cents: Some(400000), // partial payment
@@ -402,6 +405,7 @@ async fn dashboard_overview_and_daily_sales_aggregate_data() {
         version: 1,
         created_at: BsonDateTime::from_chrono(target_date),
         updated_at: BsonDateTime::from_chrono(target_date),
+        advance_key: None,
     };
     payments_coll
         .insert_one(p1)

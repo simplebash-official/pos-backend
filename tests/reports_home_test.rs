@@ -355,7 +355,7 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
             "staff": { "cashierName": "Nimal" },
             "items": [{ "productKey": product_key, "sellingPriceCents": 300,
                         "quantity": quantity, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "Home Shop" },
         })
     };
@@ -670,7 +670,7 @@ async fn all_scope_surfaces_every_pos_web_alert_kind_while_urgent_scope_filters_
                 "discountCents": 0,
                 "sourceType": "retail",
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "AllScope Shop" },
         })),
     )
@@ -715,7 +715,7 @@ async fn all_scope_surfaces_every_pos_web_alert_kind_while_urgent_scope_filters_
                 "discountCents": 0,
                 "sourceType": "retail",
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "AllScope Shop" },
         })),
     )
@@ -735,7 +735,7 @@ async fn all_scope_surfaces_every_pos_web_alert_kind_while_urgent_scope_filters_
             }],
             "payment": {
                 "paymentMethod": "credit",
-                "isCredit": true,
+                "advances": [], "isCredit": true,
                 "dueDate": day_str(due),
             },
             "shopProfileSnapshot": { "tradingName": "AllScope Shop" },
@@ -839,7 +839,7 @@ async fn all_scope_surfaces_every_pos_web_alert_kind_while_urgent_scope_filters_
                 "discountCents": 0,
                 "sourceType": "retail",
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "AllScope Shop" },
         })),
     )

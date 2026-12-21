@@ -69,7 +69,7 @@ async fn an_older_print_is_drawn_again_and_stays_the_original() {
                 "name": "Widget", "unitPriceCents": 1_000, "quantity": 1,
                 "discountCents": 0, "sourceType": "retail",
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "TechFix" },
         })),
     )
@@ -88,7 +88,7 @@ async fn an_older_print_is_drawn_again_and_stays_the_original() {
     let (status, _) = call(&app, &print("current"), None).await;
     assert_eq!(status, StatusCode::OK);
     let (document_type, file_path) = stored(&app).await.remove(0);
-    assert_eq!(document_type, "a4-invoice--r2");
+    assert_eq!(document_type, "a4-invoice--r3");
     sqlx::query("UPDATE generated_documents SET document_type = 'a4-invoice'")
         .execute(pool(&app))
         .await
@@ -101,7 +101,7 @@ async fn an_older_print_is_drawn_again_and_stays_the_original() {
     assert_eq!(status, StatusCode::OK);
     assert_ne!(current, b"printed before");
     let types: Vec<String> = stored(&app).await.into_iter().map(|row| row.0).collect();
-    assert_eq!(types, ["a4-invoice", "a4-invoice--r2"]);
+    assert_eq!(types, ["a4-invoice", "a4-invoice--r3"]);
 
     let (status, original) = call(&app, &print("original"), None).await;
     assert_eq!(status, StatusCode::OK);

@@ -62,9 +62,13 @@ fn accumulate_daily_sales_doc(
     let payment_method = required_text(doc, "payment_method")?;
     let is_credit = required_bool(doc, "is_credit")?;
     let amount_received = recorded_cents(doc, "amount_received_cents")?;
+    let advance = get_i64_flexible(doc, "advance_cents")?;
+    // The advances paid their part when they were received; the rest is how the sale was paid.
+    let payable = total - advance;
+    entry.payment_methods.advance_cents += advance;
 
     if is_credit {
-        let balance = (total - amount_received).max(0);
+        let balance = (payable - amount_received).max(0);
         entry.payment_methods.credit_cents += balance;
         if amount_received > 0 {
             match payment_method {
@@ -89,10 +93,11 @@ fn accumulate_daily_sales_doc(
         }
     } else {
         match payment_method {
-            "card" => entry.payment_methods.card_cents += total,
-            "online" => entry.payment_methods.online_cents += total,
-            "credit" => entry.payment_methods.credit_cents += total,
-            _ => entry.payment_methods.cash_cents += total,
+            "card" => entry.payment_methods.card_cents += payable,
+            "online" => entry.payment_methods.online_cents += payable,
+            "credit" => entry.payment_methods.credit_cents += payable,
+            "advance" => {}
+            _ => entry.payment_methods.cash_cents += payable,
         }
     }
 
@@ -132,6 +137,7 @@ pub(crate) async fn aggregate_daily_sales(
                         "payment_method": 1,
                         "is_credit": 1,
                         "amount_received_cents": 1,
+                        "advance_cents": 1,
                         "split_payments": 1,
                     }
                 },
@@ -485,10 +491,13 @@ fn accumulate_payment_doc(doc: &Document, breakdown: &mut PaymentMethodBreakdown
     let is_credit = required_bool(doc, "is_credit")?;
     let total_cents = get_i64_flexible(doc, "total_cents")?;
     let amount_received_cents = recorded_cents(doc, "amount_received_cents")?;
+    let advance_cents = get_i64_flexible(doc, "advance_cents")?;
+    let payable_cents = total_cents - advance_cents;
+    breakdown.advance_cents += advance_cents;
 
     if is_credit {
         let upfront = amount_received_cents;
-        let balance = (total_cents - upfront).max(0);
+        let balance = (payable_cents - upfront).max(0);
         breakdown.credit_cents += balance;
         if upfront > 0 {
             match payment_method {
@@ -513,10 +522,11 @@ fn accumulate_payment_doc(doc: &Document, breakdown: &mut PaymentMethodBreakdown
         }
     } else {
         match payment_method {
-            "card" => breakdown.card_cents += total_cents,
-            "online" => breakdown.online_cents += total_cents,
-            "credit" => breakdown.credit_cents += total_cents,
-            _ => breakdown.cash_cents += total_cents,
+            "card" => breakdown.card_cents += payable_cents,
+            "online" => breakdown.online_cents += payable_cents,
+            "credit" => breakdown.credit_cents += payable_cents,
+            "advance" => {}
+            _ => breakdown.cash_cents += payable_cents,
         }
     }
 
@@ -548,6 +558,7 @@ pub(crate) async fn compute_payment_methods(
                         "is_credit": 1,
                         "total_cents": 1,
                         "amount_received_cents": 1,
+                        "advance_cents": 1,
                         "split_payments": 1,
                     }
                 },
@@ -566,7 +577,7 @@ pub(crate) async fn compute_payment_methods(
             let start_iso = start.to_rfc3339();
             let end_iso = end.to_rfc3339();
             let rows = sqlx::query(
-                "SELECT payment_method, is_credit, total_cents, amount_received_cents, split_payments FROM invoices WHERE status != 'voided' AND created_at >= ? AND created_at < ?"
+                "SELECT payment_method, is_credit, total_cents, advance_cents, amount_received_cents, split_payments FROM invoices WHERE status != 'voided' AND created_at >= ? AND created_at < ?"
             )
             .bind(&start_iso)
             .bind(&end_iso)

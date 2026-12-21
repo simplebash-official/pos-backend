@@ -220,7 +220,7 @@ async fn shared_shop_sessions_two_offline_devices_and_joining_bootstrap_converge
             Some(json!({
                 "staff": { "cashierName": "D1" },
                 "items": [{ "productKey": prod_key, "sellingPriceCents": 500, "quantity": 4, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 2000 },
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 2000 },
                 "shopProfileSnapshot": { "tradingName": "Conv Shared Shop" }
             })),
         )
@@ -232,7 +232,7 @@ async fn shared_shop_sessions_two_offline_devices_and_joining_bootstrap_converge
             Some(json!({
                 "staff": { "cashierName": "D1" },
                 "items": [{ "productKey": prod_key, "sellingPriceCents": 500, "quantity": 3, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "card", "isCredit": false, "amountReceivedCents": 1500 },
+                "payment": { "paymentMethod": "card", "advances": [], "isCredit": false, "amountReceivedCents": 1500 },
                 "shopProfileSnapshot": { "tradingName": "Conv Shared Shop" }
             })),
         )
@@ -280,7 +280,7 @@ async fn shared_shop_sessions_two_offline_devices_and_joining_bootstrap_converge
             Some(json!({
                 "staff": { "cashierName": "D2" },
                 "items": [{ "productKey": prod_key, "sellingPriceCents": 500, "quantity": 2, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "online", "isCredit": false, "amountReceivedCents": 1000 },
+                "payment": { "paymentMethod": "online", "advances": [], "isCredit": false, "amountReceivedCents": 1000 },
                 "shopProfileSnapshot": { "tradingName": "Conv Shared Shop" }
             })),
         )
@@ -292,7 +292,7 @@ async fn shared_shop_sessions_two_offline_devices_and_joining_bootstrap_converge
             Some(json!({
                 "staff": { "cashierName": "D2" },
                 "items": [{ "productKey": prod_key, "sellingPriceCents": 500, "quantity": 2, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 1000 },
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 1000 },
                 "shopProfileSnapshot": { "tradingName": "Conv Shared Shop" }
             })),
         )
@@ -320,7 +320,7 @@ async fn shared_shop_sessions_two_offline_devices_and_joining_bootstrap_converge
                 "customer": { "customerKey": cust_key },
                 "staff": { "cashierName": "D2" },
                 "items": [{ "productKey": prod_key, "sellingPriceCents": 500, "quantity": 8, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "cash", "isCredit": true, "amountReceivedCents": 1000, "dueDate": "2099-01-01" },
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": true, "amountReceivedCents": 1000, "dueDate": "2099-01-01" },
                 "shopProfileSnapshot": { "tradingName": "Conv Shared Shop" }
             })),
         )

@@ -129,6 +129,7 @@ pub(crate) fn invoice_from_sqlite_row(row: &sqlx::sqlite::SqliteRow) -> AppResul
         discount_value: row.get("discount_value"),
         discount_cents: row.get("discount_cents"),
         total_cents: row.get("total_cents"),
+        advance_cents: row.get("advance_cents"),
         payment_method: row.get("payment_method"),
         split_payments,
         is_credit: is_credit_int != 0,
@@ -292,6 +293,7 @@ pub(crate) fn payment_from_sqlite_row(row: &sqlx::sqlite::SqliteRow) -> AppResul
         version: row.get("version"),
         created_at: to_bson_datetime(&created_at_str)?,
         updated_at: to_bson_datetime(&updated_at_str)?,
+        advance_key: row.get("advance_key"),
     })
 }
 

@@ -148,7 +148,7 @@ async fn buy(app: &common::TestApp, token: &str, lines: Value) -> String {
             "staff": { "cashierName": "Cashier Kamal" },
             "customer": { "customerName": "Nimal Perera", "customerPhone": "077 123 4567" },
             "items": lines,
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 10_000_000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 10_000_000 },
             "shopProfileSnapshot": { "tradingName": "Warranty Test Shop" },
         })),
         token,

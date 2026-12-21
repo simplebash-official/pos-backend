@@ -130,7 +130,7 @@ async fn billed_unit_cost(app: &common::TestApp, customer: &str, kind: &str, key
                 "sourceTicketKey": key, "handover": "later",
             }],
             "payment": {
-                "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 10_000_000,
+                "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 10_000_000,
             },
             "shopProfileSnapshot": { "tradingName": "Cost Test Shop" },
         })),

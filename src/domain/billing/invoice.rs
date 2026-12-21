@@ -114,7 +114,9 @@ pub struct Invoice {
     pub discount_cents: i64,
     /// Final total amount payable in cents.
     pub total_cents: i64,
-    /// `"cash"` | `"card"` | `"online"` | `"split"` | `"credit"`.
+    /// How much of the total customer advances paid, in cents; 0 when none were applied.
+    pub advance_cents: i64,
+    /// `"cash"` | `"card"` | `"online"` | `"split"` | `"credit"` | `"advance"`.
     pub payment_method: String,
     /// Breakdown list of payments if split method used.
     #[serde(skip_serializing_if = "Option::is_none")]

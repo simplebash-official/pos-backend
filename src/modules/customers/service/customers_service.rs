@@ -132,6 +132,19 @@ pub async fn delete_customer(
             ));
         }
 
+        let held_cents =
+            crate::modules::advances::service::held_cents_of_customer(db, &existing.key).await?;
+        if held_cents > 0 {
+            return Err(AppError::custom(
+                StatusCode::CONFLICT,
+                codes::CUSTOMER_HAS_HELD_ADVANCE,
+                format!(
+                    "Cannot delete customer '{}' while the shop holds {} cents of their advances. Refund or keep it first.",
+                    existing.name, held_cents
+                ),
+            ));
+        }
+
         let deleted = repository::delete_customer(db, object_id, device_id)
             .await?
             .ok_or_else(|| {

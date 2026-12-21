@@ -572,16 +572,27 @@ pub async fn void_invoice(
         // payment beyond that count means a repayment (or credit-note refund)
         // has since been recorded, which this basic void flow cannot safely
         // reverse.
-        let expected_payment_count: usize = if existing.is_credit {
-            usize::from(existing.amount_received_cents.unwrap_or(0) > 0)
-        } else if existing.payment_method == "split" {
+        // The advances the bill used are one payment row each, and a bill they paid in full has
+        // no other payment. Voiding gives those advances back (they are counted from bills that
+        // are not voided) and pays no cash out for them.
+        let advance_rows = repository::list_payments_for_invoice(db, &existing.key)
+            .await?
+            .iter()
+            .filter(|payment| payment.advance_key.is_some())
+            .count();
+        let expected_payment_count: usize = advance_rows
+            + if existing.is_credit {
+                usize::from(existing.amount_received_cents.unwrap_or(0) > 0)
+            } else if existing.total_cents == existing.advance_cents {
+                0
+            } else if existing.payment_method == "split" {
             existing
                 .split_payments
                 .as_ref()
                 .map_or(1, |legs| legs.len())
-        } else {
-            1
-        };
+            } else {
+                1
+            };
         let payment_count = repository::count_payments_for_invoice(db, &existing.key).await?;
         if payment_count as usize > expected_payment_count {
             return Err(AppError::conflict(
@@ -698,7 +709,9 @@ pub async fn void_invoice(
             // itself is left in place (same as a voided cash sale keeps its
             // sale-time payment row).
             let balance_delta = if existing.is_credit {
-                -(existing.total_cents - existing.amount_received_cents.unwrap_or(0))
+                -(existing.total_cents
+                    - existing.advance_cents
+                    - existing.amount_received_cents.unwrap_or(0))
             } else {
                 0
             };

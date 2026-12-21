@@ -100,6 +100,9 @@ pub struct CalcCheckoutPayment {
     pub is_credit: bool,
     /// For a credit sale: what is paid up front.
     pub credit_deposit_cents: i64,
+    /// What customer advances already held cover of this bill; 0 when none are applied. The
+    /// rest of the payment is worked out on `total - advance`.
+    pub advance_cents: i64,
 }
 
 /// A whole cart and its payment, sent to be calculated.
@@ -148,6 +151,10 @@ pub struct CalcSourceBreakdown {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "tsify", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct CalcPaymentReply {
+    /// What the advances cover, as sent.
+    pub advance_cents: i64,
+    /// What is left to pay now or put on account: the total less the advances.
+    pub payable_cents: i64,
     pub effective_tendered_cents: i64,
     pub change_due_cents: i64,
     pub short_by_cents: i64,
@@ -220,6 +227,7 @@ pub fn compute_checkout(req: &CalcCheckoutRequest) -> CalcResult<CalcCheckoutRep
     let legs_in_range = payment.split_legs_cents.iter().all(|&c| in_range(c));
     if !in_range(payment.tendered_cents)
         || !in_range(payment.credit_deposit_cents)
+        || !in_range(payment.advance_cents)
         || !(-MAX_CENTS..=MAX_CENTS).contains(&payment.customer_balance_cents)
         || !legs_in_range
     {
@@ -263,8 +271,17 @@ pub fn compute_checkout(req: &CalcCheckoutRequest) -> CalcResult<CalcCheckoutRep
         None => (None, 0.0),
     };
     let totals = cart_totals(&lines, kind, value)?;
+    if payment.advance_cents > totals.total_cents {
+        return Err(CalcError::validation(
+            "The advances applied are more than the bill total",
+        ));
+    }
+    if payment.advance_cents > 0 && totals.total_cents == 0 {
+        return Err(CalcError::validation("A free bill takes no advance"));
+    }
+    let payable_cents = totals.total_cents - payment.advance_cents;
     let state = payment_state(&PaymentInput {
-        total_cents: totals.total_cents,
+        total_cents: payable_cents,
         tendered_cents: payment.tendered_cents,
         method: match payment.method {
             CalcPaymentMethod::Cash => TenderMethod::Cash,
@@ -302,6 +319,8 @@ pub fn compute_checkout(req: &CalcCheckoutRequest) -> CalcResult<CalcCheckoutRep
             charges_cents: totals.charges_cents,
         },
         payment: CalcPaymentReply {
+            advance_cents: payment.advance_cents,
+            payable_cents,
             effective_tendered_cents: state.effective_tendered_cents,
             change_due_cents: state.change_due_cents,
             short_by_cents: state.short_by_cents,
@@ -315,8 +334,8 @@ pub fn compute_checkout(req: &CalcCheckoutRequest) -> CalcResult<CalcCheckoutRep
             credit_paid_now_cents: state.credit_paid_now_cents,
             credit_remainder_cents: state.credit_remainder_cents,
             amount_received_cents: state.amount_received_cents,
-            max_credit_deposit_cents: (totals.total_cents - 1).max(0),
+            max_credit_deposit_cents: (payable_cents - 1).max(0),
         },
-        quick_tender_cents: quick_tender_suggestions(totals.total_cents),
+        quick_tender_cents: quick_tender_suggestions(payable_cents),
     })
 }

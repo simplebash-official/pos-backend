@@ -21,6 +21,7 @@ pub(crate) fn canonical_name(name: &str) -> String {
         "income" | "incomes" => "income",
         "warranty" => "warranty",
         "warrantyclaim" => "warranty_claim",
+        "advance" | "advances" => "advance",
         other => return other.to_string(),
     }
     .to_string()

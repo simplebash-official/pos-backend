@@ -147,7 +147,7 @@ async fn random_op(d: &Device, catalog: &Catalog, rng: &mut Rng, step: usize) {
                 Some(json!({
                     "staff": { "cashierName": "Admin" },
                     "items": [{ "productKey": key, "sellingPriceCents": price, "quantity": quantity, "discountCents": 0, "sourceType": "retail" }],
-                    "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 1_000_000 },
+                    "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 1_000_000 },
                     "shopProfileSnapshot": { "name": "Shop", "address": "Colombo" }
                 })),
             )
@@ -680,7 +680,7 @@ async fn concurrent_serial_sale_is_flagged_and_both_invoices_survive() {
                 Some(json!({
                     "staff": { "cashierName": "Admin" },
                     "items": [{ "productKey": product_key, "quantity": 1, "discountCents": 0, "sourceType": "retail", "serialNumbers": [serial] }],
-                    "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 80000 },
+                    "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 80000 },
                     "shopProfileSnapshot": { "name": "Shop", "address": "Colombo" }
                 })),
             )
@@ -814,7 +814,7 @@ async fn concurrent_full_refunds_raise_over_refund_not_silent_corruption() {
             Some(json!({
                 "staff": { "cashierName": "Admin" },
                 "items": [{ "productKey": product_key, "sellingPriceCents": 50000, "quantity": 2, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 100_000_000 },
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 100_000_000 },
                 "shopProfileSnapshot": { "name": "Shop", "address": "Colombo" }
             })),
         )
