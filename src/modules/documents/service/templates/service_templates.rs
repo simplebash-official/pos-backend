@@ -9,7 +9,7 @@ use std::collections::HashMap;
 /// Ends every stored cache key. Raise it when the same data must draw a different PDF (`r2`:
 /// printed times in the shop's time zone), so the next print renders afresh while every file
 /// printed before stays as the original.
-pub(crate) const RENDER_REVISION: &str = "--r2";
+pub(crate) const RENDER_REVISION: &str = "--r3";
 
 /// The `generated_documents` cache key for a print: the variant's own key for the built-in
 /// default design; any other template gets its own key (per design *version*, because the name

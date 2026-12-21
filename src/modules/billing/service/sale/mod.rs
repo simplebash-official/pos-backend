@@ -9,6 +9,8 @@
 //! codebase, so a partial failure here is the same class of exposure that
 //! module already has between "purchase inserted" and "stock bumped".
 
+mod advance_application;
+mod charge_cost;
 mod complete_sale;
 mod job_customer;
 mod service_sale;

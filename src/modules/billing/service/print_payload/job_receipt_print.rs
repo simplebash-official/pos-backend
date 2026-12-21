@@ -4,6 +4,7 @@
 
 use crate::core::error::{AppError, AppResult};
 use crate::core::utils::shop_local;
+use crate::domain::advances::{Advance, AdvanceMethod, AdvanceStatus};
 use crate::domain::job_receipts::{JobReceipt, JobReceiptJob, JobReceiptPaper};
 use crate::domain::settings::ShopProfileResponse;
 use chrono::NaiveDate;
@@ -20,13 +21,44 @@ fn printed_day(day: &str) -> AppResult<String> {
         })
 }
 
-fn job_data(job: &JobReceiptJob) -> AppResult<Value> {
+fn job_data(job: &JobReceiptJob, advances: &[Advance]) -> AppResult<Value> {
     let received = shop_local(job.received_at);
     let promised_ready_on = match &job.promised_ready_on {
         Some(day) => json!(printed_day(day)?),
         None => Value::Null,
     };
+    // What the customer paid in advance for this job; an entry taken back out as a mistake is
+    // not money they paid.
+    let paid: Vec<&Advance> = advances
+        .iter()
+        .filter(|a| {
+            a.status != AdvanceStatus::Reversed
+                && a.job
+                    .as_ref()
+                    .is_some_and(|j| j.ticket_number == job.ticket_number)
+        })
+        .collect();
+    let advance_rows: Vec<Value> = paid
+        .iter()
+        .map(|a| {
+            let at = shop_local(a.received_at);
+            json!({
+                "advanceNumber": a.advance_number,
+                "date": at.format("%d %b %Y").to_string(),
+                "time": at.format("%H:%M").to_string(),
+                "methodLabel": match a.payment_method {
+                    AdvanceMethod::Cash => "Cash",
+                    AdvanceMethod::Card => "Card",
+                    AdvanceMethod::Online => "Online",
+                },
+                "amountCents": a.amount_cents,
+            })
+        })
+        .collect();
+    let held_advance_cents: i64 = paid.iter().map(|a| a.remaining_cents.max(0)).sum();
     Ok(json!({
+        "advances": advance_rows,
+        "heldAdvanceCents": held_advance_cents,
         "ticketNumber": job.ticket_number,
         "jobKind": job.kind.as_str(),
         "receivedOn": received.format("%d %b %Y").to_string(),
@@ -47,16 +79,18 @@ fn job_data(job: &JobReceiptJob) -> AppResult<Value> {
 ///
 /// # Errors
 ///
-/// An internal error when a stored promised-ready day cannot be read.
+/// An internal error when a stored promised-ready day cannot be read. `advances` are the
+/// customer's advances; each job lists those taken for its ticket.
 pub(crate) fn build_job_receipt_data(
     receipt: &JobReceipt,
     shop: &ShopProfileResponse,
     paper: JobReceiptPaper,
+    advances: &[Advance],
 ) -> AppResult<Value> {
     let jobs = receipt
         .jobs
         .iter()
-        .map(job_data)
+        .map(|job| job_data(job, advances))
         .collect::<AppResult<Vec<_>>>()?;
     Ok(json!({
         "paper": paper.as_str(),

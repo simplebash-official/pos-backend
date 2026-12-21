@@ -212,6 +212,8 @@ pub const SYNC_RESOURCES: &[ResourceSpec] = &[
             "total_online_sales_cents",
             "total_credit_sales_cents",
             "total_cash_refunds_cents",
+            "total_cash_advances_cents",
+            "total_cash_advance_refunds_cents",
             "total_pay_in_cents",
             "total_pay_out_cents",
             "total_owner_withdrawals_cents",
@@ -474,6 +476,39 @@ pub const SYNC_RESOURCES: &[ResourceSpec] = &[
         derived: &[],
         local_only: &[],
         order: 170,
+        phase: Phase::P3a,
+    },
+    // Saved lists of products and quantities. Editable and deletable, so `Lww` with tombstones.
+    ResourceSpec {
+        name: "bundles",
+        table: "bundles",
+        class: MergeClass::Lww,
+        soft_delete: true,
+        derived: &[],
+        local_only: &[],
+        order: 171,
+        phase: Phase::P3a,
+    },
+    // Customer advances: money taken before a bill. Rows are only ever inserted.
+    ResourceSpec {
+        name: "advances",
+        table: "advances",
+        class: MergeClass::AppendOnly,
+        soft_delete: false,
+        derived: &[],
+        local_only: &[],
+        order: 172,
+        phase: Phase::P3a,
+    },
+    // A refund, forfeit or reversal of an advance. Rows are only ever inserted.
+    ResourceSpec {
+        name: "advanceSettlements",
+        table: "advance_settlements",
+        class: MergeClass::AppendOnly,
+        soft_delete: false,
+        derived: &[],
+        local_only: &[],
+        order: 173,
         phase: Phase::P3a,
     },
 ];

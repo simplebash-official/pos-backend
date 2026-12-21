@@ -285,13 +285,39 @@ pub(crate) async fn hydrate(
         // The money ledgers and shop rules travel as stored, in camelCase: a device writes every
         // column back, and the REST DTOs leave some out (`normalized_name`, an attachment's
         // image) or add figures worked out on read.
-        "expenses" | "expensePayments" | "expense_payments" | "shopProfiles" | "shop_profiles"
-        | "drawerState" | "drawer_state" | "registerSessions" | "register_sessions"
-        | "cashMovements" | "cash_movements" | "notifications" | "notificationReads"
-        | "notification_reads" | "payees" | "cashCategories" | "cash_categories"
-        | "recurringExpenses" | "recurring_expenses" | "incomes" | "accountOpenings"
-        | "account_openings" | "balanceOpenings" | "balance_openings" | "advanceRecoveries"
-        | "advance_recoveries" | "attachments" | "cashSettings" | "cash_settings" => documents
+        "expenses"
+        | "expensePayments"
+        | "expense_payments"
+        | "shopProfiles"
+        | "shop_profiles"
+        | "drawerState"
+        | "drawer_state"
+        | "registerSessions"
+        | "register_sessions"
+        | "cashMovements"
+        | "cash_movements"
+        | "notifications"
+        | "notificationReads"
+        | "notification_reads"
+        | "payees"
+        | "cashCategories"
+        | "cash_categories"
+        | "recurringExpenses"
+        | "recurring_expenses"
+        | "incomes"
+        | "accountOpenings"
+        | "account_openings"
+        | "balanceOpenings"
+        | "balance_openings"
+        | "advanceRecoveries"
+        | "advance_recoveries"
+        | "attachments"
+        | "cashSettings"
+        | "cash_settings"
+        | "bundles"
+        | "advances"
+        | "advanceSettlements"
+        | "advance_settlements" => documents
             .into_iter()
             .map(stored_fields_to_json)
             .collect::<AppResult<_>>()?,

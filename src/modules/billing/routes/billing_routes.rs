@@ -5,6 +5,7 @@ use crate::core::middleware::auth::{AdminUser, CurrentUser};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::core::utils::module_status_response;
 use crate::domain::ModuleStatusResponse;
+use crate::domain::billing::ChargeCostPayment;
 use crate::domain::billing::{
     BillingStats, CompleteSaleResponse, CreateCreditNoteRequest, CreateSaleRequest, CreditNote,
     CreditNoteListQuery, CreditNoteListResponse, Invoice, InvoiceListQuery, InvoiceListResponse,
@@ -73,7 +74,24 @@ pub(super) async fn complete_sale(
     {
         user.require_permission(perm::WARRANTIES_ADJUST_AT_SALE)?;
     }
-    let response = sale::complete_sale(&state.db, body, user.user_id, device_id.0).await?;
+    let payments = || {
+        body.items
+            .iter()
+            .filter_map(|item| item.cost_payment.as_ref())
+    };
+    if payments().any(|payment| matches!(payment, ChargeCostPayment::Drawer { .. })) {
+        user.require_permission(perm::CASH_MOVEMENTS_CREATE)?;
+    }
+    if payments().any(|payment| {
+        !matches!(
+            payment,
+            ChargeCostPayment::Drawer { .. } | ChargeCostPayment::AlreadyPaid
+        )
+    }) {
+        user.require_permission(perm::EXPENSES_MANAGE)?;
+    }
+    let caller = user.approval_caller(&state.db).await?;
+    let response = sale::complete_sale(&state.db, body, caller, device_id.0).await?;
     state.reports_engine.invalidate_active();
     Ok(Json(ApiResponse::success(
         response,
@@ -306,11 +324,8 @@ pub(super) async fn get_invoice_document(
     // Sum of every payment against this invoice (checkout deposit + any
     // installments) so a partial-credit slip prints the right "Amount Paid"
     // / "Balance Due".
-    let paid_so_far_cents: i64 = service::payments::list_payments(&state.db, &invoice.key)
-        .await?
-        .iter()
-        .map(|p| p.amount_cents)
-        .sum();
+    let payments = service::payments::list_payments(&state.db, &invoice.key).await?;
+    let paid_so_far_cents: i64 = payments.iter().map(|p| p.amount_cents).sum();
 
     let mut data = match kind {
         "a4-invoice" => service::print_payload::build_a4_invoice_data(
@@ -325,6 +340,8 @@ pub(super) async fn get_invoice_document(
             paid_so_far_cents,
         ),
     };
+    // The dated list of payments, advances included.
+    service::print_payload::add_payments(&state.db, &mut data, &invoice, &payments).await?;
     // Each covered line carries its warranties' numbers and end dates.
     let warranties = warranties::service::for_invoice_print(&state.db, &invoice.key).await?;
     service::print_payload::add_line_warranties(&mut data, &warranties)?;

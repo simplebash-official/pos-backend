@@ -114,6 +114,23 @@ pub const EMPLOYEES_WRITE: &str = "employees:write";
 /// not sales). Granted to Admin, Manager and Staff.
 pub const QUOTATIONS_MANAGE: &str = "quotations:manage";
 
+/// List the shop's bundles (saved item lists) so one can be loaded into a sale. Granted to
+/// Admin, Manager and Staff.
+pub const BUNDLES_USE: &str = "bundles:use";
+/// Create, edit and delete bundles. Granted to Admin and Manager.
+pub const BUNDLES_MANAGE: &str = "bundles:manage";
+
+/// See customer advances (money taken before a bill) and what is still held. Granted to
+/// Admin, Manager and Staff: the counter needs it to bill.
+pub const ADVANCES_VIEW: &str = "advances:view";
+/// Take an advance from a customer. Granted to Admin, Manager and Staff.
+pub const ADVANCES_RECEIVE: &str = "advances:receive";
+/// Pay a held advance back, or reverse one entered by mistake. Granted to Admin and Manager.
+pub const ADVANCES_REFUND: &str = "advances:refund";
+/// Keep a held advance as the shop's income (the customer did not collect the work). Granted
+/// to Admin and Manager.
+pub const ADVANCES_FORFEIT: &str = "advances:forfeit";
+
 /// Look up warranties and see their history. Granted to every role: checking a warranty is a
 /// counter task.
 pub const WARRANTIES_VIEW: &str = "warranties:view";

@@ -257,6 +257,56 @@ pub async fn increment_session_movements(
     }
 }
 
+/// Adds to the session's cash advance counters: cash taken in as customer advances, and cash
+/// paid back out as refunded advances. A zero delta leaves its counter alone.
+pub async fn increment_session_advances(
+    unit: impl Into<Unit<'_>>,
+    session_key: &str,
+    received_delta_cents: i64,
+    refunded_delta_cents: i64,
+) -> AppResult<()> {
+    let now = BsonDateTime::now();
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(mongo_db, session) => {
+            crate::in_session!(
+                sessions_col(mongo_db).update_one(
+                    doc! { "key": session_key },
+                    doc! {
+                        "$inc": {
+                            "total_cash_advances_cents": received_delta_cents,
+                            "total_cash_advance_refunds_cents": refunded_delta_cents,
+                            "version": 1,
+                        },
+                        "$set": { "updated_at": now },
+                    },
+                ),
+                session
+            )?;
+            Ok(())
+        }
+        Backend::Sqlite(mut conn) => {
+            sqlx::query(
+                r#"
+                UPDATE register_sessions SET
+                    total_cash_advances_cents = total_cash_advances_cents + ?,
+                    total_cash_advance_refunds_cents = total_cash_advance_refunds_cents + ?,
+                    version = version + 1,
+                    updated_at = ?
+                WHERE key = ?
+                "#,
+            )
+            .bind(received_delta_cents)
+            .bind(refunded_delta_cents)
+            .bind(bson_to_iso(&now))
+            .bind(session_key)
+            .execute(&mut *conn)
+            .await?;
+            Ok(())
+        }
+    }
+}
+
 /// Adds to the session refunds counter.
 pub async fn increment_session_refunds(
     db: &Db,
@@ -405,13 +455,14 @@ pub async fn insert_session<'a>(
                     variance_approved_by_name, reopened_at, reopened_by_id, reopened_by_name,
                     reopened_reason, total_cash_sales_cents, total_card_sales_cents,
                     total_online_sales_cents, total_credit_sales_cents, total_cash_refunds_cents,
+                    total_cash_advances_cents, total_cash_advance_refunds_cents,
                     total_pay_in_cents, total_pay_out_cents, total_owner_withdrawals_cents,
                     total_cash_drops_cents, has_late_movements, version, created_at, updated_at,
                     deleted_at, updated_by_device
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 "#,
             )
@@ -453,6 +504,8 @@ pub async fn insert_session<'a>(
             .bind(doc.total_online_sales_cents)
             .bind(doc.total_credit_sales_cents)
             .bind(doc.total_cash_refunds_cents)
+            .bind(doc.total_cash_advances_cents)
+            .bind(doc.total_cash_advance_refunds_cents)
             .bind(doc.total_pay_in_cents)
             .bind(doc.total_pay_out_cents)
             .bind(doc.total_owner_withdrawals_cents)
@@ -670,6 +723,8 @@ pub(crate) fn session_from_sqlite_row(
         total_online_sales_cents: row.get("total_online_sales_cents"),
         total_credit_sales_cents: row.get("total_credit_sales_cents"),
         total_cash_refunds_cents: row.get("total_cash_refunds_cents"),
+        total_cash_advances_cents: row.get("total_cash_advances_cents"),
+        total_cash_advance_refunds_cents: row.get("total_cash_advance_refunds_cents"),
         total_pay_in_cents: row.get("total_pay_in_cents"),
         total_pay_out_cents: row.get("total_pay_out_cents"),
         total_owner_withdrawals_cents: row.get("total_owner_withdrawals_cents"),
@@ -767,6 +822,8 @@ pub async fn update_session<'a>(
                     total_online_sales_cents = ?,
                     total_credit_sales_cents = ?,
                     total_cash_refunds_cents = ?,
+                    total_cash_advances_cents = ?,
+                    total_cash_advance_refunds_cents = ?,
                     total_pay_in_cents = ?,
                     total_pay_out_cents = ?,
                     total_owner_withdrawals_cents = ?,
@@ -810,6 +867,8 @@ pub async fn update_session<'a>(
             .bind(doc.total_online_sales_cents)
             .bind(doc.total_credit_sales_cents)
             .bind(doc.total_cash_refunds_cents)
+            .bind(doc.total_cash_advances_cents)
+            .bind(doc.total_cash_advance_refunds_cents)
             .bind(doc.total_pay_in_cents)
             .bind(doc.total_pay_out_cents)
             .bind(doc.total_owner_withdrawals_cents)

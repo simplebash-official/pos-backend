@@ -48,6 +48,13 @@ pub async fn record_payment(
         if body.amount_cents <= 0 {
             return Err(AppError::validation("Payment amount must be positive"));
         }
+        // An advance is applied to a bill only by the sale that names it; a later payment is
+        // real money handed over now.
+        if body.payment_method == "advance" {
+            return Err(AppError::validation(
+                "A payment cannot be made with an advance; apply the advance when the bill is made",
+            ));
+        }
 
         let invoice = repository::find_invoice_by_key(db, invoice_key)
             .await?
@@ -105,6 +112,7 @@ pub async fn record_payment(
             version: 1,
             created_at: now,
             updated_at: now,
+            advance_key: None,
         };
         let inserted = repository::insert_payment(db, payment_document).await?;
 
@@ -178,4 +186,25 @@ pub(crate) async fn totals_by_method_since(
     since: &str,
 ) -> AppResult<Vec<(String, i64, i64)>> {
     repository::payment_totals_by_method(db, since).await
+}
+
+/// What bills took of each advance (payment rows on invoices that are not voided).
+pub(crate) async fn applied_by_advance(
+    db: &Db,
+    advance_keys: &[String],
+) -> AppResult<std::collections::HashMap<String, i64>> {
+    repository::applied_by_advance(db, advance_keys).await
+}
+
+/// The payments through which bills took money from one advance, oldest first (rows on voided
+/// invoices are left out).
+pub(crate) async fn payments_applying_advance(
+    db: &Db,
+    advance_key: &str,
+) -> AppResult<Vec<PaymentRecord>> {
+    Ok(repository::payments_applying_advance(db, advance_key)
+        .await?
+        .into_iter()
+        .map(|d| d.into_payment_record())
+        .collect())
 }

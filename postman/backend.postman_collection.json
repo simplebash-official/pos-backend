@@ -303,7 +303,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"staff\": {\n    \"cashierName\": \"Nimal Perera\"\n  },\n  \"customer\": {\n    \"customerName\": \"Walk-in Customer\"\n  },\n  \"items\": [\n    {\n      \"productKey\": \"prod_vV5MdqUu9pb4PLRB\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_bnwm19dFjZMb_MlV\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_YyeS9HYrB1mrJXbu\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_Od-SNpuusY0BD-hM\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_0GTJkxVVeQRM6DhS\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_bmep131grOtOLlg1\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_sUoKrjtaRkqnrWst\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_87DxPdIW9_CLjNzb\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_8SFmf69yOPnyyPZ4\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_zgic03VcQen4KOyx\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_S0lMggeli71oKQGR\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_LJXiyEc6Igt9opli\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_xdZqGbnzBYiktVNy\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_M_qR-bJlMP3qqQZT\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_llQi0geWF01LmvuW\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_JdC2stRLyIir4nlr\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_ISaUzZfR6EInrAVn\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_KBFeChexGaBcWvNq\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_EK7e44M50ZsdNfja\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_y1UK17b1gvE9ZI0K\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"sourceType\": \"repair\",\n      \"sourceTicketKey\": \"{{repairKey}}\",\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"handover\": \"now\"\n    },\n    {\n      \"sourceType\": \"print\",\n      \"sourceTicketKey\": \"{{printJobKey}}\",\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"handover\": \"later\"\n    }\n  ],\n  \"pricingAdjustments\": {\n    \"discountType\": \"fixed\",\n    \"discountValue\": 0\n  },\n  \"payment\": {\n    \"paymentMethod\": \"cash\",\n    \"isCredit\": false,\n    \"amountReceivedCents\": 700000\n  },\n  \"shopProfileSnapshot\": {\n    \"tradingName\": \"TechFix Repairs\",\n    \"address\": \"123 Galle Road, Colombo 03\",\n    \"phone\": \"011 234 5678\"\n  }\n}",
+              "raw": "{\n  \"staff\": {\n    \"cashierName\": \"Nimal Perera\"\n  },\n  \"customer\": {\n    \"customerName\": \"Walk-in Customer\"\n  },\n  \"items\": [\n    {\n      \"productKey\": \"prod_vV5MdqUu9pb4PLRB\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_bnwm19dFjZMb_MlV\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_YyeS9HYrB1mrJXbu\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_Od-SNpuusY0BD-hM\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_0GTJkxVVeQRM6DhS\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_bmep131grOtOLlg1\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_sUoKrjtaRkqnrWst\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_87DxPdIW9_CLjNzb\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_8SFmf69yOPnyyPZ4\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_zgic03VcQen4KOyx\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_S0lMggeli71oKQGR\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_LJXiyEc6Igt9opli\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_xdZqGbnzBYiktVNy\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_M_qR-bJlMP3qqQZT\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_llQi0geWF01LmvuW\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_JdC2stRLyIir4nlr\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_ISaUzZfR6EInrAVn\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_KBFeChexGaBcWvNq\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_EK7e44M50ZsdNfja\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"productKey\": \"prod_y1UK17b1gvE9ZI0K\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"sourceType\": \"repair\",\n      \"sourceTicketKey\": \"{{repairKey}}\",\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"handover\": \"now\"\n    },\n    {\n      \"sourceType\": \"print\",\n      \"sourceTicketKey\": \"{{printJobKey}}\",\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"handover\": \"later\"\n    }\n  ],\n  \"pricingAdjustments\": {\n    \"discountType\": \"fixed\",\n    \"discountValue\": 0\n  },\n  \"payment\": {\n    \"paymentMethod\": \"cash\",\n    \"advances\": [],\n    \"isCredit\": false,\n    \"amountReceivedCents\": 700000\n  },\n  \"shopProfileSnapshot\": {\n    \"tradingName\": \"TechFix Repairs\",\n    \"address\": \"123 Galle Road, Colombo 03\",\n    \"phone\": \"011 234 5678\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -321,7 +321,7 @@
                 "sales"
               ]
             },
-            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
+            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
           },
           "response": []
         },
@@ -354,7 +354,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"staff\": {\n    \"cashierName\": \"Kasun\"\n  },\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"items\": [\n    {\n      \"sourceType\": \"repair\",\n      \"sourceTicketKey\": \"{{repairKey}}\",\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"handover\": \"now\",\n      \"confirmedJobCustomerKey\": \"cust_owner_of_the_job\"\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"cash\",\n    \"isCredit\": false,\n    \"amountReceivedCents\": 500000\n  },\n  \"shopProfileSnapshot\": {\n    \"tradingName\": \"Tweek PC\"\n  }\n}",
+              "raw": "{\n  \"staff\": {\n    \"cashierName\": \"Kasun\"\n  },\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"items\": [\n    {\n      \"sourceType\": \"repair\",\n      \"sourceTicketKey\": \"{{repairKey}}\",\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"handover\": \"now\",\n      \"confirmedJobCustomerKey\": \"cust_owner_of_the_job\"\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"cash\",\n    \"advances\": [],\n    \"isCredit\": false,\n    \"amountReceivedCents\": 500000\n  },\n  \"shopProfileSnapshot\": {\n    \"tradingName\": \"Tweek PC\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -404,7 +404,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"staff\": {\n    \"cashierName\": \"Nimal Perera\"\n  },\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"items\": [\n    {\n      \"productKey\": \"{{productKey}}\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"sourceType\": \"repair\",\n      \"sourceTicketKey\": \"{{repairKey}}\",\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"handover\": \"later\"\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"credit\",\n    \"isCredit\": true,\n    \"amountReceivedCents\": 50000,\n    \"depositMethod\": \"cash\",\n    \"dueDate\": \"2026-12-31\"\n  },\n  \"shopProfileSnapshot\": {\n    \"tradingName\": \"TechFix Repairs\"\n  }\n}",
+              "raw": "{\n  \"staff\": {\n    \"cashierName\": \"Nimal Perera\"\n  },\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"items\": [\n    {\n      \"productKey\": \"{{productKey}}\",\n      \"sellingPriceCents\": 35000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"sourceType\": \"repair\",\n      \"sourceTicketKey\": \"{{repairKey}}\",\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"handover\": \"later\"\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"credit\",\n    \"advances\": [],\n    \"isCredit\": true,\n    \"amountReceivedCents\": 50000,\n    \"depositMethod\": \"cash\",\n    \"dueDate\": \"2026-12-31\"\n  },\n  \"shopProfileSnapshot\": {\n    \"tradingName\": \"TechFix Repairs\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -422,7 +422,7 @@
                 "sales"
               ]
             },
-            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
+            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
           },
           "response": []
         },
@@ -455,7 +455,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"staff\": {\n    \"cashierName\": \"Nimal Perera\"\n  },\n  \"items\": [\n    {\n      \"name\": \"Delivery fee\",\n      \"unitPriceCents\": 150000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"charge\"\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"cash\",\n    \"isCredit\": false,\n    \"amountReceivedCents\": 150000\n  },\n  \"shopProfileSnapshot\": {\n    \"tradingName\": \"TechFix Repairs\"\n  }\n}",
+              "raw": "{\n  \"staff\": {\n    \"cashierName\": \"Nimal Perera\"\n  },\n  \"items\": [\n    {\n      \"name\": \"Delivery fee\",\n      \"unitPriceCents\": 150000,\n      \"quantity\": 1,\n      \"discountCents\": 0,\n      \"sourceType\": \"charge\"\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"cash\",\n    \"advances\": [],\n    \"isCredit\": false,\n    \"amountReceivedCents\": 150000\n  },\n  \"shopProfileSnapshot\": {\n    \"tradingName\": \"TechFix Repairs\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1192,7 +1192,7 @@
             "description": "Live figures for the cart (each line carries a client `key` that its answer echoes) and payment panel: every line's gross/discount/total (a line's `discount` is what was typed: `percentage` of the line, 0-100, or `fixed` cents; `null` for none), subtotal, order discount (`type` `percentage` 0-100 or `fixed` in cents; omit for none), total, retail/repairs/print split, the payment state (change due, short by, split allocation, credit deposit and the customer's balance after) and the quick-tender buttons. Nothing is stored. **Requires the `billing:write` permission.** Out-of-range amounts or too many lines are 400.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"items\": [\n    {\n      \"key\": \"line-1\",\n      \"unitPriceCents\": 490,\n      \"quantity\": 1,\n      \"discount\": null,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"key\": \"line-2\",\n      \"unitPriceCents\": 1000,\n      \"quantity\": 3,\n      \"discount\": {\n        \"type\": \"percentage\",\n        \"value\": 10\n      },\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"key\": \"line-3\",\n      \"unitPriceCents\": 2500,\n      \"quantity\": 1,\n      \"discount\": {\n        \"type\": \"fixed\",\n        \"value\": 100\n      },\n      \"sourceType\": \"repair\"\n    }\n  ],\n  \"orderDiscount\": {\n    \"type\": \"percentage\",\n    \"value\": 7.5\n  },\n  \"payment\": {\n    \"method\": \"cash\",\n    \"tenderedCents\": 5000,\n    \"splitLegsCents\": [],\n    \"customerBalanceCents\": 0,\n    \"isCredit\": false,\n    \"creditDepositCents\": 0\n  }\n}",
+              "raw": "{\n  \"items\": [\n    {\n      \"key\": \"line-1\",\n      \"unitPriceCents\": 490,\n      \"quantity\": 1,\n      \"discount\": null,\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"key\": \"line-2\",\n      \"unitPriceCents\": 1000,\n      \"quantity\": 3,\n      \"discount\": {\n        \"type\": \"percentage\",\n        \"value\": 10\n      },\n      \"sourceType\": \"retail\"\n    },\n    {\n      \"key\": \"line-3\",\n      \"unitPriceCents\": 2500,\n      \"quantity\": 1,\n      \"discount\": {\n        \"type\": \"fixed\",\n        \"value\": 100\n      },\n      \"sourceType\": \"repair\"\n    }\n  ],\n  \"orderDiscount\": {\n    \"type\": \"percentage\",\n    \"value\": 7.5\n  },\n  \"payment\": {\n    \"method\": \"cash\",\n    \"tenderedCents\": 5000,\n    \"splitLegsCents\": [],\n    \"customerBalanceCents\": 0,\n    \"isCredit\": false,\n    \"creditDepositCents\": 0,\n    \"advanceCents\": 0\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6106,6 +6106,405 @@
       ]
     },
     {
+      "name": "Bundles",
+      "description": "Saved lists of products and quantities a cashier loads into a sale. A bundle holds no prices; the till reads the live price and stock when it loads one. Serial-tracked products cannot be in a bundle. Reading needs `bundles:use` (every role); changing needs `bundles:manage` (Admin, Manager).",
+      "item": [
+        {
+          "name": "List Bundles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/bundles?page=1&limit=50&search=exam",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bundles"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number, from 1."
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Bundles per page (at most 200)."
+                },
+                {
+                  "key": "search",
+                  "value": "exam",
+                  "description": "Keeps bundles whose name contains this text.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Bundles by name, one page. Needs `bundles:use`."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Bundle",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/bundles",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bundles"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Exam kit\",\n  \"items\": [\n    {\n      \"productKey\": \"{{productKey}}\",\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Saves a bundle. 400 for a blank name, no items, a quantity outside 1 to 10000, a product listed twice, a missing product (`BUNDLE_PRODUCT_NOT_FOUND`) or a serial-tracked one (`BUNDLE_SERIAL_PRODUCT`). Needs `bundles:manage`."
+          },
+          "response": []
+        },
+        {
+          "name": "Replace Bundle",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The bundle's current version, from the list."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/bundles/{{bundleKey}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bundles",
+                "{{bundleKey}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Exam kit\",\n  \"items\": [\n    {\n      \"productKey\": \"{{productKey}}\",\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Replaces a bundle's name and items. `If-Match` is required; an older version is 409 `VERSION_CONFLICT` with the stored bundle in `details.server`. 404 `BUNDLE_NOT_FOUND`. Needs `bundles:manage`."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Bundle",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The bundle's current version, from the list."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/bundles/{{bundleKey}}",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bundles",
+                "{{bundleKey}}"
+              ]
+            },
+            "description": "Deletes a bundle (kept as a tombstone so the deletion syncs). `If-Match` is required. Needs `bundles:manage`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Advances",
+      "description": "Money a customer pays before a bill exists (a deposit on a repair or print job, a part-payment). Taking and reversing an own entry need advances:receive (Admin, Manager, Staff); reading needs advances:view (all roles); refund needs advances:refund and forfeit needs advances:forfeit (Admin, Manager).",
+      "item": [
+        {
+          "name": "Take Advance",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advances",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances"
+              ]
+            },
+            "description": "Takes money from a customer and holds it as an advance. Cash and card need an open register shift (cash is counted into the shift and the drawer); online is taken with no shift when none is open. cardLast4 is required for card and refused otherwise; reference is required for online, optional for card and refused for cash. job is optional (repair or print_job). A blank note or reference is an error: leave the field out.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerKey\": \"{{customerKey}}\",\n  \"job\": {\n    \"kind\": \"repair\",\n    \"key\": \"{{repairKey}}\"\n  },\n  \"amountCents\": 250000,\n  \"paymentMethod\": \"cash\",\n  \"note\": \"Deposit for the screen\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List Advances",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advances?customerKey={{customerKey}}&jobKey={{repairKey}}&status=held&from=2026-12-01&to=2026-12-31&q=ADV-0001&page=1&limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances"
+              ],
+              "query": [
+                {
+                  "key": "customerKey",
+                  "value": "{{customerKey}}",
+                  "description": "Only this customer's advances.",
+                  "disabled": true
+                },
+                {
+                  "key": "jobKey",
+                  "value": "{{repairKey}}",
+                  "description": "Only advances taken for this job.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "held",
+                  "description": "Only advances in this state.",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-12-01",
+                  "description": "Received on or after this day (shop time).",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31",
+                  "description": "Received on or before this day (shop time).",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "ADV-0001",
+                  "description": "Matches the number, customer name, job ticket or reference.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number, from 1."
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Advances per page (at most 200)."
+                }
+              ]
+            },
+            "description": "Advances newest first. Where an advance stands (held, partly_used, used, refunded, forfeited, reversed, over_applied) is worked out on every read. Needs advances:view."
+          }
+        },
+        {
+          "name": "Held Advances Summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advances/held-summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances",
+                "held-summary"
+              ]
+            },
+            "description": "What the shop holds for customers: total, by customer, by age (0-7, 8-30, 31-90, 91+ days) and the advances applied for more than they held. Needs advances:view."
+          }
+        },
+        {
+          "name": "Get Advance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advances/{{advanceKey}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances",
+                "{{advanceKey}}"
+              ]
+            },
+            "description": "One advance with its settlements and the bills it paid. 404 ADVANCE_NOT_FOUND. Needs advances:view."
+          }
+        },
+        {
+          "name": "Print Advance Receipt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "The PDF receipt of one advance as it stands now (what a bill used, what was paid back). Needs advances:view. 400 for a missing or unknown paper; 404 ADVANCE_NOT_FOUND; 422 TEMPLATE_UNAVAILABLE.",
+            "url": {
+              "raw": "{{baseUrl}}/api/advances/{{advanceKey}}/documents/advance-receipt?paper=a5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances",
+                "{{advanceKey}}",
+                "documents",
+                "advance-receipt"
+              ],
+              "query": [
+                {
+                  "key": "paper",
+                  "value": "a5",
+                  "description": "a5 | thermal-58 | thermal-80"
+                },
+                {
+                  "key": "template",
+                  "value": "doc_temp_AdvRcpt0V1Std000",
+                  "description": "A design family for this print only",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Refund Advance",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advances/{{advanceKey}}/refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances",
+                "{{advanceKey}}",
+                "refund"
+              ]
+            },
+            "description": "Pays part or all of what an advance still holds back, by the way it was received. Cash comes out of the open shift and the drawer (409 NO_ACTIVE_SESSION without a shift); card and online need a reference. 409 ADVANCE_EXCEEDS_REMAINING when more than it holds. Needs advances:refund (Admin, Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountCents\": 100000,\n  \"reason\": \"Customer cancelled the order\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Forfeit Advance",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advances/{{advanceKey}}/forfeit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances",
+                "{{advanceKey}}",
+                "forfeit"
+              ]
+            },
+            "description": "The shop keeps part or all of what an advance still holds. No money moves; it counts as income from the day recorded. Needs advances:forfeit (Admin, Manager).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountCents\": 150000,\n  \"reason\": \"Device never collected\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reverse Advance",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advances/{{advanceKey}}/reverse",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advances",
+                "{{advanceKey}}",
+                "reverse"
+              ]
+            },
+            "description": "Takes back an advance entered by mistake: the whole amount goes back the way it came in. Only while nothing was applied or settled (409 ADVANCE_NOT_REVERSIBLE); once (409 ADVANCE_ALREADY_REVERSED). The person who took it may within the shop's undo window; otherwise advances:refund is needed (403). Card and online need a reference.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Entered under the wrong customer\",\n  \"reference\": \"TRF-0001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Repairs",
       "item": [
         {
@@ -10805,6 +11204,14 @@
       "key": "expensePaymentKey",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "bundleKey",
+      "value": "bnd_"
+    },
+    {
+      "key": "advanceKey",
+      "value": "adv_xxxxxxxxxxxxxxxx"
     }
   ]
 }

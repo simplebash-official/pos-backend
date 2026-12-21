@@ -233,7 +233,7 @@ async fn scenario(app: &common::TestApp) {
         Some(json!({
             "staff": { "cashierName": "Nimal" },
             "items": [{ "name": "Repair", "unitPriceCents": 150_000, "quantity": 1, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "card", "isCredit": false, "cardLast4": "4242" },
+            "payment": { "paymentMethod": "card", "advances": [], "isCredit": false, "cardLast4": "4242" },
             "shopProfileSnapshot": { "tradingName": "TechFix" }
         })),
         &staff,

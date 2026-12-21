@@ -92,7 +92,7 @@ impl RepairDocument {
             self.key
         };
         let is_overdue = compute_job_is_overdue(&self.status, self.promised_ready_at.as_deref());
-        Repair {
+        let mut job = Repair {
             id: self
                 .id
                 .expect("persisted repair document must have an id")
@@ -125,6 +125,9 @@ impl RepairDocument {
             version: self.version,
             deleted_at: self.deleted_at.map(|d| d.to_chrono()),
             updated_by_device: self.updated_by_device,
-        }
+            bill_items: None,
+        };
+        job.bill_items = job.billed_items();
+        job
     }
 }

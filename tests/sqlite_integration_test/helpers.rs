@@ -61,6 +61,9 @@ pub(crate) async fn setup_sqlite_app() -> SqliteTestContext {
     simplebash_pos_backend::modules::settings::service::ensure_shop_profile(&db_handle, None)
         .await
         .expect("shop profile should initialize in SQLite test context");
+    simplebash_pos_backend::modules::cash_settings::service::ensure_settings(&db_handle)
+        .await
+        .expect("cash settings should initialize in SQLite test context");
     let reports_engine = Arc::new(
         simplebash_pos_backend::modules::reports::engine::AnalyticsEngine::new(db_handle.clone()),
     );

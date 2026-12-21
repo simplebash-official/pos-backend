@@ -247,7 +247,7 @@ async fn seed_tenant_a(app: &common::TestApp, token: &str) -> Seed {
         Some(json!({
             "staff": { "cashierName": format!("CashierA-{uniq}") },
             "items": [{ "productKey": product_key, "sellingPriceCents": 2000, "quantity": 1, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 2000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 2000 },
             "shopProfileSnapshot": { "tradingName": format!("ShopA-{uniq}") },
         })),
     )

@@ -588,14 +588,14 @@ pub(crate) async fn update_batch(
     .await
 }
 
-/// A batch's prices must be usable: something to sell at, and a cost that
-/// isn't negative. Same rule a product's prices followed before batches.
+/// A batch's prices must be usable: neither may be negative. A selling price of 0 is a unit
+/// that is given away.
 pub(crate) fn validate_batch_prices(
     unit_cost_cents: i64,
     selling_price_cents: i64,
 ) -> AppResult<()> {
-    if selling_price_cents <= 0 {
-        return Err(AppError::validation("Selling price must be greater than 0"));
+    if selling_price_cents < 0 {
+        return Err(AppError::validation("Selling price cannot be negative"));
     }
     if unit_cost_cents < 0 {
         return Err(AppError::validation("Unit cost cannot be negative"));

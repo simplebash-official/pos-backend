@@ -29,8 +29,10 @@ fn single_tenant_specs_are_the_historical_set() {
     // + notifications key/created/sync + notification_reads key/user/sync
     // + warranties print job key + print_service_templates key/sync
     // + repairs and print_jobs by customer
-    // + print_frame_sizes key/sync.
-    assert_eq!(specs.len(), 106);
+    // + print_frame_sizes key/sync + bundles key/sync
+    // + advances key/customer/job/session/sync + advance_settlements key/advance/session/sync
+    // + payments advance key.
+    assert_eq!(specs.len(), 123);
     assert!(specs.iter().all(|s| s.keys.get(TENANT_FIELD).is_none()));
     assert!(names(&specs).contains(&"products.sync_updated_at_key".to_string()));
     assert!(names(&specs).contains(&"idempotency_keys.idempotency_ttl".to_string()));
@@ -70,9 +72,16 @@ fn single_tenant_specs_are_the_historical_set() {
             "repair_service_templates_key_unique",
             "print_service_templates_key_unique",
             "print_frame_sizes_key_unique",
+            "bundles_key_unique",
+            "advances_key_unique",
+            "advance_settlements_key_unique",
             "notifications_key_unique",
             "notification_reads_key_unique",
             "notification_reads_user",
+            "notification_devices_key_unique",
+            "notification_devices_user_device",
+            "notification_settings_key_unique",
+            "notification_settings_user_unique",
             "warranty_condition_templates_key_unique",
         ]
     );

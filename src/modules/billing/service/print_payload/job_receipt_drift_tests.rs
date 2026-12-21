@@ -124,7 +124,7 @@ fn data_of_all(
     paper: JobReceiptPaper,
 ) -> Value {
     let receipt = JobReceipt::new(sources.to_vec()).expect("one customer's jobs");
-    build_job_receipt_data(&receipt, shop, paper).expect("the payload is built")
+    build_job_receipt_data(&receipt, shop, paper, &[]).expect("the payload is built")
 }
 
 fn data_of(source: &JobReceiptSource, shop: &ShopProfileResponse, paper: JobReceiptPaper) -> Value {

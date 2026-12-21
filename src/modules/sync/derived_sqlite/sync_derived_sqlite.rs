@@ -354,7 +354,8 @@ async fn recompute_session(conn: &mut SqliteConnection, key: &str) -> AppResult<
     let Some(row) = sqlx::query(
         "SELECT cashier_id, status, opening_float_cents, counted_cash_cents, \
                 total_cash_sales_cents, total_card_sales_cents, total_online_sales_cents, \
-                total_credit_sales_cents, total_cash_refunds_cents, total_pay_in_cents, \
+                total_credit_sales_cents, total_cash_refunds_cents, total_cash_advances_cents, \
+                total_cash_advance_refunds_cents, total_pay_in_cents, \
                 total_pay_out_cents, total_owner_withdrawals_cents, total_cash_drops_cents, \
                 has_late_movements, expected_cash_cents, cash_variance_cents \
          FROM register_sessions WHERE key = ? AND deleted_at IS NULL",
@@ -384,15 +385,34 @@ async fn recompute_session(conn: &mut SqliteConnection, key: &str) -> AppResult<
         ledger.record_payment(amount, &method, notes.as_deref());
     }
 
-    let credit_rows: Vec<(i64, Option<i64>)> = sqlx::query_as(
-        "SELECT total_cents, amount_received_cents FROM invoices \
+    let credit_rows: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT total_cents, advance_cents, amount_received_cents FROM invoices \
          WHERE session_key = ? AND is_credit != 0 AND deleted_at IS NULL",
     )
     .bind(key)
     .fetch_all(&mut *conn)
     .await?;
-    for (total, received) in credit_rows {
-        ledger.record_credit_invoice(total, received);
+    for (total, advance, received) in credit_rows {
+        ledger.record_credit_invoice(total, advance, received);
+    }
+
+    let advance_rows: Vec<(String, i64)> =
+        sqlx::query_as("SELECT payment_method, amount_cents FROM advances WHERE session_key = ?")
+            .bind(key)
+            .fetch_all(&mut *conn)
+            .await?;
+    for (method, amount) in advance_rows {
+        ledger.record_advance(&method, amount);
+    }
+
+    let settlement_rows: Vec<(String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT kind, payment_method, amount_cents FROM advance_settlements WHERE session_key = ?",
+    )
+    .bind(key)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (kind, method, amount) in settlement_rows {
+        ledger.record_advance_settlement(&kind, method.as_deref(), amount);
     }
 
     let movement_rows: Vec<(String, i64, Option<String>, i64)> = sqlx::query_as(
@@ -418,6 +438,8 @@ async fn recompute_session(conn: &mut SqliteConnection, key: &str) -> AppResult<
     let old_online_sales: i64 = row.get("total_online_sales_cents");
     let old_credit_sales: i64 = row.get("total_credit_sales_cents");
     let old_cash_refunds: i64 = row.get("total_cash_refunds_cents");
+    let old_advances: i64 = row.get("total_cash_advances_cents");
+    let old_advance_refunds: i64 = row.get("total_cash_advance_refunds_cents");
     let old_pay_in: i64 = row.get("total_pay_in_cents");
     let old_pay_out: i64 = row.get("total_pay_out_cents");
     let old_withdrawals: i64 = row.get("total_owner_withdrawals_cents");
@@ -431,6 +453,8 @@ async fn recompute_session(conn: &mut SqliteConnection, key: &str) -> AppResult<
         && old_online_sales == ledger.total_online_sales_cents
         && old_credit_sales == ledger.total_credit_sales_cents
         && old_cash_refunds == ledger.total_cash_refunds_cents
+        && old_advances == ledger.total_cash_advances_cents
+        && old_advance_refunds == ledger.total_cash_advance_refunds_cents
         && old_pay_in == ledger.total_pay_in_cents
         && old_pay_out == ledger.total_pay_out_cents
         && old_withdrawals == ledger.total_owner_withdrawals_cents
@@ -443,7 +467,8 @@ async fn recompute_session(conn: &mut SqliteConnection, key: &str) -> AppResult<
         sqlx::query(
             "UPDATE register_sessions SET \
              total_cash_sales_cents = ?, total_card_sales_cents = ?, total_online_sales_cents = ?, \
-             total_credit_sales_cents = ?, total_cash_refunds_cents = ?, total_pay_in_cents = ?, \
+             total_credit_sales_cents = ?, total_cash_refunds_cents = ?, total_cash_advances_cents = ?, \
+             total_cash_advance_refunds_cents = ?, total_pay_in_cents = ?, \
              total_pay_out_cents = ?, total_owner_withdrawals_cents = ?, total_cash_drops_cents = ?, \
              has_late_movements = ?, expected_cash_cents = ?, cash_variance_cents = ?, \
              version = version + 1, updated_at = ? \
@@ -454,6 +479,8 @@ async fn recompute_session(conn: &mut SqliteConnection, key: &str) -> AppResult<
         .bind(ledger.total_online_sales_cents)
         .bind(ledger.total_credit_sales_cents)
         .bind(ledger.total_cash_refunds_cents)
+        .bind(ledger.total_cash_advances_cents)
+        .bind(ledger.total_cash_advance_refunds_cents)
         .bind(ledger.total_pay_in_cents)
         .bind(ledger.total_pay_out_cents)
         .bind(ledger.total_owner_withdrawals_cents)
@@ -506,6 +533,7 @@ async fn recompute_drawer(conn: &mut SqliteConnection, drawer_key: &str) -> AppR
             sqlx::query(
                 "SELECT key, opened_at, opening_float_cents, total_cash_sales_cents, \
                         total_pay_in_cents, total_pay_out_cents, total_cash_refunds_cents, \
+                        total_cash_advances_cents, total_cash_advance_refunds_cents, \
                         total_owner_withdrawals_cents, total_cash_drops_cents \
                  FROM register_sessions \
                  WHERE status IN ('open', 'closing', 'reopened') AND deleted_at IS NULL",
@@ -516,6 +544,7 @@ async fn recompute_drawer(conn: &mut SqliteConnection, drawer_key: &str) -> AppR
             sqlx::query(
                 "SELECT key, opened_at, opening_float_cents, total_cash_sales_cents, \
                         total_pay_in_cents, total_pay_out_cents, total_cash_refunds_cents, \
+                        total_cash_advances_cents, total_cash_advance_refunds_cents, \
                         total_owner_withdrawals_cents, total_cash_drops_cents \
                  FROM register_sessions \
                  WHERE cashier_id = ? AND status IN ('open', 'closing', 'reopened') AND deleted_at IS NULL",
@@ -534,6 +563,8 @@ async fn recompute_drawer(conn: &mut SqliteConnection, drawer_key: &str) -> AppR
                     + r.get::<i64, _>("total_pay_in_cents")
                     - r.get::<i64, _>("total_pay_out_cents")
                     - r.get::<i64, _>("total_cash_refunds_cents")
+                    + r.get::<i64, _>("total_cash_advances_cents")
+                    - r.get::<i64, _>("total_cash_advance_refunds_cents")
                     - r.get::<i64, _>("total_owner_withdrawals_cents")
                     - r.get::<i64, _>("total_cash_drops_cents");
                 (parse_rfc3339_ms(&opened), k, expected)

@@ -446,7 +446,7 @@ async fn create_product_validates_category_and_pricing_and_auto_generates_sequen
             "name": "Free Widget",
             "categoryKey": category_key,
             "subcategoryKey": subcategory_key, "warranty": { "coverage": { "kind": "none" } },
-            "openingStock": { "quantity": 1, "unitCostCents": 1000, "sellingPriceCents": 0 },
+            "openingStock": { "quantity": 1, "unitCostCents": 1000, "sellingPriceCents": -1 },
             "minStockThreshold": 1,
         })),
     )
@@ -663,4 +663,46 @@ async fn create_product_without_barcode_persists_null() {
     assert_eq!(status, StatusCode::CREATED);
     assert!(created["data"]["barcode"].is_null());
     assert!(created["data"]["barcodeSource"].is_null());
+}
+
+#[tokio::test]
+async fn stock_and_service_items_can_be_priced_zero_but_not_below() {
+    let app = common::spawn_app().await;
+    let (category_key, subcategory_key) =
+        seed_category_with_subcategory(app.mongo(), "Giveaways").await;
+    let product = |name: &str, extra: Value| {
+        let mut body = json!({
+            "name": name, "categoryKey": category_key, "subcategoryKey": subcategory_key,
+            "warranty": { "coverage": { "kind": "none" } },
+        });
+        for (field, value) in extra.as_object().expect("the extra fields are an object") {
+            body[field] = value.clone();
+        }
+        body
+    };
+
+    let stocked = json!({
+        "openingStock": { "quantity": 2, "unitCostCents": 100, "sellingPriceCents": 0 },
+        "minStockThreshold": 1,
+    });
+    let (status, created) = send(
+        &app,
+        "POST",
+        "/api/inventory/products",
+        Some(product("Free Sticker", stocked)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["data"]["priceTiers"][0]["sellingPriceCents"], 0);
+
+    let service = json!({ "isService": true, "servicePriceCents": 0 });
+    let (status, created) = send(
+        &app,
+        "POST",
+        "/api/inventory/products",
+        Some(product("Free Cleaning", service)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["data"]["priceTiers"][0]["sellingPriceCents"], 0);
 }

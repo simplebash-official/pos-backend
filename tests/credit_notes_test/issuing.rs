@@ -391,7 +391,7 @@ async fn credit_note_refund_is_capped_at_amount_actually_paid_on_partially_paid_
                 "discountCents": 0,
                 "sourceType": "retail"
             }],
-            "payment": { "paymentMethod": "credit", "isCredit": true },
+            "payment": { "paymentMethod": "credit", "advances": [], "isCredit": true },
             "shopProfileSnapshot": { "tradingName": "Tech Shop" }
         })),
         &token,
@@ -492,7 +492,7 @@ async fn credit_note_refund_breakdown_defaults_proportionally_for_split_paid_inv
             }],
             "payment": {
                 "paymentMethod": "split",
-                "isCredit": false,
+                "advances": [], "isCredit": false,
                 "splitPayments": [
                     { "method": "cash", "amountCents": 6000 },
                     { "method": "card", "amountCents": 4000 }
@@ -729,11 +729,12 @@ async fn charge_line_is_refunded_without_touching_stock_and_voids_cleanly() {
             "items": [{
                 "name": "Delivery fee",
                 "unitPriceCents": 1500,
+                "unitCostCents": 0,
                 "quantity": 2,
                 "discountCents": 0,
                 "sourceType": "charge"
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": amount },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": amount },
             "shopProfileSnapshot": { "tradingName": "Tech Shop" }
         })
     };
@@ -827,4 +828,52 @@ async fn charge_line_is_refunded_without_touching_stock_and_voids_cleanly() {
         body["message"], "Invoice voided successfully",
         "a charge has nothing to put back, so no warning: {body}"
     );
+}
+
+/// A whole-bill discount of 100% leaves the lines their prices, but nothing was charged.
+#[tokio::test]
+async fn returning_from_a_free_bill_gives_nothing_back() {
+    let app = common::spawn_app().await;
+    let token = staff_token(&app.config);
+    let sale = json!({
+        "staff": { "cashierName": "Cashier Alice" },
+        "items": [{
+            "name": "Delivery fee", "unitPriceCents": 1500, "unitCostCents": 0,
+            "quantity": 2, "discountCents": 0, "sourceType": "charge"
+        }],
+        "pricingAdjustments": { "discountType": "percentage", "discountValue": 100.0 },
+        "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
+        "shopProfileSnapshot": { "tradingName": "Tech Shop" }
+    });
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/billing/sales",
+        Some(sale),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "Body: {body}");
+    assert_eq!(body["data"]["invoice"]["totalCents"], 0);
+
+    let refund = json!({
+        "invoiceKey": body["data"]["invoice"]["key"],
+        "returnedItems": [{
+            "name": "Delivery fee", "quantity": 1, "reason": "defective",
+            "condition": "resalable"
+        }],
+        "paymentMethod": "cash"
+    });
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/billing/credit-notes",
+        Some(refund),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "Body: {body}");
+    assert_eq!(body["data"]["returnSubtotalCents"], 0);
+    assert_eq!(body["data"]["refundCashCents"], 0);
+    assert_eq!(body["data"]["balanceReductionCents"], 0);
 }

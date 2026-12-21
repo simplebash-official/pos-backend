@@ -1,12 +1,14 @@
 //! Feature modules, one per business area. Each follows the routes → service → repository layering.
 
 pub mod accounts;
+pub mod advances;
 pub mod attachments;
 pub mod auth;
 pub mod backup;
 pub mod balances;
 pub mod barcode;
 pub mod billing;
+pub mod bundles;
 pub mod calc;
 pub mod cash_categories;
 pub mod cash_settings;

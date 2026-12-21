@@ -14,7 +14,7 @@ use crate::domain::incomes::ReceivedInto;
 use crate::domain::purchase_receipts::ReceiptListQuery;
 use crate::domain::sessions::CashMovementType;
 use crate::modules::{
-    balances, billing, cash_categories, expenses, incomes, purchases, reports, sessions,
+    advances, balances, billing, cash_categories, expenses, incomes, purchases, reports, sessions,
 };
 use chrono::{Datelike, NaiveDate, Utc};
 use std::collections::{BTreeMap, HashMap};
@@ -147,6 +147,23 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
         }
     }
 
+    let advance_flows = advances::service::flows_between(
+        db,
+        shop_midnight(start),
+        Some(shop_midnight(end.succ_opt().expect("checked above"))),
+    )
+    .await?;
+    let advance_in_out = |method: &str| -> (i64, i64) {
+        advance_flows
+            .iter()
+            .filter(|f| f.method.as_str() == method)
+            .fold((0, 0), |acc, f| {
+                (acc.0 + f.received_cents, acc.1 + f.paid_back_cents)
+            })
+    };
+    let (cash_advances, cash_advance_refunds) = advance_in_out("cash");
+    let (card_advances, card_advance_refunds) = advance_in_out("card");
+    let (online_advances, online_advance_refunds) = advance_in_out("online");
     let (cash_sales, cash_refunds) = sales("cash");
     let (card_sales, card_refunds) = sales("card");
     let (online_sales, online_refunds) = sales("online");
@@ -161,6 +178,8 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
                 vec![
                     line("sales", cash_sales, 0),
                     line("refunds", 0, cash_refunds),
+                    line("advances_received", cash_advances, 0),
+                    line("advance_refunds", 0, cash_advance_refunds),
                     line("cash_added", cash_added, 0),
                     line("paid_out", 0, paid_out),
                     line("owner_withdrawals", 0, owner),
@@ -181,6 +200,8 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
                 vec![
                     line("sales", card_sales, 0),
                     line("refunds", 0, card_refunds),
+                    line("advances_received", card_advances, 0),
+                    line("advance_refunds", 0, card_advance_refunds),
                     line("other_income", received(ReceivedInto::Card), 0),
                     line("expense_payments", 0, paid(PaidFrom::Card)),
                 ],
@@ -190,6 +211,8 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
                 vec![
                     line("sales", online_sales, 0),
                     line("refunds", 0, online_refunds),
+                    line("advances_received", online_advances, 0),
+                    line("advance_refunds", 0, online_advance_refunds),
                     line("other_income", received(ReceivedInto::Online), 0),
                     line("expense_payments", 0, paid(PaidFrom::Online)),
                 ],
@@ -426,6 +449,7 @@ pub async fn payables(db: &Db) -> AppResult<PayablesResponse> {
         suppliers,
         suppliers_cents,
         total_cents: bills_cents + suppliers_cents,
+        advances_held_cents: advances::service::held_summary(db).await?.total_held_cents,
     })
 }
 
@@ -480,6 +504,10 @@ pub async fn profit_loss(db: &Db, from: &str, to: &str) -> AppResult<ProfitLossR
     let other_income = sorted_totals(income);
     let other_income_cents = other_income.iter().map(|c| c.total_cents).sum::<i64>();
 
+    let forfeited_advances_cents =
+        advances::service::forfeited_between(db, shop_midnight(start), shop_midnight(after_end))
+            .await?;
+
     let mut groups: BTreeMap<&'static str, (ReportGroup, CategorySums)> = BTreeMap::new();
     for row in expenses::service::rows_between(db, from, to).await? {
         if matches!(
@@ -518,8 +546,10 @@ pub async fn profit_loss(db: &Db, from: &str, to: &str) -> AppResult<ProfitLossR
         gross_profit_cents,
         other_income,
         other_income_cents,
+        forfeited_advances_cents,
         expenses: expense_groups,
         expenses_cents,
-        net_profit_cents: gross_profit_cents + other_income_cents - expenses_cents,
+        net_profit_cents: gross_profit_cents + other_income_cents + forfeited_advances_cents
+            - expenses_cents,
     })
 }

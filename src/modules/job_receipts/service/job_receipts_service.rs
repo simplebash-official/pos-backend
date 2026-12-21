@@ -5,7 +5,7 @@ use crate::domain::job_receipts::{
     JobReceipt, JobReceiptKey, JobReceiptKind, JobReceiptPaper, JobReceiptSource,
 };
 use crate::domain::settings::DocumentDesignChoice;
-use crate::modules::{billing, documents, print_jobs, repairs, settings};
+use crate::modules::{advances, billing, documents, print_jobs, repairs, settings};
 use sha2::{Digest, Sha256};
 
 /// The document kind a job receipt is printed as.
@@ -50,7 +50,10 @@ pub(crate) async fn print(
     template: Option<&str>,
 ) -> AppResult<Vec<u8>> {
     let shop = settings::service::get_shop_profile(&state.db).await?;
-    let data = billing::service::print_payload::build_job_receipt_data(receipt, &shop, paper)?;
+    let advances =
+        advances::service::advances_of_customer(&state.db, &receipt.customer.key).await?;
+    let data =
+        billing::service::print_payload::build_job_receipt_data(receipt, &shop, paper, &advances)?;
     let serialized = serde_json::to_vec(&data)
         .map_err(|err| AppError::internal(format!("job receipt payload is not JSON: {err}")))?;
     let digest: String = Sha256::digest(&serialized)

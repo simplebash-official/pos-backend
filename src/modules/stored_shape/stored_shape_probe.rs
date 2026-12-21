@@ -123,6 +123,7 @@ const BACKFILLABLE: &[(&str, &[&str])] = &[
     (
         "invoices",
         &[
+            "advance_cents",
             "batch_allocations",
             "created_at",
             "credit_note_count",
@@ -191,6 +192,8 @@ const BACKFILLABLE: &[(&str, &[&str])] = &[
             "has_late_movements",
             "opening_discrepancy_cents",
             "total_card_sales_cents",
+            "total_cash_advance_refunds_cents",
+            "total_cash_advances_cents",
             "total_cash_drops_cents",
             "total_cash_refunds_cents",
             "total_cash_sales_cents",
@@ -328,6 +331,7 @@ fn backfill_value(field: &str, object: &Document) -> Option<Bson> {
         | "website" => Bson::String(String::new()),
         "balance_reduction_cents"
         | "charges_share_cents"
+        | "advance_cents"
         | "credit_note_count"
         | "discount_cents"
         | "next_val"
@@ -338,6 +342,8 @@ fn backfill_value(field: &str, object: &Document) -> Option<Bson> {
         | "returned_quantity"
         | "stock_quantity"
         | "total_card_sales_cents"
+        | "total_cash_advance_refunds_cents"
+        | "total_cash_advances_cents"
         | "total_cash_drops_cents"
         | "total_cash_refunds_cents"
         | "total_cash_sales_cents"

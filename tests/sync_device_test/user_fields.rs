@@ -61,13 +61,14 @@ async fn a_login_keeps_its_email_and_preferences_through_sync() {
         .call(
             "PATCH",
             "/api/auth/me/preferences",
-            Some(json!({ "billingCatalogSort": "price_desc" })),
+            Some(json!({ "billingCatalogSort": "price_desc", "billingLayout": "counter" })),
             Some(&own_token),
         )
         .await;
     assert!(status.is_success(), "{status}: {body}");
     let email = Some("cashier@example.com".to_string());
-    let preferences = Some(json!({ "billingCatalogSort": "price_desc" }));
+    let preferences =
+        Some(json!({ "billingCatalogSort": "price_desc", "billingLayout": "counter" }));
     let (_, _, first_hash) = stored(&a, &user.key).await;
 
     send_changes(&a, &b).await;

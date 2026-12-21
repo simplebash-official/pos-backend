@@ -4,6 +4,7 @@ use crate::core::config::Provisioning;
 use crate::core::constants::{codes, modules};
 use crate::core::error::{AppError, AppResult};
 use crate::core::response::{ApiResponse, ErrorResponse};
+use crate::core::secrets_match::secrets_match;
 use crate::core::tenancy::{Tenant, with_tenant};
 use crate::domain::users::Role;
 use crate::modules::auth::model::LoginSessionDocument;
@@ -241,18 +242,6 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(shop_users))
         .routes(routes!(shop_logins))
         .routes(routes!(shop_activities::shop_activities))
-}
-
-/// Compares without an early exit on the first differing byte, so response time
-/// doesn't reveal how much of a guessed secret was right.
-pub(super) fn secrets_match(provided: &[u8], expected: &[u8]) -> bool {
-    let mut diff = provided.len() ^ expected.len();
-    for i in 0..provided.len().max(expected.len()) {
-        let a = provided.get(i).copied().unwrap_or(0);
-        let b = expected.get(i).copied().unwrap_or(0);
-        diff |= usize::from(a ^ b);
-    }
-    diff == 0
 }
 
 /// Suspends or reinstates a shop. While suspended, every request carrying a token of the shop is

@@ -253,7 +253,7 @@ pub(crate) async fn shop(dev: &Device) -> Value {
                 "staff": { "cashierName": "Admin" },
                 "customer": { "customerKey": customer_key },
                 "items": [{ "productKey": product_key, "sellingPriceCents": 50000, "quantity": 2, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 200000 },
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 200000 },
                 "shopProfileSnapshot": { "name": "Shop", "address": "Colombo" }
             })),
         )

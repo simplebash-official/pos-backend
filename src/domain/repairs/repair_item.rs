@@ -63,14 +63,19 @@ pub struct RepairItem {
 }
 
 impl RepairItem {
+    /// What was taken off this item; 0 for none.
+    #[must_use]
+    pub fn discount_cents(&self) -> i64 {
+        match &self.discount {
+            Some(discount) => discount.amount_cents,
+            None => 0,
+        }
+    }
+
     /// What the customer pays for this item: the fee and the part, less its discount.
     #[must_use]
     pub fn net_cents(&self) -> i64 {
-        let discount_cents = match &self.discount {
-            Some(discount) => discount.amount_cents,
-            None => 0,
-        };
-        self.labor_cents + self.part_cents - discount_cents
+        self.labor_cents + self.part_cents - self.discount_cents()
     }
 }
 

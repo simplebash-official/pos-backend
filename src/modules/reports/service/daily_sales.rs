@@ -45,6 +45,7 @@ pub(crate) async fn get_daily_sales_report(
         payment_methods.card_cents += s.payment_methods.card_cents;
         payment_methods.online_cents += s.payment_methods.online_cents;
         payment_methods.credit_cents += s.payment_methods.credit_cents;
+        payment_methods.advance_cents += s.payment_methods.advance_cents;
     }
 
     Ok(DailySalesReportResponse {

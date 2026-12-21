@@ -388,13 +388,33 @@ async fn recompute_session(db: &Db, key: &str) -> AppResult<Option<String>> {
         ledger.record_payment(amount, method, notes);
     }
 
+    let mut advances = coll(db, "advances")?
+        .find(doc! { "session_key": key })
+        .await?;
+    while let Some(adv) = advances.try_next().await? {
+        let amount = num_i64(&adv, "amount_cents").unwrap_or(0);
+        let method = adv.get_str("payment_method").unwrap_or("");
+        ledger.record_advance(method, amount);
+    }
+
+    let mut settlements = coll(db, "advance_settlements")?
+        .find(doc! { "session_key": key })
+        .await?;
+    while let Some(set) = settlements.try_next().await? {
+        let amount = num_i64(&set, "amount_cents").unwrap_or(0);
+        let kind = set.get_str("kind").unwrap_or("");
+        let method = set.get_str("payment_method").ok();
+        ledger.record_advance_settlement(kind, method, amount);
+    }
+
     let mut credit_invoices = coll(db, "invoices")?
         .find(doc! { "session_key": key, "is_credit": true, "deleted_at": Bson::Null })
         .await?;
     while let Some(inv) = credit_invoices.try_next().await? {
         let total = num_i64(&inv, "total_cents").unwrap_or(0);
+        let advance = num_i64(&inv, "advance_cents").unwrap_or(0);
         let received = num_i64(&inv, "amount_received_cents");
-        ledger.record_credit_invoice(total, received);
+        ledger.record_credit_invoice(total, advance, received);
     }
 
     let mut movements = coll(db, "cash_movements")?
@@ -415,6 +435,9 @@ async fn recompute_session(db: &Db, key: &str) -> AppResult<Option<String>> {
         && num_i64(&doc, "total_online_sales_cents") == Some(ledger.total_online_sales_cents)
         && num_i64(&doc, "total_credit_sales_cents") == Some(ledger.total_credit_sales_cents)
         && num_i64(&doc, "total_cash_refunds_cents") == Some(ledger.total_cash_refunds_cents)
+        && num_i64(&doc, "total_cash_advances_cents") == Some(ledger.total_cash_advances_cents)
+        && num_i64(&doc, "total_cash_advance_refunds_cents")
+            == Some(ledger.total_cash_advance_refunds_cents)
         && num_i64(&doc, "total_pay_in_cents") == Some(ledger.total_pay_in_cents)
         && num_i64(&doc, "total_pay_out_cents") == Some(ledger.total_pay_out_cents)
         && num_i64(&doc, "total_owner_withdrawals_cents")
@@ -434,6 +457,8 @@ async fn recompute_session(db: &Db, key: &str) -> AppResult<Option<String>> {
         "total_online_sales_cents": ledger.total_online_sales_cents,
         "total_credit_sales_cents": ledger.total_credit_sales_cents,
         "total_cash_refunds_cents": ledger.total_cash_refunds_cents,
+        "total_cash_advances_cents": ledger.total_cash_advances_cents,
+        "total_cash_advance_refunds_cents": ledger.total_cash_advance_refunds_cents,
         "total_pay_in_cents": ledger.total_pay_in_cents,
         "total_pay_out_cents": ledger.total_pay_out_cents,
         "total_owner_withdrawals_cents": ledger.total_owner_withdrawals_cents,
@@ -475,6 +500,8 @@ fn expected_cash_from_session_doc(doc: &Document) -> i64 {
         + num_i64(doc, "total_pay_in_cents").unwrap_or(0)
         - num_i64(doc, "total_pay_out_cents").unwrap_or(0)
         - num_i64(doc, "total_cash_refunds_cents").unwrap_or(0)
+        + num_i64(doc, "total_cash_advances_cents").unwrap_or(0)
+        - num_i64(doc, "total_cash_advance_refunds_cents").unwrap_or(0)
         - num_i64(doc, "total_owner_withdrawals_cents").unwrap_or(0)
         - num_i64(doc, "total_cash_drops_cents").unwrap_or(0)
 }

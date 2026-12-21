@@ -130,8 +130,12 @@ pub fn compute(
                     "More units are being returned than are left to return",
                 ));
             }
-            let unit_cents =
-                returned_unit_price_cents(item.total_cents, item.quantity, item.unit_price_cents);
+            let unit_cents = returned_unit_price_cents(
+                context.invoice.total_cents,
+                item.total_cents,
+                item.quantity,
+                item.unit_price_cents,
+            );
             let refund_cents = checked("A returned line", unit_cents, returned.quantity)?;
             return_subtotal = return_subtotal
                 .checked_add(refund_cents)

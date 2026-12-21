@@ -1,4 +1,5 @@
-use crate::core::config::RateLimits;
+use crate::core::config::{Provisioning, RateLimits};
+use crate::core::secrets_match::secrets_match;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -68,6 +69,9 @@ impl FailureLimiter {
 /// is nginx's `X-Real-IP` (it overwrites the header, so it can't be spoofed
 /// through the proxy); a backend reached directly (desktop sidecar on
 /// loopback) has none and shares one "local" bucket.
+///
+/// Calls from our own services (the right `x-provision-secret` on `/api/internal`) spend only
+/// the `general` bucket.
 pub async fn limit_requests(
     axum::extract::State(limits): axum::extract::State<std::sync::Arc<RequestLimits>>,
     req: axum::extract::Request,
@@ -82,7 +86,13 @@ pub async fn limit_requests(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("local");
-    if limits.allow(client, req.uri().path()) {
+    let path = req.uri().path();
+    let allowed = if limits.is_service_call(path, req.headers()) {
+        limits.allow_service_call(client)
+    } else {
+        limits.allow(client, path)
+    };
+    if allowed {
         next.run(req).await
     } else {
         crate::core::error::AppError::custom(
@@ -116,6 +126,8 @@ pub struct RequestLimits {
     /// Live calculations (`/api/calc`): one request per keystroke, so a bucket of their own that
     /// neither starves nor is starved by the rest of the API.
     pub(super) live: TokenBuckets,
+    /// Whose secret marks a call as coming from one of our services.
+    provisioning: Provisioning,
 }
 
 impl RequestLimits {
@@ -129,7 +141,32 @@ impl RequestLimits {
                 limits.sensitive.refill_per_second,
             ),
             live: TokenBuckets::new(limits.live.burst, limits.live.refill_per_second),
+            provisioning: Provisioning::Disabled,
         }
+    }
+
+    /// Recognises calls that carry this deployment's provisioning secret.
+    #[must_use]
+    pub fn with_provisioning(mut self, provisioning: Provisioning) -> Self {
+        self.provisioning = provisioning;
+        self
+    }
+
+    fn is_service_call(&self, path: &str, headers: &axum::http::HeaderMap) -> bool {
+        let Provisioning::Enabled { secret } = &self.provisioning else {
+            return false;
+        };
+        path.starts_with("/api/internal/")
+            && headers
+                .get("x-provision-secret")
+                .is_some_and(|sent| secrets_match(sent.as_bytes(), secret.as_bytes()))
+    }
+
+    /// Spends no `sensitive` token, but needs one to be there: once wrong guesses have emptied
+    /// that bucket, the right secret waits too, so guessing is no faster for this exemption.
+    fn allow_service_call(&self, client: &str) -> bool {
+        let now = Instant::now();
+        self.sensitive.has_token(&format!("s:{client}"), now) && self.general.take(client, now)
     }
 
     pub(super) fn allow(&self, client: &str, path: &str) -> bool {
@@ -164,6 +201,14 @@ impl TokenBuckets {
             refill_per_sec,
             buckets: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Whether `take` would succeed for `key`, without taking anything.
+    fn has_token(&self, key: &str, now: Instant) -> bool {
+        let buckets = self.buckets.lock().expect("token bucket mutex poisoned");
+        buckets.get(key).is_none_or(|(tokens, at)| {
+            tokens + now.duration_since(*at).as_secs_f64() * self.refill_per_sec >= 1.0
+        })
     }
 
     /// Takes one token for `key`; false when the bucket is empty.

@@ -1,5 +1,6 @@
 //! Invoices, their lines and status, list queries, voiding, and the shared customer and staff references.
 
+use super::billed_job_item::BilledJobItem;
 use super::payment::SplitPayment;
 use crate::domain::inventory::{BatchAllocation, allocated_cost_cents};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -113,7 +114,9 @@ pub struct Invoice {
     pub discount_cents: i64,
     /// Final total amount payable in cents.
     pub total_cents: i64,
-    /// `"cash"` | `"card"` | `"online"` | `"split"` | `"credit"`.
+    /// How much of the total customer advances paid, in cents; 0 when none were applied.
+    pub advance_cents: i64,
+    /// `"cash"` | `"card"` | `"online"` | `"split"` | `"credit"` | `"advance"`.
     pub payment_method: String,
     /// Breakdown list of payments if split method used.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -221,8 +224,12 @@ pub struct InvoiceItem {
     /// resolve against — treat a missing value as "cost unknown".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit_cost_cents: Option<i64>,
+    /// The job's services and items, printed under an itemised repair or print line. Absent on a
+    /// one-line job and on every other kind of line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job_items: Option<Vec<BilledJobItem>>,
     /// Source category: `"retail"`, `"repair"`, `"print"`, or `"charge"` (a one-time charge with no
-    /// stock, ticket or cost on record).
+    /// stock or ticket; its cost is in `unit_cost_cents`).
     pub source_type: String,
     /// Key of linked repair or print job ticket, if applicable.
     #[serde(skip_serializing_if = "Option::is_none")]

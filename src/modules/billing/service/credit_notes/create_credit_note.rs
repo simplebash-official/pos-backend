@@ -211,6 +211,14 @@ async fn compute_refund_shape(
                     "A repair or print job cannot be given in exchange. Bill it on a new sale.",
                     codes::EXCHANGE_JOB_NOT_ALLOWED,
                 ));
+            } else if exchange_reqs
+                .iter()
+                .any(|item| item.source_type == "charge")
+            {
+                // An exchange has no step for paying a charge's cost.
+                return Err(AppError::validation(
+                    "A one-time charge cannot be given in exchange. Bill it on a new sale.",
+                ));
             } else {
                 // An exchange replacement is resolved exactly like a sale line:
                 // priced from the picked tier, units planned from its batches.
@@ -240,6 +248,11 @@ async fn compute_refund_shape(
     let refund_breakdown: Vec<RefundBreakdownLeg> = if refund_cash_cents == 0 {
         Vec::new()
     } else if let Some(explicit) = explicit_refund_breakdown {
+        if explicit.iter().any(|leg| leg.method == "advance") {
+            return Err(AppError::validation(
+                "Money paid from an advance is paid back by the way the advance was received: send cash, card or online",
+            ));
+        }
         let sum: i64 = explicit.iter().map(|leg| leg.amount_cents).sum();
         if sum > refund_cash_cents {
             return Err(AppError::conflict_with_details(
@@ -261,11 +274,7 @@ async fn compute_refund_shape(
         // the invoice's original payment legs; anything else is a single
         // leg using the resolved payment method.
         let invoice_legs: Vec<(String, i64)> = if let Some(invoice_key) = invoice_key {
-            let split_payments = repository::list_payments_for_invoice(db, invoice_key).await?;
-            split_payments
-                .iter()
-                .map(|p| (p.payment_method.clone(), p.amount_cents))
-                .collect()
+            super::service_credit_notes::invoice_payment_legs(db, invoice_key).await?
         } else {
             Vec::new()
         };
@@ -707,6 +716,7 @@ pub async fn create_credit_note(
                 }
 
                 let unit_price_cents = calculations::returned_unit_price_cents(
+                    invoice.total_cents,
                     inv_item.total_cents,
                     inv_item.quantity,
                     inv_item.unit_price_cents,
@@ -1052,6 +1062,7 @@ async fn finish_create_credit_note(
                 version: 1,
                 created_at: now,
                 updated_at: now,
+                advance_key: None,
             };
             if invoice_ref.is_some()
                 && let Ok(inserted) = repository::insert_payment(db, payment_doc).await

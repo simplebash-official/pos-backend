@@ -1,3 +1,7 @@
+mod advance_reports;
+mod advance_settlements;
+mod advances_at_billing;
+mod charge_costs;
 mod charges;
 #[path = "../common/mod.rs"]
 mod common;
@@ -8,6 +12,7 @@ mod expense_edit;
 mod expense_item;
 mod helpers;
 mod income_cash;
+mod job_lines;
 mod job_one_line;
 mod lifecycle;
 mod list_search;

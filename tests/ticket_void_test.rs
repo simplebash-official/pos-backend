@@ -258,7 +258,7 @@ impl Shop {
                 "staff": { "cashierName": "Cashier Kamal" },
                 "customer": { "customerKey": self.customer },
                 "items": lines,
-                "payment": { "paymentMethod": "cash", "isCredit": false,
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false,
                              "amountReceivedCents": 10_000_000 },
                 "shopProfileSnapshot": { "tradingName": "Void Test Shop" },
             })),

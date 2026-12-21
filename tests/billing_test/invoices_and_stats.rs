@@ -67,6 +67,7 @@ async fn seed_invoice_full(
             discount_value: 0.0,
             discount_cents: 0,
             total_cents,
+            advance_cents: 0,
             payment_method: payment_method.to_string(),
             split_payments: None,
             is_credit,
@@ -152,6 +153,7 @@ async fn seed_invoice_with_number(
             discount_value: 0.0,
             discount_cents: 0,
             total_cents: 1000,
+            advance_cents: 0,
             payment_method: "cash".to_string(),
             split_payments: None,
             is_credit: false,
@@ -497,7 +499,7 @@ async fn get_invoice_document_persists_document_server_template_key() {
         record
             .get_str("document_type")
             .expect("the document has this string field"),
-        "a4-invoice--r2"
+        "a4-invoice--r3"
     );
 }
 

@@ -61,7 +61,7 @@ fn check_bounds(req: &CalcReceiptRequest) -> CalcResult<()> {
         .lines
         .iter()
         .map(|l| l.cost_cents)
-        .chain(req.lines.iter().map(|l| l.selling_price_cents))
+        .chain(req.lines.iter().filter_map(|l| l.selling_price_cents))
         .chain(req.charges.iter().map(|c| c.amount_cents))
         .chain([req.payment.part_cents]);
     for cents in money {
@@ -153,9 +153,9 @@ pub fn compute(req: &CalcReceiptRequest) -> CalcResult<CalcReceiptReply> {
             PricingMode::Price => line.selling_price_cents,
             PricingMode::Margin => match (line.margin_tenths, line.step_cents) {
                 (Some(tenths), Some(step)) => {
-                    pricing::suggested_price(landed, quantity, tenths, step)?.unwrap_or(0)
+                    pricing::suggested_price(landed, quantity, tenths, step)?
                 }
-                _ => 0,
+                _ => None,
             },
         };
         let price_without_rounding_cents = match (line.pricing_mode, line.margin_tenths) {
@@ -164,7 +164,10 @@ pub fn compute(req: &CalcReceiptRequest) -> CalcResult<CalcReceiptReply> {
             }
             _ => None,
         };
-        let margin = pricing::line_margin(landed, quantity, selling)?;
+        let margin = match selling {
+            Some(price) => pricing::line_margin(landed, quantity, price)?,
+            None => None,
+        };
         let cost_as_unit_cents = match line.cost_mode {
             CostMode::Unit => Some(line.cost_cents),
             CostMode::Lot if goods_cents == 0 => Some(0),
@@ -178,7 +181,9 @@ pub fn compute(req: &CalcReceiptRequest) -> CalcResult<CalcReceiptReply> {
             cost_as_unit_cents,
             cost_as_lot_cents: goods_cents,
             selling_price_cents: selling,
-            price_rounded_up: price_without_rounding_cents.is_some_and(|exact| selling > exact),
+            price_rounded_up: selling
+                .zip(price_without_rounding_cents)
+                .is_some_and(|(price, exact)| price > exact),
             price_without_rounding_cents,
             margin_tenths_if_switched: margin
                 .as_ref()
@@ -276,10 +281,10 @@ fn blockers(
             match line.pricing_mode {
                 PricingMode::Margin if line.margin_tenths.is_none() => Some(B::MarginMissing),
                 PricingMode::Margin if line.step_cents.is_none() => Some(B::StepMissing),
-                PricingMode::Margin if replies[index].selling_price_cents <= 0 => {
+                PricingMode::Margin if replies[index].selling_price_cents.is_none() => {
                     Some(B::MarginUnreachable)
                 }
-                PricingMode::Price if line.selling_price_cents <= 0 => Some(B::PriceMissing),
+                PricingMode::Price if line.selling_price_cents.is_none() => Some(B::PriceMissing),
                 _ => {
                     let blank = line.serial_numbers.iter().any(|s| s.trim().is_empty());
                     (line.serialized && (line.serial_numbers.len() as i64 != quantity || blank))

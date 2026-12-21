@@ -569,6 +569,8 @@ pub async fn open_session(
         total_online_sales_cents: 0,
         total_credit_sales_cents: 0,
         total_cash_refunds_cents: 0,
+        total_cash_advances_cents: 0,
+        total_cash_advance_refunds_cents: 0,
         total_pay_in_cents: 0,
         total_pay_out_cents: 0,
         total_owner_withdrawals_cents: 0,

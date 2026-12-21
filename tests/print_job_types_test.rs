@@ -220,7 +220,7 @@ async fn scenario(app: &common::TestApp) {
             "customer": { "customerKey": customer },
             "items": [{ "quantity": 1, "discountCents": 0, "sourceType": "print",
                         "sourceTicketKey": copies["key"], "handover": "now" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 100_000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 100_000 },
             "shopProfileSnapshot": { "tradingName": "Print Test Shop" },
         })),
         &admin,

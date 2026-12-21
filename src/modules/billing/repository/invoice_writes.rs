@@ -4,6 +4,8 @@ use super::billing_shared::invoices;
 use super::invoice_lookups::find_invoice_by_id;
 use crate::clients::db::Db;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex, now_utc_iso};
+use crate::clients::uow::Backend;
+use crate::clients::uow::Unit;
 use crate::core::error::AppResult;
 use crate::modules::billing::model::InvoiceDocument;
 
@@ -11,12 +13,13 @@ use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{Document, doc};
 
 pub(crate) async fn insert_invoice(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     mut document: InvoiceDocument,
 ) -> AppResult<InvoiceDocument> {
-    match db {
-        Db::Mongo(db) => {
-            let result = invoices(db).insert_one(&document).await?;
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let result = invoices(db).insert_one_in(&document, session).await?;
             document.id = Some(
                 result
                     .inserted_id
@@ -25,7 +28,7 @@ pub(crate) async fn insert_invoice(
             );
             Ok(document)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id = document
                 .id
                 .map(|oid| oid.to_hex())
@@ -52,7 +55,7 @@ pub(crate) async fn insert_invoice(
                     key, id, invoice_number, customer_key, customer_name_snapshot,
                     customer_phone_snapshot, customer_address_snapshot, cashier_id,
                     cashier_name_snapshot, items, subtotal_cents, discount_type,
-                    discount_value, discount_cents, total_cents, payment_method,
+                    discount_value, discount_cents, total_cents, advance_cents, payment_method,
                     split_payments, is_credit, amount_received_cents, change_due_cents,
                     due_date, card_last4, card_ref, online_ref, online_note, status,
                     notes, shop_profile_snapshot, warranty_terms_snapshot, document_selection,
@@ -60,7 +63,7 @@ pub(crate) async fn insert_invoice(
                     refunded_cents, credit_note_count, session_key, version, created_at, updated_at, updated_by_device
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 "#,
             )
@@ -79,6 +82,7 @@ pub(crate) async fn insert_invoice(
             .bind(document.discount_value)
             .bind(document.discount_cents)
             .bind(document.total_cents)
+            .bind(document.advance_cents)
             .bind(&document.payment_method)
             .bind(&split_payments_json)
             .bind(if document.is_credit { 1 } else { 0 })
@@ -106,7 +110,7 @@ pub(crate) async fn insert_invoice(
             .bind(&created_at_iso)
             .bind(&updated_at_iso)
             .bind(&document.updated_by_device)
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
 
             document.id = ObjectId::parse_str(&id).ok();

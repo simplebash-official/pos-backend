@@ -13,7 +13,9 @@ mod payment_records;
 
 pub(crate) use billing_shared::credit_note_from_sqlite_row;
 pub(crate) use billing_stats::aggregate_stats;
+pub(crate) use payment_records::applied_by_advance;
 pub(crate) use payment_records::count_payments_for_invoice;
+pub(crate) use payment_records::payments_applying_advance;
 
 pub(crate) use billing_shared::invoice_from_sqlite_row;
 pub(crate) use invoice_lookups::find_invoice_by_id_or_key;

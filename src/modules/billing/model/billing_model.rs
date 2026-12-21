@@ -190,7 +190,9 @@ pub struct InvoiceDocument {
     pub discount_cents: i64,
     /// Final total invoice amount in cents.
     pub total_cents: i64,
-    /// Payment method used ("cash", "card", "online", "split", "credit").
+    /// How much of the total customer advances paid, in cents; 0 when none were applied.
+    pub advance_cents: i64,
+    /// Payment method used ("cash", "card", "online", "split", "credit", "advance").
     pub payment_method: String,
     /// Breakdown of split payments if payment method is "split".
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -293,6 +295,7 @@ impl InvoiceDocument {
             discount_value: self.discount_value,
             discount_cents: self.discount_cents,
             total_cents: self.total_cents,
+            advance_cents: self.advance_cents,
             payment_method: self.payment_method,
             split_payments: self.split_payments,
             is_credit: self.is_credit,
@@ -357,6 +360,10 @@ pub struct PaymentDocument {
     pub created_at: BsonDateTime,
     /// Timestamp when payment document was last updated.
     pub updated_at: BsonDateTime,
+    /// The customer advance this payment applies to a bill (`adv_...`); set exactly when
+    /// `payment_method` is `advance`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advance_key: Option<String>,
 }
 
 impl PaymentDocument {
@@ -385,6 +392,7 @@ impl PaymentDocument {
             created_at: self.created_at.to_chrono(),
             updated_at: self.updated_at.to_chrono(),
             version: self.version,
+            advance_key: self.advance_key,
         }
     }
 }

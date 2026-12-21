@@ -256,6 +256,11 @@ pub(super) fn note_scope(
                 }
             }
         }
+        "advances" | "advanceSettlements" => {
+            if let Some(session) = text("sessionKey", "session_key") {
+                scope.session_keys.insert(session.to_string());
+            }
+        }
         "drawerState" => {
             scope.drawer_keys.insert(key.to_string());
         }

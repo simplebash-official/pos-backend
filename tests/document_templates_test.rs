@@ -136,7 +136,8 @@ async fn lists_each_kind_with_its_designs_standard_design_first() {
             "quotation",
             "z-report",
             "warranty-card",
-            "job-receipt"
+            "job-receipt",
+            "advance-receipt"
         ]
     );
 
@@ -443,7 +444,7 @@ async fn make_sale(app: &common::TestApp, cashier: &str) -> String {
                 "discountCents": 0,
                 "sourceType": "retail",
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "TechFix Repairs" },
         })),
     )
@@ -522,7 +523,7 @@ async fn printing_follows_the_shops_design_and_caches_each_design_separately() {
     let modern = stored
         .iter()
         .find(|r| {
-            r.get_str("document_type").ok() == Some("a4-invoice--doc_temp_ZahcoYg8xCQjuc8c--r2")
+            r.get_str("document_type").ok() == Some("a4-invoice--doc_temp_ZahcoYg8xCQjuc8c--r3")
         })
         .expect("the modern print is cached under its own key");
     assert_eq!(
@@ -591,7 +592,7 @@ async fn one_print_can_use_another_design_without_changing_the_shops_choice() {
             .await
             .iter()
             .any(|r| r.get_str("document_type").ok()
-                == Some("thermal-receipt-58mm--doc_temp_CompactReceipt00--r2"))
+                == Some("thermal-receipt-58mm--doc_temp_CompactReceipt00--r3"))
     );
 
     // A design that does not exist, was revoked, or belongs to another kind of

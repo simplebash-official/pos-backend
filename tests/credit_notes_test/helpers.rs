@@ -184,7 +184,7 @@ pub(crate) async fn complete_simple_sale(
         }],
         "payment": {
             "paymentMethod": "cash",
-            "isCredit": false,
+            "advances": [], "isCredit": false,
             "amountReceivedCents": unit_price_cents * quantity
         },
         "shopProfileSnapshot": { "tradingName": "Tech Shop" }

@@ -310,6 +310,8 @@ pub(crate) fn build_z_report_data(report: &ZReportResponse, shop: &Value) -> Val
         "cashSalesCents": recon.cash_sales_cents,
         "payInCents": recon.pay_in_cents,
         "payOutCents": recon.pay_out_cents,
+        "cashAdvancesCents": recon.cash_advances_cents,
+        "cashAdvanceRefundsCents": recon.cash_advance_refunds_cents,
         "cashRefundsCents": recon.cash_refunds_cents,
         "ownerWithdrawalsCents": recon.owner_withdrawals_cents,
         "cashDropsCents": recon.cash_drops_cents,
@@ -351,6 +353,19 @@ pub(crate) fn build_z_report_data(report: &ZReportResponse, shop: &Value) -> Val
         })
         .collect();
 
+    let advances: Vec<Value> = report
+        .advances
+        .iter()
+        .map(|a| {
+            json!({
+                "method": a.method.as_str(),
+                "count": a.count,
+                "receivedCents": a.received_cents,
+                "refundedCents": a.refunded_cents,
+            })
+        })
+        .collect();
+
     let mut data = json!({
         "logoUrl": shop_field_or_empty(shop, "logoBase64"),
         "sessionNumber": session.session_number,
@@ -368,6 +383,7 @@ pub(crate) fn build_z_report_data(report: &ZReportResponse, shop: &Value) -> Val
         "cashReconciliation": cash_reconciliation,
         "cashMovements": cash_movements,
         "movementSummary": movement_summary,
+        "advances": advances,
         "shopTradingName": shop_field_or_empty(shop, "tradingName"),
         "shopAddressLines": shop_address_lines(shop),
         "generatedAt": generated_at,

@@ -52,6 +52,7 @@ fn test_checkout_subtotal_and_discounts_vector() {
             customer_balance_cents: 0,
             is_credit: false,
             credit_deposit_cents: 0,
+            advance_cents: 0,
         },
     };
 
@@ -92,6 +93,7 @@ fn test_multi_tender_split_payment() {
             customer_balance_cents: 0,
             is_credit: false,
             credit_deposit_cents: 0,
+            advance_cents: 0,
         },
     };
 
@@ -126,7 +128,7 @@ fn test_landed_cost_largest_remainder_vector() {
                 cost_mode: CostMode::Unit,
                 cost_cents: 50_000, // Rs 500
                 pricing_mode: PricingMode::Price,
-                selling_price_cents: 75_000,
+                selling_price_cents: Some(75_000),
                 margin_tenths: None,
                 step_cents: None,
                 serial_numbers: vec![],
@@ -138,7 +140,7 @@ fn test_landed_cost_largest_remainder_vector() {
                 cost_mode: CostMode::Unit,
                 cost_cents: 25_000, // Rs 250
                 pricing_mode: PricingMode::Price,
-                selling_price_cents: 40_000,
+                selling_price_cents: Some(40_000),
                 margin_tenths: None,
                 step_cents: None,
                 serial_numbers: vec![],

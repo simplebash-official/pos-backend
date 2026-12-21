@@ -6,6 +6,7 @@ use crate::domain::billing::{
     CreateSaleItemRequest, Invoice, InvoiceItem, InvoiceStatus, VoidInvoiceRequest,
 };
 use crate::domain::inventory::{Product, StockMovementType};
+use crate::domain::print_jobs::PrintJobType;
 use crate::modules::billing::repository;
 use crate::modules::{customers, inventory, print_jobs, repairs, warranties};
 use mongodb::bson::{DateTime as BsonDateTime, doc};
@@ -106,6 +107,7 @@ pub(crate) async fn resolve_sale_item(
         unit_cost_cents,
         batch_allocations,
         included_discount_cents,
+        job_items,
     ) = match item.source_type.as_str() {
         "retail" => match &item.product_key {
             Some(product_key) => {
@@ -182,6 +184,7 @@ pub(crate) async fn resolve_sale_item(
                     )),
                     allocations,
                     0,
+                    None,
                 )
             }
             None => (
@@ -197,6 +200,7 @@ pub(crate) async fn resolve_sale_item(
                 None,
                 Vec::new(),
                 0,
+                None,
             ),
         },
         "repair" => match &item.source_ticket_key {
@@ -255,13 +259,11 @@ pub(crate) async fn resolve_sale_item(
                     )));
                 }
                 let ticket_discount_cents = ticket.discount_cents();
+                let job_items = ticket.billed_items();
                 (
                     match ticket.one_line {
                         Some(one_line) => one_line.name,
-                        None => item
-                            .name
-                            .clone()
-                            .unwrap_or_else(|| ticket.device_model.clone()),
+                        None => ticket.device_model,
                     },
                     None,
                     ticket.price_cents + ticket_discount_cents,
@@ -270,6 +272,7 @@ pub(crate) async fn resolve_sale_item(
                     Some(ticket.cost_cents / item.quantity.max(1)),
                     Vec::new(),
                     ticket_discount_cents,
+                    job_items,
                 )
             }
             None => (
@@ -289,6 +292,7 @@ pub(crate) async fn resolve_sale_item(
                 None,
                 Vec::new(),
                 0,
+                None,
             ),
         },
         "print" => match &item.source_ticket_key {
@@ -346,10 +350,21 @@ pub(crate) async fn resolve_sale_item(
                     )));
                 }
                 let ticket_discount_cents = ticket.discount_cents();
+                let job_items = ticket.billed_items();
                 (
                     match ticket.one_line {
                         Some(one_line) => one_line.name,
-                        None => item.name.clone().unwrap_or_else(|| ticket.job_type.clone()),
+                        None => ticket
+                            .job_type
+                            .parse::<PrintJobType>()
+                            .map_err(|_| {
+                                AppError::internal(format!(
+                                    "print job {} is stored with an unknown type `{}`",
+                                    ticket.ticket_number, ticket.job_type
+                                ))
+                            })?
+                            .bill_name()
+                            .to_string(),
                     },
                     None,
                     ticket.price_cents + ticket_discount_cents,
@@ -358,6 +373,7 @@ pub(crate) async fn resolve_sale_item(
                     Some(ticket.cost_cents),
                     Vec::new(),
                     ticket_discount_cents,
+                    job_items,
                 )
             }
             None => (
@@ -375,10 +391,10 @@ pub(crate) async fn resolve_sale_item(
                 None,
                 Vec::new(),
                 0,
+                None,
             ),
         },
-        // A one-time charge: nothing to look up, no stock, and no cost on record (profit is the
-        // whole price; any cost the shop paid for the service belongs in Expenses).
+        // A one-time charge: nothing to look up and no stock; its cost is what was typed.
         "charge" => (
             item.name
                 .as_deref()
@@ -390,9 +406,13 @@ pub(crate) async fn resolve_sale_item(
                 .ok_or_else(|| AppError::validation("A charge must include unitPriceCents"))?,
             None,
             None,
-            None,
+            Some(
+                item.unit_cost_cents
+                    .ok_or_else(|| AppError::validation("A charge must include unitCostCents"))?,
+            ),
             Vec::new(),
             0,
+            None,
         ),
         other => {
             return Err(AppError::validation(format!(
@@ -401,8 +421,21 @@ pub(crate) async fn resolve_sale_item(
         }
     };
 
+    if unit_price_cents < 0 {
+        return Err(AppError::validation(format!(
+            "'{name}' cannot have a price below 0"
+        )));
+    }
     // A job's own discount and the cashier's extra both come off its price.
     let discount_cents = item.discount_cents + included_discount_cents;
+    let gross_cents = unit_price_cents
+        .checked_mul(item.quantity)
+        .ok_or_else(|| AppError::validation(format!("'{name}' total is too large")))?;
+    if discount_cents > gross_cents {
+        return Err(AppError::validation(format!(
+            "The discount on '{name}' cannot be more than its price"
+        )));
+    }
     let total_cents =
         calculations::compute_line_total(unit_price_cents, item.quantity, discount_cents);
 
@@ -419,6 +452,7 @@ pub(crate) async fn resolve_sale_item(
         source_ticket_key: item.source_ticket_key.clone(),
         source_ticket_number,
         assigned_employee_name,
+        job_items,
         returned_quantity: 0,
         serial_numbers: item.serial_numbers.clone().unwrap_or_default(),
         batch_allocations,
@@ -538,16 +572,27 @@ pub async fn void_invoice(
         // payment beyond that count means a repayment (or credit-note refund)
         // has since been recorded, which this basic void flow cannot safely
         // reverse.
-        let expected_payment_count: usize = if existing.is_credit {
-            usize::from(existing.amount_received_cents.unwrap_or(0) > 0)
-        } else if existing.payment_method == "split" {
+        // The advances the bill used are one payment row each, and a bill they paid in full has
+        // no other payment. Voiding gives those advances back (they are counted from bills that
+        // are not voided) and pays no cash out for them.
+        let advance_rows = repository::list_payments_for_invoice(db, &existing.key)
+            .await?
+            .iter()
+            .filter(|payment| payment.advance_key.is_some())
+            .count();
+        let expected_payment_count: usize = advance_rows
+            + if existing.is_credit {
+                usize::from(existing.amount_received_cents.unwrap_or(0) > 0)
+            } else if existing.total_cents == existing.advance_cents {
+                0
+            } else if existing.payment_method == "split" {
             existing
                 .split_payments
                 .as_ref()
                 .map_or(1, |legs| legs.len())
-        } else {
-            1
-        };
+            } else {
+                1
+            };
         let payment_count = repository::count_payments_for_invoice(db, &existing.key).await?;
         if payment_count as usize > expected_payment_count {
             return Err(AppError::conflict(
@@ -664,7 +709,9 @@ pub async fn void_invoice(
             // itself is left in place (same as a voided cash sale keeps its
             // sale-time payment row).
             let balance_delta = if existing.is_credit {
-                -(existing.total_cents - existing.amount_received_cents.unwrap_or(0))
+                -(existing.total_cents
+                    - existing.advance_cents
+                    - existing.amount_received_cents.unwrap_or(0))
             } else {
                 0
             };

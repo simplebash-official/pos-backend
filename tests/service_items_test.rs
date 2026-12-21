@@ -69,7 +69,7 @@ fn sale(product_key: &str, price: i64, quantity: i64, discount: i64) -> Value {
             "discountCents": discount, "sourceType": "retail"
         }],
         "payment": {
-            "paymentMethod": "cash", "isCredit": false,
+            "paymentMethod": "cash", "advances": [], "isCredit": false,
             "amountReceivedCents": price * quantity - discount
         },
         "shopProfileSnapshot": { "tradingName": "Copy Shop" }
@@ -116,7 +116,7 @@ async fn scenario(app: &common::TestApp) {
     let service = json!({ "isService": true, "servicePriceCents": PRICE });
     let refused = [
         json!({ "isService": true }),
-        json!({ "isService": true, "servicePriceCents": 0 }),
+        json!({ "isService": true, "servicePriceCents": -1 }),
         json!({ "servicePriceCents": PRICE }),
         json!({ "isService": true, "servicePriceCents": PRICE, "minStockThreshold": 1 }),
         json!({ "isService": true, "servicePriceCents": PRICE, "isSerialized": true }),

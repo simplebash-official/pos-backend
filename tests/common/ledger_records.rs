@@ -13,7 +13,7 @@ use tower::ServiceExt;
 
 /// The synced resources those records belong to, as `(wire name, table)`.
 #[allow(dead_code)]
-pub const LEDGER_RESOURCES: [(&str, &str); 12] = [
+pub const LEDGER_RESOURCES: [(&str, &str); 14] = [
     ("payees", "payees"),
     ("cashCategories", "cash_categories"),
     ("recurringExpenses", "recurring_expenses"),
@@ -26,6 +26,8 @@ pub const LEDGER_RESOURCES: [(&str, &str); 12] = [
     ("repairServices", "repair_service_templates"),
     ("printServices", "print_service_templates"),
     ("printFrameSizes", "print_frame_sizes"),
+    ("bundles", "bundles"),
+    ("advances", "advances"),
 ];
 
 async fn send(router: &axum::Router, token: &str, method: &str, uri: &str, body: Value) -> Value {
@@ -189,6 +191,54 @@ pub async fn create_ledger_records(router: &axum::Router, token: &str) {
         "POST",
         "/api/print-frame-sizes",
         json!({ "size": "8x10", "widthHundredthsInch": 75 }),
+    )
+    .await;
+    let category = send(
+        router,
+        token,
+        "POST",
+        "/api/inventory/categories",
+        json!({ "name": "Stationery", "icon": "Box", "color": "blue", "subcategories": ["Desk"] }),
+    )
+    .await;
+    let product = send(
+        router,
+        token,
+        "POST",
+        "/api/inventory/products",
+        json!({
+            "name": "Pen", "categoryKey": key_of(&category),
+            "subcategoryKey": category["data"]["subcategories"][0]["key"],
+            "warranty": { "coverage": { "kind": "none" } },
+        }),
+    )
+    .await;
+    send(
+        router,
+        token,
+        "POST",
+        "/api/bundles",
+        json!({ "name": "Exam kit", "items": [{ "productKey": key_of(&product), "quantity": 2 }] }),
+    )
+    .await;
+    let customer = send(
+        router,
+        token,
+        "POST",
+        "/api/customers",
+        json!({ "name": "Deposit Payer", "primaryPhone": "0771234567" }),
+    )
+    .await;
+    // Online, so no register shift has to be open.
+    send(
+        router,
+        token,
+        "POST",
+        "/api/advances",
+        json!({
+            "customerKey": key_of(&customer), "amountCents": 5_000,
+            "paymentMethod": "online", "reference": "TRF-1",
+        }),
     )
     .await;
 }

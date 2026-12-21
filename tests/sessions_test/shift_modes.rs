@@ -640,7 +640,7 @@ async fn shared_shop_mid_count_lock_and_cross_device_lifecycle_sqlite() {
             }],
             "payment": {
                 "paymentMethod": "cash",
-                "isCredit": false,
+                "advances": [], "isCredit": false,
                 "amountReceivedCents": 2000
             },
             "shopProfileSnapshot": { "tradingName": "Test Shop" }
@@ -673,7 +673,7 @@ async fn shared_shop_mid_count_lock_and_cross_device_lifecycle_sqlite() {
             }],
             "payment": {
                 "paymentMethod": "cash",
-                "isCredit": true,
+                "advances": [], "isCredit": true,
                 "amountReceivedCents": 0,
                 "dueDate": "2099-01-01"
             },
@@ -752,7 +752,7 @@ async fn shared_shop_mid_count_lock_and_cross_device_lifecycle_sqlite() {
             }],
             "payment": {
                 "paymentMethod": "cash",
-                "isCredit": false,
+                "advances": [], "isCredit": false,
                 "amountReceivedCents": 1000
             },
             "shopProfileSnapshot": { "tradingName": "Test Shop" }
@@ -1318,7 +1318,7 @@ async fn reconciliation_exact_and_variance_calculation_on_blind_count() {
                 "quantity": 1,
                 "discountCents": 0
             }],
-            "payment": { "paymentMethod": "cash", "isCredit": false },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false },
             "shopProfileSnapshot": { "tradingName": "Test Shop" }
         })),
         &staff_token,

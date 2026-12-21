@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1222" height="484" viewBox="0 0 1222 484" role="img">
+<style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace}</style>
+<g class="card" style="animation-delay:0.00s" transform="translate(0 0)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2"/><circle cx="17" cy="19" r="2"/><path d="M17 17H6V3H4M6 5l14 1-1 7H6"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">Billing</text>
+<text x="24" y="92" font-size="14" fill="#59636e">Split payments, credit with instalments, voids</text><text x="24" y="112" font-size="14" fill="#59636e">and credit notes. Totals are always computed</text><text x="24" y="132" font-size="14" fill="#59636e">here.</text>
+</g><g class="card" style="animation-delay:0.08s" transform="translate(413 0)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10h3V7L6.5 3.5a6 6 0 0 1 8 8l6 6a2.1 2.1 0 0 1-3 3l-6-6a6 6 0 0 1-8-8z"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">Repairs &amp; print jobs</text>
+<text x="24" y="92" font-size="14" fill="#59636e">Status tracking, technicians, commission</text><text x="24" y="112" font-size="14" fill="#59636e">splits, warranties and job slips.</text>
+</g><g class="card" style="animation-delay:0.16s" transform="translate(826 0)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">Inventory</text>
+<text x="24" y="92" font-size="14" fill="#59636e">Auto SKUs and EAN-13 barcodes, stock batches</text><text x="24" y="112" font-size="14" fill="#59636e">with landed cost, serials, imports.</text>
+</g><g class="card" style="animation-delay:0.24s" transform="translate(0 167)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><circle cx="12" cy="16" r="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">Access control</text>
+<text x="24" y="92" font-size="14" fill="#59636e">Admin / Manager / Staff roles, Argon2id, JWT</text><text x="24" y="112" font-size="14" fill="#59636e">sessions, login audit and throttling.</text>
+</g><g class="card" style="animation-delay:0.32s" transform="translate(413 167)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6a8 3 0 0 0 16 0V6M4 12v6a8 3 0 0 0 16 0v-6"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">SQLite or MongoDB</text>
+<text x="24" y="92" font-size="14" fill="#59636e">One Db handle: every repository function has a</text><text x="24" y="112" font-size="14" fill="#59636e">SQLite branch and a MongoDB branch.</text>
+</g><g class="card" style="animation-delay:0.40s" transform="translate(826 167)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4L4 8l8 4 8-4-8-4M4 12l8 4 8-4M4 16l8 4 8-4"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">Multi-tenant</text>
+<text x="24" y="92" font-size="14" fill="#59636e">TENANT_MODE=multi keeps every shop's data</text><text x="24" y="112" font-size="14" fill="#59636e">apart on one server.</text>
+</g><g class="card" style="animation-delay:0.48s" transform="translate(0 334)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">Offline sync</text>
+<text x="24" y="92" font-size="14" fill="#59636e">An outbox and cursor protocol lets the desktop</text><text x="24" y="112" font-size="14" fill="#59636e">app work offline and catch up later.</text>
+</g><g class="card" style="animation-delay:0.56s" transform="translate(413 334)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a12 12 0 0 0 8.5 3A12 12 0 0 1 12 21 12 12 0 0 1 3.5 6 12 12 0 0 0 12 3"/><path d="M9 12l2 2 4-4"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">Safe by default</text>
+<text x="24" y="92" font-size="14" fill="#59636e">Rate limits, idempotent writes, and a test</text><text x="24" y="112" font-size="14" fill="#59636e">that fails if any route answers without a</text><text x="24" y="132" font-size="14" fill="#59636e">token.</text>
+</g><g class="card" style="animation-delay:0.64s" transform="translate(826 334)">
+<rect x="1" y="1" width="394" height="148" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
+<rect x="22" y="22" width="42" height="42" rx="12" fill="#e8590c" fill-opacity="0.1"/>
+<g transform="translate(31 31) scale(1)" fill="none" stroke="#e8590c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l-4 4 4 4M17 8l4 4-4 4M14 4l-4 16"/></g>
+<text x="78" y="49" font-size="17" font-weight="700" fill="#1f2328">API docs built in</text>
+<text x="24" y="92" font-size="14" fill="#59636e">OpenAPI 3.1 and Swagger UI at /docs, plus a</text><text x="24" y="112" font-size="14" fill="#59636e">Postman collection.</text>
+</g>
+</svg>

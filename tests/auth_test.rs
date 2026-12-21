@@ -473,6 +473,61 @@ async fn preferences_reject_unknown_sort_id() {
 }
 
 #[tokio::test]
+async fn preferences_store_billing_layout_beside_the_sort() {
+    let app = common::spawn_app().await;
+    let admin = admin_token(&app.config);
+    let (_, username, password) = create_user(&app.router, &admin, "staff").await;
+    let token = login_token(&app.router, &username, &password).await;
+
+    let (_, body) = send_authed(&app.router, "GET", "/api/auth/me", None, &token).await;
+    assert!(
+        body["data"]["preferences"]["billingLayout"].is_null(),
+        "{body}"
+    );
+
+    for change in [
+        json!({ "billingCatalogSort": "price_asc" }),
+        json!({ "billingLayout": "counter" }),
+    ] {
+        let (status, body) = send_authed(
+            &app.router,
+            "PATCH",
+            "/api/auth/me/preferences",
+            Some(change),
+            &token,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    let (status, body) = send_authed(&app.router, "GET", "/api/auth/me", None, &token).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["preferences"]["billingLayout"], "counter");
+    assert_eq!(
+        body["data"]["preferences"]["billingCatalogSort"], "price_asc",
+        "saving the layout must keep the sort: {body}"
+    );
+}
+
+#[tokio::test]
+async fn preferences_reject_unknown_billing_layout() {
+    let app = common::spawn_app().await;
+    let admin = admin_token(&app.config);
+    let (_, username, password) = create_user(&app.router, &admin, "staff").await;
+    let token = login_token(&app.router, &username, &password).await;
+
+    let (status, body) = send_authed(
+        &app.router,
+        "PATCH",
+        "/api/auth/me/preferences",
+        Some(json!({ "billingLayout": "grid" })),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
 async fn preferences_require_a_token() {
     let app = common::spawn_app().await;
     let (status, _) = send(

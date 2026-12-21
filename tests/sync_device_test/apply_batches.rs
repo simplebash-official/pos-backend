@@ -802,3 +802,41 @@ async fn linked_devices_draw_skus_and_barcodes_from_blocks_then_a_unique_fallbac
     let unique_barcodes: std::collections::HashSet<_> = barcodes.iter().collect();
     assert_eq!(unique_barcodes.len(), barcodes.len(), "{barcodes:?}");
 }
+
+/// What a shipped desktop does with a resource it was never taught (a bundle, before the release
+/// that carries bundles): the change is counted as a conflict and skipped, the rest of the batch
+/// applies, and nothing stored is touched. This is why bundles need no `MIN_DESKTOP_APP_VERSION`.
+#[tokio::test]
+async fn a_resource_the_device_does_not_know_is_skipped_without_harm() {
+    let a = Device::new().await;
+    let b = Device::new().await;
+    a.sync("POST", "/api/sync/enable", Some(json!({}))).await;
+    shop(&a).await;
+    let mut changes = as_pulled(&a.drain_outbox().await);
+    changes.push(json!({
+        "resource": "futureThings",
+        "seq": 100_000,
+        "key": "fut_1",
+        "op": "upsert",
+        "version": 1,
+        "updatedAt": "2026-12-09T00:00:00Z",
+        "deviceId": "cloud",
+        "payload": { "key": "fut_1", "name": "From a newer cloud" },
+    }));
+
+    let applied = b
+        .sync(
+            "POST",
+            "/api/sync/apply",
+            Some(json!({ "mode": "incremental", "changes": changes })),
+        )
+        .await;
+    assert_eq!(
+        applied["conflicts"], 1,
+        "only the unknown change: {applied}"
+    );
+    assert!(
+        applied["applied"].as_i64().expect("a count") > 0,
+        "{applied}"
+    );
+}

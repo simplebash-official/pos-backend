@@ -94,13 +94,14 @@ async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
                 {
                     "name": "Delivery fee",
                     "unitPriceCents": 300,
+                    "unitCostCents": 0,
                     "quantity": 1,
                     "discountCents": 0,
                     "sourceType": "charge"
                 }
             ],
             "pricingAdjustments": { "discountType": "percentage", "discountValue": 10 },
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 3960 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 3960 },
             "shopProfileSnapshot": { "tradingName": "TechFix Repairs" }
         })),
         &token,

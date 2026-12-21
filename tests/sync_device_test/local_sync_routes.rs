@@ -212,7 +212,7 @@ async fn a_sale_moves_stock_without_resending_the_product_row() {
         Some(json!({
             "staff": { "cashierName": "Admin" },
             "items": [{ "productKey": keys["productKey"], "sellingPriceCents": 50000, "quantity": 1, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "cash", "isCredit": false, "amountReceivedCents": 100000 },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 100000 },
             "shopProfileSnapshot": { "name": "Shop", "address": "Colombo" }
         })),
     )
