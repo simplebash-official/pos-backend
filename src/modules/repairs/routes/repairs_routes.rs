@@ -4,9 +4,10 @@ use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::repairs::{
-    CreateRepairRequest, Repair, RepairListQuery, RepairListResponse, RepairStats,
+    CreateRepairRequest, CreatedRepair, Repair, RepairListQuery, RepairListResponse, RepairStats,
     UpdateRepairRequest,
 };
+use crate::modules::advances::service::{IntakeAdvance, Receiver};
 use crate::modules::repairs::service;
 use crate::modules::warranties::service::WarrantyActor;
 use axum::Json;
@@ -17,20 +18,39 @@ use utoipa_axum::routes;
 #[utoipa::path(post, path = "/", tag = modules::REPAIRS, request_body = CreateRepairRequest,
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Repair ticket created", body = ApiResponse<Repair>),
+        (status = 200, description = "Repair ticket created", body = ApiResponse<CreatedRepair>),
         (status = 400, description = "Validation error", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
+        (status = 409, description = "The advance cannot be taken: no open shift, a shift being counted, or a cancelled job", body = ErrorResponse),
     )
 )]
 pub(super) async fn create_repair(
     user: CurrentUser,
     State(state): State<AppState>,
     device_id: crate::core::middleware::sync_headers::DeviceId,
-    Json(body): Json<CreateRepairRequest>,
-) -> AppResult<Json<ApiResponse<Repair>>> {
+    Json(mut body): Json<CreateRepairRequest>,
+) -> AppResult<Json<ApiResponse<CreatedRepair>>> {
     user.require_permission(perm::REPAIRS_WRITE)?;
-    let repair = service::create_repair(&state.db, body, device_id.0).await?;
+    let intake = match body.advance.take() {
+        Some(payment) => {
+            user.require_permission(perm::ADVANCES_RECEIVE)?;
+            let name = user.resolve_name(&state.db).await?;
+            Some(IntakeAdvance {
+                payment,
+                receiver: Receiver {
+                    user_id: user.user_id,
+                    name,
+                    device_id: device_id.0.clone(),
+                },
+            })
+        }
+        None => None,
+    };
+    let repair = service::create_repair(&state.db, body, device_id.0, intake).await?;
+    if repair.advance.is_some() {
+        state.reports_engine.invalidate_active();
+    }
     Ok(Json(ApiResponse::success(
         repair,
         "Repair ticket created successfully",

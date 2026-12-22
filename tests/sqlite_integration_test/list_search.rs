@@ -187,7 +187,7 @@ async fn sqlite_search_filters_the_sales_documents() {
         let customer = json!({ "name": name, "primaryPhone": phone });
         let customer_key = create(&ctx, &token, "/api/customers", customer).await;
         let repair = json!({
-            "customer": { "customerKey": customer_key },
+            "advance": null, "customer": { "customerKey": customer_key },
             "deviceModel": "iPhone 14",
             "issueDescription": "Cracked screen",
             "status": "ready",
@@ -302,7 +302,7 @@ async fn sqlite_sorts_customers_by_every_offered_field() {
 
     // Bimal buys something, which is also the latest change to any of them.
     let repair = json!({
-        "customer": { "customerKey": b },
+        "advance": null, "customer": { "customerKey": b },
         "deviceModel": "iPhone 14",
         "issueDescription": "Cracked screen",
         "status": "ready",

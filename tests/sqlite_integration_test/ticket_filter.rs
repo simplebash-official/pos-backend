@@ -28,7 +28,7 @@ async fn sqlite_lists_invoices_by_the_ticket_they_billed() {
             "POST",
             "/api/repairs",
             Some(json!({
-                "customer": { "customerKey": customer_key },
+                "advance": null, "customer": { "customerKey": customer_key },
                 "deviceModel": "iPhone 14",
                 "issueDescription": "Cracked screen",
                 "status": "ready",

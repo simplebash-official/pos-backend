@@ -282,7 +282,7 @@ fn items_of(body: &Value) -> Vec<Value> {
 
 fn job(customer_key: &str, device_serial: &str, items: Value) -> Value {
     json!({
-        "customer": { "customerKey": customer_key },
+        "advance": null, "customer": { "customerKey": customer_key },
         "deviceModel": "Galaxy A55",
         "serialNumber": device_serial,
         "issueDescription": "Cracked screen and weak battery",

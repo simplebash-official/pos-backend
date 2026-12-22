@@ -70,6 +70,9 @@ pub(super) const TRANSACTIONAL_COLLECTIONS: &[&str] = &[
     "stock_movements",
     "product_serials",
     "shop_profiles",
+    "repairs",
+    "print_jobs",
+    "advances",
 ];
 
 /// Start-up work done once per database and process, however many tests start an app on it at

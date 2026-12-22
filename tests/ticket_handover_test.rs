@@ -190,7 +190,7 @@ impl Shop {
             "POST",
             "/api/repairs",
             Some(json!({
-                "customer": { "customerKey": self.customer },
+                "advance": null, "customer": { "customerKey": self.customer },
                 "deviceModel": "Galaxy A55",
                 "serialNumber": format!("DEV{}", &uuid::Uuid::new_v4().simple().to_string()[..10]),
                 "issueDescription": "Cracked screen",
@@ -211,7 +211,7 @@ impl Shop {
             "POST",
             "/api/print-jobs",
             Some(json!({
-                "customer": { "customerKey": self.customer },
+                "advance": null, "customer": { "customerKey": self.customer },
                 "jobType": "t-shirt", "quantity": 12, "status": "ready",
                 "items": [{ "description": "Printing", "quantity": 1,
                     "source": { "type": "service", "unitPriceCents": 240_000 },
@@ -467,13 +467,13 @@ async fn hand_back_rules(app: &common::TestApp, shop: &Shop) {
                        "warranty": { "coverage": { "kind": "none" } } }]);
     let repair_body = |status: &str| {
         json!({
-            "customer": { "customerKey": shop.customer },
+            "advance": null, "customer": { "customerKey": shop.customer },
             "deviceModel": "Galaxy A55", "issueDescription": "No sound",
             "status": status, "items": fee,
         })
     };
     let print_body = json!({
-        "customer": { "customerKey": shop.customer },
+        "advance": null, "customer": { "customerKey": shop.customer },
         "jobType": "mug", "quantity": 1, "status": "delivered",
         "items": [{ "description": "Printing", "quantity": 1,
                     "source": { "type": "service", "unitPriceCents": 500 },
@@ -753,7 +753,7 @@ async fn another_customers_job(app: &common::TestApp, shop: &Shop) {
             "POST",
             "/api/print-jobs",
             Some(json!({
-                "customer": { "customerKey": shop.customer },
+                "advance": null, "customer": { "customerKey": shop.customer },
                 "jobType": "mug", "quantity": 2, "status": "ready",
                 "items": [{ "description": "Printing", "quantity": 2,
                     "source": { "type": "service", "unitPriceCents": 40_000 },

@@ -3,6 +3,8 @@ use crate::clients::sqlite::{
     SqlFilter, bson_to_iso, generate_id_hex, like_pattern, now_utc_iso, to_bson_datetime,
 };
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::clients::uow::Backend;
+use crate::clients::uow::Unit;
 use crate::core::error::{AppError, AppResult};
 use crate::modules::repairs::model::RepairDocument;
 use chrono::{DateTime, Utc};
@@ -215,10 +217,14 @@ pub(crate) async fn find_by_key(db: &Db, key: &str) -> AppResult<Option<RepairDo
     }
 }
 
-pub(crate) async fn insert(db: &Db, mut document: RepairDocument) -> AppResult<RepairDocument> {
-    match db {
-        Db::Mongo(db) => {
-            let result = repairs(db).insert_one(&document).await?;
+pub(crate) async fn insert(
+    unit: impl Into<Unit<'_>>,
+    mut document: RepairDocument,
+) -> AppResult<RepairDocument> {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let result = repairs(db).insert_one_in(&document, session).await?;
             document.id = Some(
                 result
                     .inserted_id
@@ -227,7 +233,7 @@ pub(crate) async fn insert(db: &Db, mut document: RepairDocument) -> AppResult<R
             );
             Ok(document)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id = document
                 .id
                 .map(|oid| oid.to_hex())
@@ -279,7 +285,7 @@ pub(crate) async fn insert(db: &Db, mut document: RepairDocument) -> AppResult<R
             .bind(document.one_line.as_ref().map(|one_line| {
                 serde_json::to_string(one_line).expect("a one-line setting serializes to JSON")
             }))
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
 
             document.id = ObjectId::parse_str(&id).ok();

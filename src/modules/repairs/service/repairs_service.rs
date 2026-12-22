@@ -5,15 +5,18 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today_range};
+use crate::domain::advances::{AdvanceJob, AdvanceJobKind};
 use crate::domain::billing::Handover;
 use crate::domain::inventory::StockMovementType;
 use crate::domain::job_one_line::JobOneLine;
 use crate::domain::jobs::{JobFilter, JobStage};
 use crate::domain::repairs::{
-    CreateRepairRequest, Repair, RepairAssignment, RepairItem, RepairKind, RepairListQuery,
-    RepairListResponse, RepairStats, UpdateRepairRequest,
+    CreateRepairRequest, CreatedRepair, Repair, RepairAssignment, RepairItem, RepairKind,
+    RepairListQuery, RepairListResponse, RepairStats, UpdateRepairRequest,
 };
 use crate::domain::sequences::ReserveSequenceRequest;
+use crate::log_event;
+use crate::modules::advances::service::{IntakeAdvance, prepare_intake_advance, write_advance};
 use crate::modules::employees::service::Assignment;
 use crate::modules::repairs::model::RepairDocument;
 use crate::modules::repairs::repository;
@@ -23,11 +26,12 @@ use chrono::{NaiveDate, Utc};
 use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
 
 /// Creates the repair.
-pub async fn create_repair(
+pub(crate) async fn create_repair(
     db: &Db,
     body: CreateRepairRequest,
     device_id: Option<String>,
-) -> AppResult<Repair> {
+    intake: Option<IntakeAdvance>,
+) -> AppResult<CreatedRepair> {
     crate::core::logging::domain::tracked("repairs.created", async move {
         let status = body.status.unwrap_or_else(|| "received".to_string());
         validate_status(&status)?;
@@ -62,6 +66,12 @@ pub async fn create_repair(
             None => None,
         };
 
+        // Every number is reserved before the transaction opens: inside it, SQLite would wait on
+        // its own write lock.
+        let prepared = match intake {
+            Some(intake) => Some(prepare_intake_advance(db, &customer, &status, intake).await?),
+            None => None,
+        };
         let ticket_number = next_ticket_number(db, device_id.clone()).await?;
 
         let now = BsonDateTime::now();
@@ -96,8 +106,24 @@ pub async fn create_repair(
             updated_by_device: device_id,
         };
 
-        let inserted = repository::insert(db, document).await?;
-        Ok(inserted.into_repair())
+        let mut tx = db.begin().await?;
+        let repair = repository::insert(&mut tx, document).await?.into_repair();
+        let advance = match prepared {
+            Some(prepared) => {
+                let job = AdvanceJob {
+                    kind: AdvanceJobKind::Repair,
+                    key: repair.key.clone(),
+                    ticket_number: repair.ticket_number.clone(),
+                };
+                Some(write_advance(&mut tx, prepared, Some(job)).await?)
+            }
+            None => None,
+        };
+        tx.commit().await?;
+        if let Some(advance) = &advance {
+            log_event!("advances.received", key = %advance.key, "Advance received");
+        }
+        Ok(CreatedRepair { repair, advance })
     })
     .await
 }

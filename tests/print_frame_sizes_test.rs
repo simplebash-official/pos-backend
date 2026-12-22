@@ -280,7 +280,7 @@ fn wanted(key: &str, quantity: i64) -> Value {
 
 fn framing_job(customer: &str, frames: Value) -> Value {
     json!({
-        "customer": { "customerKey": customer }, "jobType": "photo-framing", "quantity": 1,
+        "advance": null, "customer": { "customerKey": customer }, "jobType": "photo-framing", "quantity": 1,
         "items": [], "frames": frames,
     })
 }
@@ -322,7 +322,7 @@ async fn a_job_records_wanted_frames(
         "POST",
         JOBS,
         Some(json!({
-            "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 1, "items": [],
+            "advance": null, "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 1, "items": [],
         })),
         &tokens.staff,
     )

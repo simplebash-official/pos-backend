@@ -6,17 +6,22 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today_range};
+use crate::domain::advances::{AdvanceJob, AdvanceJobKind};
 use crate::domain::billing::Handover;
 use crate::domain::customers::Customer;
 use crate::domain::inventory::StockMovementType;
 use crate::domain::job_one_line::JobOneLine;
 use crate::domain::jobs::{JobFilter, JobStage};
 use crate::domain::print_jobs::{
-    CreatePrintJobRequest, PrintJob, PrintJobAssignment, PrintJobFrame, PrintJobItem, PrintJobKind,
-    PrintJobListQuery, PrintJobListResponse, PrintJobStats, PrintJobType, UnknownPrintJobType,
-    UpdatePrintJobRequest,
+    CreatePrintJobRequest, CreatedPrintJob, PrintJob, PrintJobAssignment, PrintJobFrame,
+    PrintJobItem, PrintJobKind, PrintJobListQuery, PrintJobListResponse, PrintJobStats,
+    PrintJobType, UnknownPrintJobType, UpdatePrintJobRequest,
 };
 use crate::domain::sequences::ReserveSequenceRequest;
+use crate::log_event;
+use crate::modules::advances::service::{
+    IntakeAdvance, PreparedAdvance, prepare_intake_advance, write_advance,
+};
 use crate::modules::employees::service::Assignment;
 use crate::modules::print_jobs::model::PrintJobDocument;
 use crate::modules::print_jobs::repository;
@@ -29,11 +34,12 @@ use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
 const NOTE_MAX: usize = 1000;
 
 /// Creates the print job.
-pub async fn create_print_job(
+pub(crate) async fn create_print_job(
     db: &Db,
     body: CreatePrintJobRequest,
     device_id: Option<String>,
-) -> AppResult<PrintJob> {
+    intake: Option<IntakeAdvance>,
+) -> AppResult<CreatedPrintJob> {
     crate::core::logging::domain::tracked("print_jobs.created", async move {
         let status = body.status.unwrap_or_else(|| "received".to_string());
         validate_status(&status)?;
@@ -78,6 +84,11 @@ pub async fn create_print_job(
             None => None,
         };
 
+        let advance = match intake {
+            Some(intake) => Some(prepare_intake_advance(db, &customer, &status, intake).await?),
+            None => None,
+        };
+
         insert_job(
             db,
             NewJob {
@@ -98,6 +109,7 @@ pub async fn create_print_job(
                 split_type,
                 split_value,
                 device_id,
+                advance,
             },
         )
         .await
@@ -143,10 +155,12 @@ struct NewJob {
     split_type: Option<String>,
     split_value: Option<f64>,
     device_id: Option<String>,
+    /// Money taken with the job, already checked.
+    advance: Option<PreparedAdvance>,
 }
 
-/// Reserves the next `PRN-000001` number and saves the job under it.
-async fn insert_job(db: &Db, job: NewJob) -> AppResult<PrintJob> {
+/// Reserves the next `PRN-000001` number and saves the job, with its advance, under it.
+async fn insert_job(db: &Db, job: NewJob) -> AppResult<CreatedPrintJob> {
     let reservation = sequences::service::reserve_sequence(
         db,
         "printjob".to_string(),
@@ -196,7 +210,26 @@ async fn insert_job(db: &Db, job: NewJob) -> AppResult<PrintJob> {
         updated_by_device: job.device_id,
     };
 
-    Ok(repository::insert(db, document).await?.into_print_job())
+    let mut tx = db.begin().await?;
+    let print_job = repository::insert(&mut tx, document)
+        .await?
+        .into_print_job();
+    let advance = match job.advance {
+        Some(prepared) => {
+            let advance_job = AdvanceJob {
+                kind: AdvanceJobKind::PrintJob,
+                key: print_job.key.clone(),
+                ticket_number: print_job.ticket_number.clone(),
+            };
+            Some(write_advance(&mut tx, prepared, Some(advance_job)).await?)
+        }
+        None => None,
+    };
+    tx.commit().await?;
+    if let Some(advance) = &advance {
+        log_event!("advances.received", key = %advance.key, "Advance received");
+    }
+    Ok(CreatedPrintJob { print_job, advance })
 }
 
 /// What a warranty claim on print work needs to open its rework job.
@@ -265,9 +298,11 @@ pub(crate) async fn create_rework(db: &Db, rework: NewPrintRework<'_>) -> AppRes
                 split_type: None,
                 split_value: None,
                 device_id: rework.device_id,
+                advance: None,
             },
         )
         .await
+        .map(|created| created.print_job)
     })
     .await
 }
@@ -308,9 +343,11 @@ pub(crate) async fn create_paid_job(db: &Db, paid: NewPaidJob<'_>) -> AppResult<
                 split_type: None,
                 split_value: None,
                 device_id: paid.device_id,
+                advance: None,
             },
         )
         .await
+        .map(|created| created.print_job)
     })
     .await
 }

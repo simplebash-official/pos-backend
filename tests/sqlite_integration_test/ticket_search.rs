@@ -24,14 +24,14 @@ async fn sqlite_search_filters_repairs_and_print_jobs() {
         .await;
         let customer = json!({ "customerKey": customer_key });
         let repair = json!({
-            "customer": customer,
+            "advance": null, "customer": customer,
             "deviceModel": device,
             "issueDescription": "Cracked screen",
             "items": [],
         });
         repairs.push(create(&ctx, &token, "/api/repairs", repair).await);
         let print_job = json!({
-            "customer": customer,
+            "advance": null, "customer": customer,
             "jobType": job_type,
             "quantity": 1,
             "items": [],

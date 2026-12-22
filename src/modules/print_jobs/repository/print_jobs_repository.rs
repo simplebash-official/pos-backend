@@ -3,6 +3,8 @@ use crate::clients::sqlite::{
     SqlFilter, bson_to_iso, generate_id_hex, like_pattern, now_utc_iso, to_bson_datetime,
 };
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::clients::uow::Backend;
+use crate::clients::uow::Unit;
 use crate::core::error::{AppError, AppResult};
 use crate::modules::print_jobs::model::PrintJobDocument;
 use chrono::{DateTime, Utc};
@@ -217,10 +219,14 @@ pub(crate) async fn find_by_key(db: &Db, key: &str) -> AppResult<Option<PrintJob
     }
 }
 
-pub(crate) async fn insert(db: &Db, mut document: PrintJobDocument) -> AppResult<PrintJobDocument> {
-    match db {
-        Db::Mongo(db) => {
-            let result = print_jobs(db).insert_one(&document).await?;
+pub(crate) async fn insert(
+    unit: impl Into<Unit<'_>>,
+    mut document: PrintJobDocument,
+) -> AppResult<PrintJobDocument> {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let result = print_jobs(db).insert_one_in(&document, session).await?;
             document.id = Some(
                 result
                     .inserted_id
@@ -229,7 +235,7 @@ pub(crate) async fn insert(db: &Db, mut document: PrintJobDocument) -> AppResult
             );
             Ok(document)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id = document
                 .id
                 .map(|oid| oid.to_hex())
@@ -289,7 +295,7 @@ pub(crate) async fn insert(db: &Db, mut document: PrintJobDocument) -> AppResult
             .bind(document.one_line.as_ref().map(|one_line| {
                 serde_json::to_string(one_line).expect("a one-line setting serializes to JSON")
             }))
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
 
             document.id = ObjectId::parse_str(&id).ok();

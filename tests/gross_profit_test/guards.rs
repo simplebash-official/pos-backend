@@ -63,7 +63,7 @@ async fn the_commission_report_filter_is_a_value_not_sql() {
             "POST",
             "/api/print-jobs",
             Some(json!({
-                "customer": { "customerKey": customer },
+                "advance": null, "customer": { "customerKey": customer },
                 "jobType": "mug",
                 "quantity": 1,
                 "status": "ready",

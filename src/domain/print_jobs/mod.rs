@@ -15,6 +15,7 @@ mod print_job_type;
 mod print_service;
 
 pub use domain_print_jobs::CreatePrintJobRequest;
+pub use domain_print_jobs::CreatedPrintJob;
 pub use domain_print_jobs::PrintJob;
 pub use domain_print_jobs::PrintJobAssignment;
 pub use domain_print_jobs::PrintJobCustomer;

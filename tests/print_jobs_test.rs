@@ -104,7 +104,7 @@ fn unprivileged_token(config: &simplebash_pos_backend::core::config::Config) -> 
 async fn sample_print_job_payload(app: &common::TestApp) -> Value {
     let customer_key = common::register_customer(app, "Nadeesha Perera", "0711234567").await;
     json!({
-        "customer": { "customerKey": customer_key },
+        "advance": null, "customer": { "customerKey": customer_key },
         "jobType": "t-shirt",
         "quantity": 12,
         "items": [{ "description": "Printing", "quantity": 1,
@@ -588,7 +588,7 @@ async fn create_print_job_takes_name_and_phone_from_the_customer_record() {
         "POST",
         "/api/print-jobs",
         Some(json!({
-            "customer": {
+            "advance": null, "customer": {
                 "customerKey": customer_key,
             },
             "jobType": "t-shirt",

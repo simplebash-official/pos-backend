@@ -165,7 +165,7 @@ async fn reminders_include_overdue_and_due_soon_repair_and_print_jobs() {
         "POST",
         "/api/repairs",
         Some(json!({
-            "customer": { "customerKey": job_customer },
+            "advance": null, "customer": { "customerKey": job_customer },
             "deviceModel": "Pixel 7",
             "issueDescription": "No power",
             "items": [{ "description": "Repair work", "laborCents": 400_000, "warranty": { "coverage": { "kind": "none" } } }],
@@ -186,7 +186,7 @@ async fn reminders_include_overdue_and_due_soon_repair_and_print_jobs() {
         "POST",
         "/api/print-jobs",
         Some(json!({
-            "customer": { "customerKey": print_customer },
+            "advance": null, "customer": { "customerKey": print_customer },
             "jobType": "banner",
             "quantity": 2,
             "items": [{ "description": "Printing", "quantity": 1,
@@ -233,7 +233,7 @@ async fn reminders_payment_overdues_sort_before_job_overdues() {
         "POST",
         "/api/repairs",
         Some(json!({
-            "customer": { "customerKey": overdue_customer },
+            "advance": null, "customer": { "customerKey": overdue_customer },
             "deviceModel": "Pixel 7",
             "issueDescription": "No power",
             "items": [{ "description": "Repair work", "laborCents": 400_000, "warranty": { "coverage": { "kind": "none" } } }],

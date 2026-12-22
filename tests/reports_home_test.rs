@@ -381,7 +381,7 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
         "POST",
         "/api/repairs",
         Some(json!({
-            "customer": { "customerKey": customer }, "deviceModel": "Phone",
+            "advance": null, "customer": { "customerKey": customer }, "deviceModel": "Phone",
             "issueDescription": "Broken", "status": "ready", "promisedReadyAt": "2020-01-01",
             "items": [{ "description": "Fix", "laborCents": 500,
                         "warranty": { "coverage": { "kind": "none" } } }],
@@ -920,7 +920,7 @@ async fn all_scope_surfaces_every_pos_web_alert_kind_while_urgent_scope_filters_
     // Repairs: one overdue, one ready for pickup, one due in 3 days, one due in 8 days (outside window).
     let make_repair = |model: &str, status: &str, promised: chrono::NaiveDate| {
         json!({
-            "customer": { "customerKey": customer },
+            "advance": null, "customer": { "customerKey": customer },
             "deviceModel": model,
             "issueDescription": "Check",
             "status": status,

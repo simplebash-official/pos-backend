@@ -86,7 +86,7 @@ fn months(value: u32) -> Value {
 
 fn job(customer_key: &str, items: Value) -> Value {
     json!({
-        "customer": { "customerKey": customer_key },
+        "advance": null, "customer": { "customerKey": customer_key },
         "deviceModel": "Galaxy A55",
         "serialNumber": format!("DEV{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
         "issueDescription": "Cracked screen",

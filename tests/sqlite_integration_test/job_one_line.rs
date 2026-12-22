@@ -70,7 +70,7 @@ async fn a_one_line_repair_bills_one_name_with_one_warranty() {
     let customer = customer(&ctx, &token).await;
     // The fee has no cover of its own and the part has a year: one warranty replaces both.
     let job = json!({
-        "customer": { "customerKey": customer },
+        "advance": null, "customer": { "customerKey": customer },
         "deviceModel": "iPhone 15",
         "issueDescription": "Broken glass",
         "status": "ready",
@@ -198,7 +198,7 @@ async fn a_one_line_print_job_handed_back_later_gets_one_warranty() {
         &token,
         "/api/print-jobs",
         json!({
-            "customer": { "customerKey": customer },
+            "advance": null, "customer": { "customerKey": customer },
             "jobType": "t-shirt",
             "quantity": 1,
             "status": "ready",

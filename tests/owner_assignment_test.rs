@@ -57,7 +57,7 @@ fn token(app: &common::TestApp, role: Role) -> String {
 
 fn repair(customer_key: &str, assignment: Value) -> Value {
     json!({
-        "customer": { "customerKey": customer_key },
+        "advance": null, "customer": { "customerKey": customer_key },
         "deviceModel": "iPhone 14",
         "issueDescription": "Cracked screen",
         "items": [],
@@ -223,7 +223,7 @@ async fn the_owner_makes_their_own_profile_once_and_takes_no_commission() {
     let print_customer = common::register_customer(&app, "Nadeesha Perera", "0711234567").await;
     let print_job = |assignment: Value| {
         json!({
-            "customer": { "customerKey": print_customer },
+            "advance": null, "customer": { "customerKey": print_customer },
             "jobType": "t-shirt",
             "quantity": 12,
             "items": [{ "description": "Printing", "quantity": 1,
@@ -339,7 +339,7 @@ async fn the_owner_deletes_their_profile(app: &common::TestApp) {
         "POST",
         "/api/print-jobs",
         json!({
-            "customer": { "customerKey": customer },
+            "advance": null, "customer": { "customerKey": customer },
             "jobType": "mug",
             "quantity": 1,
             "items": [],

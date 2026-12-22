@@ -117,14 +117,14 @@ async fn scenario(app: &common::TestApp) {
     let technician = text(&technician["key"]);
 
     let repair = |customer: &str, model: &str, status: &str, promised: &str, who: Option<&str>| {
-        json!({ "customer": { "customerKey": customer }, "deviceModel": model,
+        json!({ "advance": null, "customer": { "customerKey": customer }, "deviceModel": model,
                 "issueDescription": "Broken", "status": status,
                 "items": [{ "description": "Fix", "laborCents": 2500,
                             "warranty": { "coverage": { "kind": "none" } } }],
                 "promisedReadyAt": promised, "assignment": { "assignedEmployeeId": who } })
     };
     let print = |customer: &str, status: &str, promised: &str| {
-        json!({ "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 2,
+        json!({ "advance": null, "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 2,
                 "status": status, "promisedReadyAt": promised,
                 "items": [{ "description": "Print", "quantity": 1,
                             "source": { "type": "service", "unitPriceCents": 24000 },

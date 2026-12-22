@@ -83,6 +83,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/repairs",
         Some(json!({
+            "advance": { "amountCents": 500000, "paymentMethod": "online", "reference": "BOC-1" },
             "customer": { "customerKey": customer },
             "deviceModel": "Samsung Galaxy A15",
             "serialNumber": "356789104512347",
@@ -129,6 +130,12 @@ async fn scenario(app: &common::TestApp) {
     assert!(pdf.contains("\"termsText\":\"Keep this slip.\""), "{pdf}");
     assert!(pdf.contains("\"uncollectedAfterDays\":30"), "{pdf}");
     assert!(pdf.contains("\"shopTradingName\":\"Shop 55\""), "{pdf}");
+
+    // The advance taken with the job is already on its first slip.
+    let advance_number = repair["data"]["advance"]["advanceNumber"]
+        .as_str()
+        .expect("an advance number");
+    assert!(pdf.contains(advance_number), "{pdf}");
 
     // Every paper prints; anything else, or none, is refused.
     for paper in ["thermal-58", "thermal-80"] {
@@ -181,7 +188,7 @@ async fn scenario(app: &common::TestApp) {
     // A print job.
     let print_job = |customer: String| {
         json!({
-            "customer": { "customerKey": customer },
+            "advance": null, "customer": { "customerKey": customer },
             "jobType": "mug",
             "quantity": 20,
             "items": [{ "description": "Printing", "quantity": 1,

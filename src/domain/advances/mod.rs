@@ -2,6 +2,7 @@
 //! shapes live in `modules::advances::model`.
 
 mod advance_balance;
+mod advance_payment_request;
 mod advance_reads;
 mod advance_receipt_query;
 mod advance_settle_requests;
@@ -10,6 +11,7 @@ mod receive_advance_request;
 
 pub use advance_balance::AdvanceBalance;
 pub use advance_balance::balance_of;
+pub use advance_payment_request::AdvancePaymentRequest;
 pub use advance_reads::AdvanceAgeingBucket;
 pub use advance_reads::AdvanceApplication;
 pub use advance_reads::AdvanceDetail;

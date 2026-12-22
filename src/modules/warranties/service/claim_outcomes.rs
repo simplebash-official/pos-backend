@@ -576,10 +576,13 @@ pub(crate) async fn convert_to_paid_repair(
                 items: Vec::new(),
                 assignment: None,
                 one_line: None,
+                advance: None,
             },
             device_id,
+            None,
         )
-        .await?;
+        .await?
+        .repair;
         claim.paid_repair_key = Some(repair.key);
         claim.paid_repair_number = Some(repair.ticket_number.clone());
         let note = format!("Paid repair {} opened", repair.ticket_number);

@@ -334,7 +334,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/repairs",
         Some(json!({
-            "customer": { "customerKey": nimal },
+            "advance": null, "customer": { "customerKey": nimal },
             "deviceModel": "Galaxy A55",
             "issueDescription": "Cracked screen",
             "items": [{ "description": "Clean ports", "laborCents": 500,
