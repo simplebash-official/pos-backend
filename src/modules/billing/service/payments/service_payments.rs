@@ -148,7 +148,11 @@ pub async fn record_payment(
         }
 
         let new_total_paid = already_paid + inserted.amount_cents;
-        let new_status = InvoiceStatus::from_payment_progress(invoice.total_cents, new_total_paid);
+        let new_status = InvoiceStatus::from_progress(
+            invoice.total_cents,
+            new_total_paid,
+            invoice.refunded_cents,
+        );
         if new_status != invoice.status
             && let Some(invoice_id) = invoice.id
             && let Err(err) = repository::update_invoice_status(

@@ -747,7 +747,7 @@ pub async fn complete_sale(
         );
 
         let status = if body.payment.is_credit {
-            InvoiceStatus::from_payment_progress(total_cents, advance_cents + credit_deposit_cents)
+            InvoiceStatus::from_progress(total_cents, advance_cents + credit_deposit_cents, 0)
         } else {
             InvoiceStatus::Paid
         };

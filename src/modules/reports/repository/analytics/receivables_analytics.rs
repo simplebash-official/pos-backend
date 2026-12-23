@@ -5,6 +5,7 @@ use super::analytics_shared::invoices;
 
 use crate::clients::db::Db;
 
+use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::error::AppResult;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
@@ -38,7 +39,10 @@ pub(crate) async fn aggregate_receivables_aging(
                         "due_date": 1,
                         "created_at": 1,
                         "balance_due": {
-                            "$max": [0, { "$subtract": ["$total_cents", { "$sum": "$pd.amount_cents" }] }]
+                            "$max": [0, { "$subtract": [
+                                "$total_cents",
+                                { "$add": [{ "$sum": "$pd.amount_cents" }, "$refunded_cents"] },
+                            ] }]
                         },
                     }
                 },
@@ -83,7 +87,7 @@ pub(crate) async fn aggregate_receivables_aging(
         Db::Sqlite(pool) => {
             use sqlx::Row;
             let rows = sqlx::query(
-                "SELECT i.customer_key, i.customer_name_snapshot, i.customer_phone_snapshot, i.due_date, i.created_at, i.total_cents, COALESCE(SUM(p.amount_cents), 0) as paid_cents FROM invoices i LEFT JOIN payments p ON p.invoice_key = i.key WHERE i.status IN ('pending', 'partially_paid') GROUP BY i.key"
+                "SELECT i.customer_key, i.customer_name_snapshot, i.customer_phone_snapshot, i.due_date, i.created_at, i.total_cents, i.refunded_cents, COALESCE(SUM(p.amount_cents), 0) as paid_cents FROM invoices i LEFT JOIN payments p ON p.invoice_key = i.key WHERE i.status IN ('pending', 'partially_paid') GROUP BY i.key"
             )
             .fetch_all(pool)
             .await?;
@@ -92,7 +96,12 @@ pub(crate) async fn aggregate_receivables_aging(
             for r in rows {
                 let total_cents: i64 = r.get("total_cents");
                 let paid_cents: i64 = r.get("paid_cents");
-                let balance = (total_cents - paid_cents).max(0);
+                let (_, balance) = invoice_paid_and_balance(
+                    true,
+                    total_cents,
+                    paid_cents,
+                    r.get("refunded_cents"),
+                );
                 if balance <= 0 {
                     continue;
                 }

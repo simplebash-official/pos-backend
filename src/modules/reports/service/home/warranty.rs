@@ -56,6 +56,7 @@ pub(super) async fn claims_with(
         db,
         ClaimListQuery {
             status,
+            customer_key: None,
             warranty_key: None,
             invoice_key: None,
             supplier_key: None,

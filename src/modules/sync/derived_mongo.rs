@@ -18,6 +18,7 @@ use mongodb::bson::{Bson, Document, doc};
 
 use crate::clients::db::Db;
 
+use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::error::{AppError, AppResult};
 
 use crate::domain::billing::{InvoiceItem, InvoiceStatus};
@@ -87,6 +88,15 @@ async fn sum_field(db: &Db, collection: &str, filter: Document, field: &str) -> 
         Some(row) => required_i64(&row, "total")?,
         None => 0,
     })
+}
+
+/// What was returned against one invoice: money handed back and money taken off the bill, over its
+/// credit notes that were not voided.
+async fn returned_cents(db: &Db, invoice_key: &str) -> AppResult<i64> {
+    let standing = || doc! { "invoice_key": invoice_key, "status": { "$ne": "voided" } };
+    let refunded = sum_field(db, "credit_notes", standing(), "refund_cash_cents").await?;
+    let taken_off = sum_field(db, "credit_notes", standing(), "balance_reduction_cents").await?;
+    Ok(refunded + taken_off)
 }
 
 fn status_str(status: InvoiceStatus) -> String {
@@ -188,11 +198,11 @@ async fn recompute_invoice(
         });
     }
 
-    // Credit sales settle through payments; voided / closed are sticky.
+    // Credit sales settle through payments and returns; voided / closed are sticky.
     let mut new_status = status.clone();
     if is_credit && matches!(status.as_str(), "pending" | "partially_paid" | "paid") {
         let paid = sum_field(db, "payments", doc! { "invoice_key": key }, "amount_cents").await?;
-        new_status = status_str(InvoiceStatus::from_payment_progress(total_cents, paid));
+        new_status = status_str(InvoiceStatus::from_progress(total_cents, paid, refunded));
     }
 
     let items_changed = serde_json::to_value(&items)? != serde_json::to_value(&old_items)?;
@@ -218,19 +228,15 @@ async fn recompute_invoice(
     Ok(customer_key)
 }
 
-/// `total_purchases_cents` and `outstanding_balance_cents` from the invoice /
-/// payment / credit-note ledger, never from incremental deltas.
-async fn recompute_customer(db: &Db, key: &str) -> AppResult<()> {
-    let customers = coll(db, "customers")?.preserve_origin();
-    let Some(customer) = customers
-        .find_one(doc! { "key": key, "deleted_at": Bson::Null })
-        .await?
-    else {
-        return Ok(());
-    };
-    let old_outstanding = num_i64(&customer, "outstanding_balance_cents");
-    let old_purchases = num_i64(&customer, "total_purchases_cents");
+/// What a customer has bought and still owes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CustomerTotals {
+    pub purchases_cents: i64,
+    pub outstanding_cents: i64,
+}
 
+/// A customer's totals from the invoice / payment / credit-note ledger. Only reads.
+pub(crate) async fn customer_totals(db: &Db, key: &str) -> AppResult<CustomerTotals> {
     let sales = sum_field(
         db,
         "invoices",
@@ -258,10 +264,35 @@ async fn recompute_customer(db: &Db, key: &str) -> AppResult<()> {
             "amount_cents",
         )
         .await?;
-        outstanding += required_i64(&invoice, "total_cents")? - paid;
+        let returned = returned_cents(db, required_str(&invoice, "key")?).await?;
+        let (_, owed) =
+            invoice_paid_and_balance(true, required_i64(&invoice, "total_cents")?, paid, returned);
+        outstanding += owed;
     }
 
-    let purchases = sales - refunds;
+    Ok(CustomerTotals {
+        purchases_cents: sales - refunds,
+        outstanding_cents: outstanding,
+    })
+}
+
+/// `total_purchases_cents` and `outstanding_balance_cents` from the invoice /
+/// payment / credit-note ledger, never from incremental deltas.
+async fn recompute_customer(db: &Db, key: &str) -> AppResult<()> {
+    let customers = coll(db, "customers")?.preserve_origin();
+    let Some(customer) = customers
+        .find_one(doc! { "key": key, "deleted_at": Bson::Null })
+        .await?
+    else {
+        return Ok(());
+    };
+    let old_outstanding = num_i64(&customer, "outstanding_balance_cents");
+    let old_purchases = num_i64(&customer, "total_purchases_cents");
+
+    let CustomerTotals {
+        purchases_cents: purchases,
+        outstanding_cents: outstanding,
+    } = customer_totals(db, key).await?;
     if Some(outstanding) != old_outstanding || Some(purchases) != old_purchases {
         customers
             .update_one(

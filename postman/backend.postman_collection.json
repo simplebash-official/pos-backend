@@ -1757,6 +1757,168 @@
           "response": []
         },
         {
+          "name": "Get Customer Ledger",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger"
+              ]
+            },
+            "description": "What the customer owes now: the balance due, the overdue part of it, how many bills are unpaid, and the next due date.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
+          "name": "List Customer Activity",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger/activity?page=1&limit=20",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger",
+                "activity"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Page size (default 20, max 200)"
+                }
+              ]
+            },
+            "description": "Bills, payments on credit bills and returns, newest first, each with how it changed what the customer owes and the balance after it. The newest balance equals `balanceDueCents`.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
+          "name": "List Customer Bills",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger/bills?view=unpaid&page=1&limit=20",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger",
+                "bills"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "unpaid",
+                  "description": "unpaid (the earliest due first) | all (newest first)"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Page size (default 20, max 200)"
+                }
+              ]
+            },
+            "description": "Unpaid bills, or every bill, with what was paid, returned and is left to pay.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
+          "name": "List Customer Items",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger/items?page=1&limit=20",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger",
+                "items"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Page size (default 20, max 200)"
+                }
+              ]
+            },
+            "description": "What the customer has bought and kept, over all bills that were not voided.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
+          "name": "List Customer Payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger/payments?page=1&limit=20",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger",
+                "payments"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Page size (default 20, max 200)"
+                }
+              ]
+            },
+            "description": "Every payment on the customer's bills, newest first. Money handed back is negative.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
           "name": "Create Customer",
           "event": [
             {
@@ -5958,6 +6120,12 @@
                   "key": "search",
                   "value": "nimal",
                   "description": "Free-text search across quotation number, customer name and phone",
+                  "disabled": true
+                },
+                {
+                  "key": "customerKey",
+                  "value": "{{customerKey}}",
+                  "description": "Only this customer's",
                   "disabled": true
                 },
                 {
@@ -10719,6 +10887,12 @@
                 {
                   "key": "status",
                   "value": "open"
+                },
+                {
+                  "key": "customerKey",
+                  "value": "{{customerKey}}",
+                  "description": "Only this customer's",
+                  "disabled": true
                 },
                 {
                   "key": "q",

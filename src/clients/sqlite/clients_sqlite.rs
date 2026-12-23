@@ -147,6 +147,9 @@ pub async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .await
         .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
     crate::modules::sync::migration::migrate_sqlite(pool).await?;
+    crate::modules::billing::migration::repair_return_balances_sqlite(pool)
+        .await
+        .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
     tracing::info!("SQLite database schema and indexes initialized");
     Ok(())
 }

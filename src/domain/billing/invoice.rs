@@ -359,20 +359,47 @@ impl InvoiceStatus {
         }
     }
 
-    /// Maps "how much has been paid against this total" to the lifecycle
-    /// state, so `complete_sale` (a deposit at checkout) and `record_payment`
-    /// (later installments) derive the status the same way: nothing paid is
-    /// `Pending`, the full amount (or more) is `Paid`, anything between is
-    /// `PartiallyPaid`. Never returns `Voided`/`Closed` — those are set by
-    /// their own explicit actions.
+    /// The lifecycle state of a credit bill from what was paid and what was
+    /// returned against its total, so a deposit at checkout, later
+    /// installments, returns and sync all derive it the same way: nothing left
+    /// to pay is `Paid`, something paid is `PartiallyPaid`, otherwise
+    /// `Pending`. `returned_cents` is signed, as in
+    /// `invoice_paid_and_balance`. Never returns `Voided`/`Closed` — those are
+    /// set by their own explicit actions.
     #[must_use]
-    pub fn from_payment_progress(total_cents: i64, paid_cents: i64) -> InvoiceStatus {
-        if paid_cents >= total_cents {
+    pub fn from_progress(total_cents: i64, paid_cents: i64, returned_cents: i64) -> InvoiceStatus {
+        let (_, balance_cents) = crate::core::calculations::invoice_paid_and_balance(
+            true,
+            total_cents,
+            paid_cents,
+            returned_cents,
+        );
+        if balance_cents == 0 {
             InvoiceStatus::Paid
         } else if paid_cents > 0 {
             InvoiceStatus::PartiallyPaid
         } else {
             InvoiceStatus::Pending
+        }
+    }
+
+    /// This bill's status after its payments or returns changed. Only an open or settled credit
+    /// bill moves; a till sale, a voided and a closed bill keep theirs.
+    #[must_use]
+    pub fn after_progress(
+        self,
+        is_credit: bool,
+        total_cents: i64,
+        paid_cents: i64,
+        returned_cents: i64,
+    ) -> InvoiceStatus {
+        match self {
+            InvoiceStatus::Pending | InvoiceStatus::PartiallyPaid | InvoiceStatus::Paid
+                if is_credit =>
+            {
+                InvoiceStatus::from_progress(total_cents, paid_cents, returned_cents)
+            }
+            _ => self,
         }
     }
 }

@@ -406,6 +406,7 @@ pub async fn list_quotations(
     let filter = ListFilter {
         search,
         status,
+        customer_key: query.customer_key,
         today: today.clone(),
     };
     let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 200);

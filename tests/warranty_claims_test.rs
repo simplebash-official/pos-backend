@@ -1043,6 +1043,19 @@ async fn scenario(app: &common::TestApp) {
     assert_eq!(repair["data"]["customerPhone"], "0777654321");
     assert_eq!(repair["data"]["customerKey"], customer_key);
 
+    // ---- A sale to a registered customer, so the claim is found by them ----
+    let mut to_sunil = sale(json!([
+        { "productKey": bulk_item, "quantity": 1, "discountCents": 0, "sourceType": "retail",
+          "sellingPriceCents": 1500 },
+    ]));
+    to_sunil["customer"] = json!({ "customerKey": customer_key });
+    let (status, sold) = send(app, "POST", "/api/billing/sales", Some(to_sunil), &staff).await;
+    assert_eq!(status, StatusCode::OK, "{sold}");
+    let sunil_invoice = text(&sold["data"]["invoice"]["key"]);
+    let sunil_warranty = text(&warranties_of(app, &staff, &sunil_invoice).await[0]["key"]);
+    let sunil_claim = text(&open(app, &staff, &sunil_warranty).await["key"]);
+    inspect_and_decide(app, &staff, &sunil_claim, "reject").await;
+
     // ---- The queue ----
     let (status, open_now) =
         send(app, "GET", "/api/warranty-claims?status=open", None, &staff).await;
@@ -1065,6 +1078,12 @@ async fn scenario(app: &common::TestApp) {
     let mut sorted = numbers.clone();
     sorted.sort();
     assert_eq!(numbers, sorted, "oldest first");
+    for (customer, total) in [(customer_key.as_str(), 1), ("cust_other", 0)] {
+        let uri = format!("/api/warranty-claims?status=all&customerKey={customer}");
+        let (status, theirs) = send(app, "GET", &uri, None, &staff).await;
+        assert_eq!(status, StatusCode::OK, "{theirs}");
+        assert_eq!(theirs["data"]["total"], total, "{theirs}");
+    }
     let (status, found) = send(
         app,
         "GET",

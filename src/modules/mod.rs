@@ -12,6 +12,7 @@ pub mod bundles;
 pub mod calc;
 pub mod cash_categories;
 pub mod cash_settings;
+pub mod customer_ledger;
 pub mod customers;
 pub mod document_packages;
 pub mod documents;

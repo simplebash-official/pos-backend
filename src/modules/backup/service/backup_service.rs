@@ -6,6 +6,7 @@ use crate::domain::backup::{
     BackupExportData, ExportBackupRequest, RestoreBackupRequest, RestoreBackupResponse,
 };
 use crate::modules::backup::repository;
+use crate::modules::billing::migration::repair_return_balances_sqlite;
 use crate::modules::inventory::service::stock_batch::backfill_line_allocations;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -88,6 +89,9 @@ pub(crate) async fn restore_backup(
             .map_err(|e| {
                 AppError::validation(format!("Failed to restore database from backup: {e}"))
             })?;
+
+        // A backup taken before returns lowered what a customer owes carries the old balances.
+        repair_return_balances_sqlite(pool).await?;
 
         let total_tables = restored_counts.len();
         let total_records: usize = restored_counts.values().sum();

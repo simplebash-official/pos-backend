@@ -476,6 +476,7 @@ pub enum ClaimListStatus {
 pub struct ClaimListQuery {
     /// Which claims (`open`, `all`, or one status).
     pub status: ClaimListStatus,
+    pub customer_key: Option<String>,
     pub warranty_key: Option<String>,
     pub invoice_key: Option<String>,
     pub supplier_key: Option<String>,

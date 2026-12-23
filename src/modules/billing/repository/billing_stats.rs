@@ -67,7 +67,10 @@ pub(crate) async fn aggregate_stats(
                         } },
                         { "$project": {
                             "balance_due": {
-                                "$max": [0, { "$subtract": ["$total_cents", { "$sum": "$pmts.amount_cents" }] }]
+                                "$max": [0, { "$subtract": [
+                                    "$total_cents",
+                                    { "$add": [{ "$sum": "$pmts.amount_cents" }, "$refunded_cents"] },
+                                ] }]
                             }
                         } },
                         { "$group": { "_id": null, "sum": { "$sum": "$balance_due" } } }
@@ -104,7 +107,7 @@ pub(crate) async fn aggregate_stats(
                     COALESCE(SUM(CASE WHEN status != 'voided' AND created_at >= ? AND created_at < ? THEN total_cents ELSE 0 END), 0) as today_sales_cents,
                     COUNT(CASE WHEN status != 'voided' AND created_at >= ? AND created_at < ? THEN 1 ELSE NULL END) as today_invoice_count,
                     COALESCE(SUM(CASE WHEN status IN ('pending', 'partially_paid') THEN
-                        MAX(0, total_cents - COALESCE((SELECT SUM(amount_cents) FROM payments WHERE payments.invoice_key = invoices.key AND payments.deleted_at IS NULL), 0))
+                        MAX(0, total_cents - COALESCE((SELECT SUM(amount_cents) FROM payments WHERE payments.invoice_key = invoices.key AND payments.deleted_at IS NULL), 0) - refunded_cents)
                     ELSE 0 END), 0) as outstanding_credit_cents
                 FROM invoices
                 WHERE deleted_at IS NULL

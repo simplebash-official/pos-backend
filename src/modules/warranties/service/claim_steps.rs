@@ -614,12 +614,13 @@ fn statuses_for(status: ClaimListStatus) -> Option<&'static [ClaimStatus]> {
     }
 }
 
-/// A page of claims, oldest first, narrowed by status, warranty, invoice, supplier, technician
-/// or text.
+/// A page of claims, oldest first, narrowed by status, customer, warranty, invoice, supplier,
+/// technician or text.
 pub(crate) async fn list_claims(db: &Db, query: ClaimListQuery) -> AppResult<ClaimListResponse> {
     let text = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let filter = ClaimFilter {
         statuses: statuses_for(query.status),
+        customer_key: query.customer_key.as_deref(),
         warranty_key: query.warranty_key.as_deref(),
         invoice_key: query.invoice_key.as_deref(),
         supplier_key: query.supplier_key.as_deref(),

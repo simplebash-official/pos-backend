@@ -138,6 +138,8 @@ pub struct QuotationListQuery {
     pub search: Option<String>,
     /// `active` (still valid), `expired`, or `cancelled`. Omitted = all.
     pub status: Option<String>,
+    /// Only this customer's quotations.
+    pub customer_key: Option<String>,
     /// Page number (1-indexed).
     pub page: Option<u64>,
     /// Page size.

@@ -823,8 +823,16 @@ pub async fn create_credit_note(
             )
             .await?;
 
+            // Signed: goods worth more given in exchange add to the bill what the customer paid
+            // for the difference.
             let refunded_cents_delta =
-                refund_shape.refund_cash_cents.max(0) + refund_shape.balance_reduction_cents.max(0);
+                refund_shape.refund_cash_cents + refund_shape.balance_reduction_cents;
+            let status = invoice.status.after_progress(
+                invoice.is_credit,
+                invoice.total_cents,
+                already_paid_cents - refund_shape.refund_cash_cents,
+                invoice.refunded_cents + refunded_cents_delta,
+            );
             let invoice_id = invoice
                 .id
                 .expect("persisted invoice document must have an _id");
@@ -833,6 +841,7 @@ pub async fn create_credit_note(
                 db,
                 invoice_id,
                 updated_invoice_items,
+                status,
                 refunded_cents_delta,
                 1,
                 invoice.version,
@@ -847,6 +856,7 @@ pub async fn create_credit_note(
                             number: invoice.invoice_number.clone(),
                             customer_key: invoice.customer_key.clone(),
                             customer_name: invoice.customer_name_snapshot.clone(),
+                            is_credit: invoice.is_credit,
                         },
                         resolved_return_items,
                         return_subtotal_cents,
@@ -867,6 +877,8 @@ pub async fn create_credit_note(
                 }
             }
         };
+
+        let is_credit = invoice_ref.is_credit;
 
         // The quantity claim is now durably committed — nothing else has been
         // written yet. Proceed to the remaining side effects (sequence
@@ -914,12 +926,16 @@ pub async fn create_credit_note(
                     tracing::error!(claim_key, credit_note = %created.credit_note_number, error = %err, "credit note written but its warranty claim was not closed");
                 }
                 if let Some(customer_key) = &created.customer_key
-                    && created.refund_cash_cents != 0
                     && let Err(err) = customers::service::apply_financial_delta(
                         db,
                         customer_key,
                         -created.refund_cash_cents,
-                        0,
+                        // Money handed back leaves what is owed as it was: it undoes a payment.
+                        if is_credit {
+                            -created.balance_reduction_cents
+                        } else {
+                            0
+                        },
                     )
                     .await
                 {
@@ -953,6 +969,7 @@ struct InvoiceRef {
     number: String,
     customer_key: Option<String>,
     customer_name: Option<String>,
+    is_credit: bool,
 }
 
 /// Shared tail of `create_credit_note`'s no-receipt and normal paths: takes

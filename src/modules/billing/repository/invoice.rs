@@ -5,7 +5,7 @@ use crate::clients::db::Db;
 use crate::clients::sqlite::now_utc_iso;
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::core::error::AppResult;
-use crate::domain::billing::InvoiceItem;
+use crate::domain::billing::{InvoiceItem, InvoiceStatus};
 use crate::modules::billing::model::InvoiceDocument;
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{DateTime as BsonDateTime, doc};
@@ -15,8 +15,8 @@ fn invoices(db: &TenantDatabase) -> ScopedCollection<InvoiceDocument> {
 }
 
 /// Atomically updates an invoice's items (with updated `returned_quantity`)
-/// and increments its `refunded_cents`/`credit_note_count` totals and
-/// version. Used both when a credit note is created (positive
+/// and status, and increments its `refunded_cents`/`credit_note_count` totals
+/// and version. Used both when a credit note is created (positive
 /// `refunded_cents_delta`/`credit_note_count_delta`) and when one is voided
 /// (negative deltas reversing the same fields).
 ///
@@ -33,6 +33,7 @@ pub(crate) async fn update_invoice_credit_note_progress(
     db: &Db,
     id: ObjectId,
     items: Vec<InvoiceItem>,
+    status: InvoiceStatus,
     refunded_cents_delta: i64,
     credit_note_count_delta: i64,
     expected_version: i64,
@@ -52,6 +53,7 @@ pub(crate) async fn update_invoice_credit_note_progress(
                     doc! {
                         "$set": {
                             "items": bson_items,
+                            "status": status.as_str(),
                             "updated_at": now,
                         },
                         "$inc": {
@@ -86,6 +88,7 @@ pub(crate) async fn update_invoice_credit_note_progress(
                 r#"
                 UPDATE invoices SET
                     items = ?,
+                    status = ?,
                     refunded_cents = refunded_cents + ?,
                     credit_note_count = credit_note_count + ?,
                     version = version + 1,
@@ -94,6 +97,7 @@ pub(crate) async fn update_invoice_credit_note_progress(
                 "#,
             )
             .bind(&items_json)
+            .bind(status.as_str())
             .bind(refunded_cents_delta)
             .bind(credit_note_count_delta)
             .bind(&now_iso)

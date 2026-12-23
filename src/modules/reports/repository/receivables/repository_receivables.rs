@@ -2,9 +2,11 @@ use crate::clients::db::Db;
 use crate::clients::sqlite::contains_pattern;
 use crate::clients::sqlite::parse_iso_datetime;
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::error::AppResult;
 use crate::core::utils::build_bson_regex;
 use crate::domain::reports::OutstandingInvoiceEntry;
+use crate::modules::reports::repository::sales::get_i64_flexible;
 use chrono::{NaiveDate, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::oid::ObjectId;
@@ -36,6 +38,7 @@ pub(crate) async fn aggregate_outstanding_stats(db: &Db) -> AppResult<Outstandin
                     "$project": {
                         "total_cents": 1,
                         "due_date": 1,
+                        "refunded_cents": 1,
                         "paid_cents": { "$sum": "$payments_docs.amount_cents" },
                     }
                 },
@@ -46,7 +49,10 @@ pub(crate) async fn aggregate_outstanding_stats(db: &Db) -> AppResult<Outstandin
                         "balance_due": {
                             "$max": [
                                 0,
-                                { "$subtract": ["$total_cents", "$paid_cents"] }
+                                { "$subtract": [
+                                    "$total_cents",
+                                    { "$add": ["$paid_cents", "$refunded_cents"] },
+                                ] }
                             ]
                         }
                     }
@@ -104,10 +110,10 @@ pub(crate) async fn aggregate_outstanding_stats(db: &Db) -> AppResult<Outstandin
         Db::Sqlite(pool) => {
             let row = sqlx::query(
                 r#"SELECT
-                    COALESCE(SUM(i.total_cents - COALESCE(p.paid_cents, 0)), 0) as total_balance,
+                    COALESCE(SUM(MAX(0, i.total_cents - COALESCE(p.paid_cents, 0) - i.refunded_cents)), 0) as total_balance,
                     COUNT(*) as count,
-                    COALESCE(SUM(CASE WHEN i.due_date IS NOT NULL AND i.due_date < ? AND (i.total_cents - COALESCE(p.paid_cents, 0)) > 0 THEN 1 ELSE 0 END), 0) as overdue_count,
-                    COALESCE(SUM(CASE WHEN i.due_date IS NOT NULL AND i.due_date < ? AND (i.total_cents - COALESCE(p.paid_cents, 0)) > 0 THEN (i.total_cents - COALESCE(p.paid_cents, 0)) ELSE 0 END), 0) as overdue_balance
+                    COALESCE(SUM(CASE WHEN i.due_date IS NOT NULL AND i.due_date < ? AND (i.total_cents - COALESCE(p.paid_cents, 0) - i.refunded_cents) > 0 THEN 1 ELSE 0 END), 0) as overdue_count,
+                    COALESCE(SUM(CASE WHEN i.due_date IS NOT NULL AND i.due_date < ? AND (i.total_cents - COALESCE(p.paid_cents, 0) - i.refunded_cents) > 0 THEN (i.total_cents - COALESCE(p.paid_cents, 0) - i.refunded_cents) ELSE 0 END), 0) as overdue_balance
                 FROM invoices i
                 LEFT JOIN (
                     SELECT invoice_key, SUM(amount_cents) as paid_cents FROM payments GROUP BY invoice_key
@@ -220,7 +226,12 @@ pub(crate) async fn list_outstanding_invoices(
                     .map(String::from);
                 let total_cents = doc.get_i64("total_cents").unwrap_or(0);
                 let amount_paid_cents = payments_map.get(&key).copied().unwrap_or(0);
-                let balance_due_cents = (total_cents - amount_paid_cents).max(0);
+                let (_, balance_due_cents) = invoice_paid_and_balance(
+                    true,
+                    total_cents,
+                    amount_paid_cents,
+                    get_i64_flexible(&doc, "refunded_cents")?,
+                );
                 let due_date = doc.get_str("due_date").ok().map(String::from);
 
                 let is_overdue = if let Some(ref d) = due_date {
@@ -279,7 +290,7 @@ pub(crate) async fn list_outstanding_invoices(
                 r#"SELECT 
                     i.id, i.key, i.invoice_number, i.customer_key,
                     i.customer_name_snapshot, i.customer_phone_snapshot,
-                    i.total_cents, i.due_date, i.created_at,
+                    i.total_cents, i.refunded_cents, i.due_date, i.created_at,
                     COALESCE(p.paid_cents, 0) as paid_cents
                 FROM invoices i
                 LEFT JOIN (
@@ -307,7 +318,12 @@ pub(crate) async fn list_outstanding_invoices(
                 let customer_key: Option<String> = r.get("customer_key");
                 let total_cents: i64 = r.get("total_cents");
                 let amount_paid_cents: i64 = r.get("paid_cents");
-                let balance_due_cents = (total_cents - amount_paid_cents).max(0);
+                let (_, balance_due_cents) = invoice_paid_and_balance(
+                    true,
+                    total_cents,
+                    amount_paid_cents,
+                    r.get("refunded_cents"),
+                );
                 let due_date: Option<String> = r.get("due_date");
                 let created_at_str: String = r.get("created_at");
                 let created_at = parse_iso_datetime(&created_at_str)?;

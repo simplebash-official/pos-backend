@@ -3,10 +3,12 @@ use super::core_sync_sim::SimRow;
 use super::core_sync_sim::get_i64;
 use super::core_sync_sim::get_str;
 use super::core_sync_sim::iso;
+use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::sync_merge::{
     Decision, IncomingChange, META_KEYS, RowMeta, append_only_differs, clamp_updated_at, decide,
     decide_append_only, is_meaningful_conflict, merge_lifecycle,
 };
+use crate::domain::billing::InvoiceStatus;
 use crate::domain::sync_v2::{ChangeOp, ChangeRecord, ConflictKind, NewConflict};
 use crate::modules::sync::resources::{MergeClass, snake_to_camel, spec};
 use chrono::{TimeZone, Utc};
@@ -279,14 +281,9 @@ impl SimReplica {
             let paid_sum = paid.get(key).copied().unwrap_or(0);
             let new_status =
                 if is_credit && matches!(status.as_str(), "pending" | "partially_paid" | "paid") {
-                    if paid_sum >= total {
-                        "paid"
-                    } else if paid_sum > 0 {
-                        "partially_paid"
-                    } else {
-                        "pending"
-                    }
-                    .to_string()
+                    InvoiceStatus::from_progress(total, paid_sum, refund_sum)
+                        .as_str()
+                        .to_string()
                 } else {
                     status
                 };
@@ -307,7 +304,8 @@ impl SimReplica {
             if new_status != "voided" && !customer.is_empty() {
                 *purchases.entry(customer.clone()).or_default() += total;
                 if is_credit {
-                    *outstanding.entry(customer).or_default() += total - paid_sum;
+                    let (_, owed) = invoice_paid_and_balance(true, total, paid_sum, refund_sum);
+                    *outstanding.entry(customer).or_default() += owed;
                 }
             }
         }
