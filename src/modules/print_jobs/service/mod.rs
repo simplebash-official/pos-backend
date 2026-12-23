@@ -21,7 +21,7 @@ pub(crate) use print_job_reports::rework_costs;
 pub(crate) use print_jobs_service::NewPaidJob;
 pub(crate) use print_jobs_service::NewPrintRework;
 pub(crate) use print_jobs_service::create_paid_job;
-pub use print_jobs_service::create_print_job;
+pub(crate) use print_jobs_service::create_print_job;
 pub(crate) use print_jobs_service::create_rework;
 pub use print_jobs_service::delete_print_job;
 pub use print_jobs_service::get_print_job;

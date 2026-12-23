@@ -234,7 +234,7 @@ impl Shop {
 
     fn job(&self, items: Value) -> Value {
         json!({
-            "customer": { "customerKey": self.customer },
+            "advance": null, "customer": { "customerKey": self.customer },
             "jobType": "mug", "quantity": 100, "items": items,
         })
     }
@@ -873,7 +873,7 @@ async fn photo_framing_job(app: &common::TestApp, shop: &Shop) {
         "POST",
         "/api/print-jobs",
         Some(json!({
-            "customer": { "customerKey": shop.customer },
+            "advance": null, "customer": { "customerKey": shop.customer },
             "jobType": "photo-framing", "quantity": 3,
             "items": [service("8x10 photo print", 3, 45_000)],
         })),

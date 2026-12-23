@@ -2,10 +2,12 @@ use super::reminders_raw::RemindersRaw;
 use crate::clients::db::Db;
 use crate::clients::sqlite::map_sqlite_row_to_document;
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::error::{AppError, AppResult};
 use crate::domain::print_jobs::print_job_title;
 use crate::domain::reports::{ReminderEntry, ReminderKind};
 use crate::modules::reports::repository::commissions::job_money;
+use crate::modules::reports::repository::sales::get_i64_flexible;
 use chrono::{NaiveDate, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::oid::ObjectId;
@@ -198,7 +200,12 @@ pub(crate) async fn list_reminders(
         let key = doc.get_str("key").unwrap_or_default().to_string();
         let total_cents = doc.get_i64("total_cents").unwrap_or(0);
         let paid = paid_by_invoice.get(&key).copied().unwrap_or(0);
-        let balance_due = (total_cents - paid).max(0);
+        let (_, balance_due) = invoice_paid_and_balance(
+            true,
+            total_cents,
+            paid,
+            get_i64_flexible(&doc, "refunded_cents")?,
+        );
         if balance_due <= 0 {
             continue;
         }

@@ -5,11 +5,12 @@ use crate::core::id::generate_id;
 use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today_range};
 use crate::domain::billing::{
     CreditNote, CreditNoteListQuery, CreditNoteListResponse, CreditNoteStatus, InvoiceItem,
-    ItemCondition, VoidCreditNoteRequest, apply_resolution,
+    InvoiceStatus, ItemCondition, VoidCreditNoteRequest, apply_resolution,
 };
 use crate::domain::inventory::StockMovementType;
 use crate::modules::billing::model::{CreditNoteDocument, PaymentDocument};
 use crate::modules::billing::repository;
+use crate::modules::customers;
 use crate::modules::inventory;
 use mongodb::bson::{DateTime as BsonDateTime, Document, doc};
 
@@ -288,8 +289,19 @@ pub async fn void_credit_note(
                     line.returned_quantity = (line.returned_quantity - returned.quantity).max(0);
                 }
             }
-            let refunded_delta =
-                -(existing.refund_cash_cents.max(0) + existing.balance_reduction_cents.max(0));
+            let refunded_delta = -(existing.refund_cash_cents + existing.balance_reduction_cents);
+            // The refund rows were reversed above, so these are the payments left standing.
+            let paid_cents: i64 = repository::list_payments_for_invoice(db, invoice_key)
+                .await?
+                .iter()
+                .map(|p| p.amount_cents)
+                .sum();
+            let status = invoice.status.after_progress(
+                invoice.is_credit,
+                invoice.total_cents,
+                paid_cents,
+                invoice.refunded_cents + refunded_delta,
+            );
             // A version mismatch here (`Ok(None)`) is treated as a best-effort
             // miss, not retried — voiding is a much lower-stakes reversal than
             // creation, and a concurrent write losing this decrement is already
@@ -298,6 +310,7 @@ pub async fn void_credit_note(
                 db,
                 invoice_id,
                 restored_items,
+                status,
                 refunded_delta,
                 -1,
                 invoice_version,
@@ -305,6 +318,26 @@ pub async fn void_credit_note(
             .await
             {
                 tracing::warn!(invoice_key, error = %err, "could not reverse invoice credit-note progress on void");
+            }
+
+            if let Some(customer_key) = &invoice.customer_key {
+                // A voided bill is owed by nobody, so only its refund is undone.
+                let owed_again =
+                    if invoice.is_credit && invoice.status != InvoiceStatus::Voided {
+                        existing.balance_reduction_cents
+                    } else {
+                        0
+                    };
+                if let Err(err) = customers::service::apply_financial_delta(
+                    db,
+                    customer_key,
+                    existing.refund_cash_cents,
+                    owed_again,
+                )
+                .await
+                {
+                    tracing::warn!(customer_key, error = %err, "could not restore customer totals on credit note void");
+                }
             }
         }
 

@@ -1,3 +1,4 @@
+use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::domain::billing::{InvoiceItem, InvoiceStatus};
@@ -155,7 +156,7 @@ async fn recompute_invoice(
         });
     }
 
-    // Credit sales settle through payments; voided/closed are sticky.
+    // Credit sales settle through payments and returns; voided/closed are sticky.
     let mut new_status = status.clone();
     if is_credit != 0 && matches!(status.as_str(), "pending" | "partially_paid" | "paid") {
         let paid: i64 = sqlx::query_scalar(
@@ -164,7 +165,7 @@ async fn recompute_invoice(
         .bind(key)
         .fetch_one(&mut *conn)
         .await?;
-        new_status = status_str(InvoiceStatus::from_payment_progress(total_cents, paid));
+        new_status = status_str(InvoiceStatus::from_progress(total_cents, paid, refunded));
     }
 
     let items_changed = serde_json::to_value(&items)? != serde_json::to_value(&old_items)?;
@@ -217,15 +218,22 @@ async fn recompute_customer(conn: &mut SqliteConnection, key: &str) -> AppResult
     .bind(key)
     .fetch_one(&mut *conn)
     .await?;
-    let outstanding: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(i.total_cents - COALESCE(\
-             (SELECT SUM(p.amount_cents) FROM payments p WHERE p.invoice_key = i.key AND p.deleted_at IS NULL), 0)), 0) \
+    let credit_bills: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT i.total_cents, \
+             COALESCE((SELECT SUM(p.amount_cents) FROM payments p \
+                 WHERE p.invoice_key = i.key AND p.deleted_at IS NULL), 0), \
+             COALESCE((SELECT SUM(c.refund_cash_cents + c.balance_reduction_cents) FROM credit_notes c \
+                 WHERE c.invoice_key = i.key AND c.status != 'voided' AND c.deleted_at IS NULL), 0) \
          FROM invoices i \
          WHERE i.customer_key = ? AND i.is_credit = 1 AND i.status != 'voided' AND i.deleted_at IS NULL",
     )
     .bind(key)
-    .fetch_one(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
+    let outstanding: i64 = credit_bills
+        .into_iter()
+        .map(|(total, paid, returned)| invoice_paid_and_balance(true, total, paid, returned).1)
+        .sum();
 
     let purchases = sales - refunds;
     if purchases != old_purchases || outstanding != old_outstanding {

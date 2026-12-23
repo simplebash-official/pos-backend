@@ -254,6 +254,7 @@ pub(crate) async fn find_claim(db: &Db, key: &str) -> AppResult<Option<WarrantyC
 pub(crate) struct ClaimFilter<'a> {
     /// Only these statuses; `None` for every status.
     pub statuses: Option<&'a [ClaimStatus]>,
+    pub customer_key: Option<&'a str>,
     pub warranty_key: Option<&'a str>,
     pub invoice_key: Option<&'a str>,
     pub supplier_key: Option<&'a str>,
@@ -283,6 +284,7 @@ impl ClaimFilter<'_> {
             filter.insert("status", doc! { "$in": names });
         }
         for (field, value) in [
+            ("customer_key", self.customer_key),
             ("warranty_key", self.warranty_key),
             ("invoice_key", self.invoice_key),
             ("supplier.supplierKey", self.supplier_key),
@@ -314,6 +316,7 @@ impl ClaimFilter<'_> {
             values.extend(statuses.iter().map(|s| s.as_str().to_string()));
         }
         for (column, value) in [
+            ("customer_key", self.customer_key),
             ("warranty_key", self.warranty_key),
             ("invoice_key", self.invoice_key),
             ("json_extract(supplier, '$.supplierKey')", self.supplier_key),

@@ -21,7 +21,7 @@ async fn print_job(shop: &Shop<'_>, customer: &str, status: &str) -> Value {
         "POST",
         "/api/print-jobs",
         Some(json!({
-            "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 1,
+            "advance": null, "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 1,
             "status": status, "items": [service_line(400)],
         })),
     )

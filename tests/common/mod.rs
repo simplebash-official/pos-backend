@@ -3,6 +3,7 @@
 mod customers;
 mod ledger_records;
 mod mock_document_server;
+mod return_balances;
 mod spawn_app;
 mod test_app;
 mod test_config;
@@ -15,6 +16,8 @@ pub use customers::register_customer;
 pub use ledger_records::{LEDGER_RESOURCES, create_ledger_records};
 #[allow(unused_imports)]
 pub use mock_document_server::*;
+#[allow(unused_imports)]
+pub use return_balances::ReturnBalances;
 #[allow(unused_imports)]
 pub use spawn_app::*;
 #[allow(unused_imports)]

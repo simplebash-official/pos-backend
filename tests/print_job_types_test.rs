@@ -65,7 +65,7 @@ fn text(value: &Value) -> &str {
 
 fn order(customer: &str, job_type: &str, employee: &str) -> Value {
     json!({
-        "customer": { "customerKey": customer },
+        "advance": null, "customer": { "customerKey": customer },
         "assignment": { "assignedEmployeeId": employee, "splitType": "fixed", "splitValue": 100.0 },
         "jobType": job_type,
         "quantity": 20,

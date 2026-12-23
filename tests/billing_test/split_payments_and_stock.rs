@@ -28,7 +28,7 @@ async fn seed_repair(app: &common::TestApp) -> SeededRepair {
         "POST",
         "/api/repairs",
         Some(json!({
-            "customer": { "customerKey": customer_key },
+            "advance": null, "customer": { "customerKey": customer_key },
             "deviceModel": "iPhone 14",
             "issueDescription": "Cracked screen",
             "status": "ready",
@@ -55,7 +55,7 @@ async fn seed_repair_without_price(app: &common::TestApp) -> String {
         "POST",
         "/api/repairs",
         Some(json!({
-            "customer": { "customerKey": customer_key },
+            "advance": null, "customer": { "customerKey": customer_key },
             "deviceModel": "iPhone 14",
             "issueDescription": "Cracked screen",
             "items": [],

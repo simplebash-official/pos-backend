@@ -176,7 +176,7 @@ async fn scenario(app: &common::TestApp) {
         "/api/repairs",
         "repairs",
         |key| {
-            json!({ "customer": { "customerKey": key }, "deviceModel": "Galaxy A15",
+            json!({ "advance": null, "customer": { "customerKey": key }, "deviceModel": "Galaxy A15",
                     "issueDescription": "Screen cracked", "items": [] })
         },
         (&customer, &other),
@@ -188,7 +188,7 @@ async fn scenario(app: &common::TestApp) {
         "/api/print-jobs",
         "printJobs",
         |key| {
-            json!({ "customer": { "customerKey": key }, "jobType": "mug", "quantity": 2,
+            json!({ "advance": null, "customer": { "customerKey": key }, "jobType": "mug", "quantity": 2,
                     "items": [] })
         },
         (&customer, &other),

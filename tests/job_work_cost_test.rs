@@ -150,7 +150,7 @@ async fn repair_labour_cost(app: &common::TestApp, customer: &str) {
     };
     let job = |items: Value| {
         json!({
-            "customer": { "customerKey": customer }, "deviceModel": "Galaxy A55",
+            "advance": null, "customer": { "customerKey": customer }, "deviceModel": "Galaxy A55",
             "issueDescription": "No power", "items": items,
         })
     };
@@ -201,7 +201,7 @@ async fn print_service_cost(app: &common::TestApp, customer: &str) {
     };
     let job = |items: Value| {
         json!({
-            "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 3,
+            "advance": null, "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 3,
             "items": items,
         })
     };

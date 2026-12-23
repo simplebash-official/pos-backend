@@ -1757,6 +1757,168 @@
           "response": []
         },
         {
+          "name": "Get Customer Ledger",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger"
+              ]
+            },
+            "description": "What the customer owes now: the balance due, the overdue part of it, how many bills are unpaid, and the next due date.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
+          "name": "List Customer Activity",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger/activity?page=1&limit=20",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger",
+                "activity"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Page size (default 20, max 200)"
+                }
+              ]
+            },
+            "description": "Bills, payments on credit bills and returns, newest first, each with how it changed what the customer owes and the balance after it. The newest balance equals `balanceDueCents`.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
+          "name": "List Customer Bills",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger/bills?view=unpaid&page=1&limit=20",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger",
+                "bills"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "unpaid",
+                  "description": "unpaid (the earliest due first) | all (newest first)"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Page size (default 20, max 200)"
+                }
+              ]
+            },
+            "description": "Unpaid bills, or every bill, with what was paid, returned and is left to pay.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
+          "name": "List Customer Items",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger/items?page=1&limit=20",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger",
+                "items"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Page size (default 20, max 200)"
+                }
+              ]
+            },
+            "description": "What the customer has bought and kept, over all bills that were not voided.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
+          "name": "List Customer Payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}/ledger/payments?page=1&limit=20",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{customerKey}}",
+                "ledger",
+                "payments"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Page size (default 20, max 200)"
+                }
+              ]
+            },
+            "description": "Every payment on the customer's bills, newest first. Money handed back is negative.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+          },
+          "response": []
+        },
+        {
           "name": "Create Customer",
           "event": [
             {
@@ -5806,7 +5968,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"jobType\": \"mug\",\n  \"quantity\": 25,\n  \"promisedReadyAt\": \"2026-12-15\",\n  \"note\": \"Blue logo on both sides\",\n  \"items\": [\n    {\n      \"description\": \"Mug printing\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"service\",\n        \"unitPriceCents\": 15000,\n        \"unitCostCents\": 4000\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      }\n    },\n    {\n      \"description\": \"White mug\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"stock\",\n        \"productKey\": \"{{productKey}}\",\n        \"sellingPriceCents\": 45000\n      },\n      \"discount\": {\n        \"type\": \"percentage\",\n        \"basisPoints\": 500\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"limited\",\n          \"value\": 1,\n          \"unit\": \"months\"\n        },\n        \"warrantyType\": \"shop\"\n      }\n    },\n    {\n      \"description\": \"Gift box\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"outside\",\n        \"name\": \"Gift box\",\n        \"unitPriceCents\": 8000,\n        \"unitCostCents\": 5000\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      }\n    }\n  ],\n  \"oneLine\": {\n    \"name\": \"Glass replacement\",\n    \"warranty\": { \"coverage\": { \"kind\": \"limited\", \"value\": 6, \"unit\": \"months\" }, \"warrantyType\": \"shop\" }\n  }\n}",
+              "raw": "{\n  \"advance\": null,\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"jobType\": \"mug\",\n  \"quantity\": 25,\n  \"promisedReadyAt\": \"2026-12-15\",\n  \"note\": \"Blue logo on both sides\",\n  \"items\": [\n    {\n      \"description\": \"Mug printing\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"service\",\n        \"unitPriceCents\": 15000,\n        \"unitCostCents\": 4000\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      }\n    },\n    {\n      \"description\": \"White mug\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"stock\",\n        \"productKey\": \"{{productKey}}\",\n        \"sellingPriceCents\": 45000\n      },\n      \"discount\": {\n        \"type\": \"percentage\",\n        \"basisPoints\": 500\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"limited\",\n          \"value\": 1,\n          \"unit\": \"months\"\n        },\n        \"warrantyType\": \"shop\"\n      }\n    },\n    {\n      \"description\": \"Gift box\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"outside\",\n        \"name\": \"Gift box\",\n        \"unitPriceCents\": 8000,\n        \"unitCostCents\": 5000\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      }\n    }\n  ],\n  \"oneLine\": {\n    \"name\": \"Glass replacement\",\n    \"warranty\": { \"coverage\": { \"kind\": \"limited\", \"value\": 6, \"unit\": \"months\" }, \"warrantyType\": \"shop\" }\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5823,9 +5985,41 @@
                 "print-jobs"
               ]
             },
-            "description": "Creates a print job for a registered customer. Price and cost are worked out from `items` (at most 50). Each item has a `quantity` and a `source`: `service` (a fee per unit, with an optional `unitCostCents` for what one unit costs the shop; omit it to record none), `stock` (`productKey` plus one `serialNumber`, quantity 1, for a product with serial numbers, else the `sellingPriceCents` of a current price tier; priced and costed on the server) or `outside` (typed price and cost per unit). Optional `discount` per item and `warranty` per item (required, `none` for no cover). `note` is a staff note of at most 1000 characters, never printed. `items` may be empty until the job is `ready` (400 `PRINT_JOB_PRICE_REQUIRED`). A new job cannot be `delivered`: it is handed back once it is billed (400 `TICKET_NOT_BILLED`). 400 `PRINT_JOB_PART_INVALID` for a wrong stock pick, 409 `INSUFFICIENT_STOCK` / `PRICE_TIER_UNAVAILABLE`. Needs `print_jobs:write`. `frames` (photo-framing jobs only) lists the wanted frames as `{frameSizeKey, quantity}`; the server copies size and width from the frame size list and they change no price. Omit it on an update to keep them, send `[]` to remove them; locked once billed or handed back. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty."
+            "description": "Creates a print job for a registered customer. Price and cost are worked out from `items` (at most 50). Each item has a `quantity` and a `source`: `service` (a fee per unit, with an optional `unitCostCents` for what one unit costs the shop; omit it to record none), `stock` (`productKey` plus one `serialNumber`, quantity 1, for a product with serial numbers, else the `sellingPriceCents` of a current price tier; priced and costed on the server) or `outside` (typed price and cost per unit). Optional `discount` per item and `warranty` per item (required, `none` for no cover). `note` is a staff note of at most 1000 characters, never printed. `items` may be empty until the job is `ready` (400 `PRINT_JOB_PRICE_REQUIRED`). A new job cannot be `delivered`: it is handed back once it is billed (400 `TICKET_NOT_BILLED`). 400 `PRINT_JOB_PART_INVALID` for a wrong stock pick, 409 `INSUFFICIENT_STOCK` / `PRICE_TIER_UNAVAILABLE`. Needs `print_jobs:write`. `frames` (photo-framing jobs only) lists the wanted frames as `{frameSizeKey, quantity}`; the server copies size and width from the frame size list and they change no price. Omit it on an update to keep them, send `[]` to remove them; locked once billed or handed back. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty. `advance` is required: `null` when the customer pays nothing now, or `{amountCents, paymentMethod, cardLast4?, reference?, note?}` (the rules of *Advances > Take*, needs `advances:receive`) to save an advance with the job, all or nothing. The answer carries `advance`: the saved advance or `null`."
           },
           "response": []
+        },
+        {
+          "name": "Create Print Job (with advance)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"advance\": {\n    \"amountCents\": 200000,\n    \"paymentMethod\": \"cash\"\n  },\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"jobType\": \"mug\",\n  \"quantity\": 25,\n  \"promisedReadyAt\": \"2026-12-15\",\n  \"note\": \"Blue logo on both sides\",\n  \"items\": [\n    {\n      \"description\": \"Mug printing\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"service\",\n        \"unitPriceCents\": 15000,\n        \"unitCostCents\": 4000\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      }\n    },\n    {\n      \"description\": \"White mug\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"stock\",\n        \"productKey\": \"{{productKey}}\",\n        \"sellingPriceCents\": 45000\n      },\n      \"discount\": {\n        \"type\": \"percentage\",\n        \"basisPoints\": 500\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"limited\",\n          \"value\": 1,\n          \"unit\": \"months\"\n        },\n        \"warrantyType\": \"shop\"\n      }\n    },\n    {\n      \"description\": \"Gift box\",\n      \"quantity\": 25,\n      \"source\": {\n        \"type\": \"outside\",\n        \"name\": \"Gift box\",\n        \"unitPriceCents\": 8000,\n        \"unitCostCents\": 5000\n      },\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      }\n    }\n  ],\n  \"oneLine\": {\n    \"name\": \"Glass replacement\",\n    \"warranty\": { \"coverage\": { \"kind\": \"limited\", \"value\": 6, \"unit\": \"months\" }, \"warrantyType\": \"shop\" }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/print-jobs",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "print-jobs"
+              ]
+            },
+            "description": "Creates a print job for a registered customer. Price and cost are worked out from `items` (at most 50). Each item has a `quantity` and a `source`: `service` (a fee per unit, with an optional `unitCostCents` for what one unit costs the shop; omit it to record none), `stock` (`productKey` plus one `serialNumber`, quantity 1, for a product with serial numbers, else the `sellingPriceCents` of a current price tier; priced and costed on the server) or `outside` (typed price and cost per unit). Optional `discount` per item and `warranty` per item (required, `none` for no cover). `note` is a staff note of at most 1000 characters, never printed. `items` may be empty until the job is `ready` (400 `PRINT_JOB_PRICE_REQUIRED`). A new job cannot be `delivered`: it is handed back once it is billed (400 `TICKET_NOT_BILLED`). 400 `PRINT_JOB_PART_INVALID` for a wrong stock pick, 409 `INSUFFICIENT_STOCK` / `PRICE_TIER_UNAVAILABLE`. Needs `print_jobs:write`. `frames` (photo-framing jobs only) lists the wanted frames as `{frameSizeKey, quantity}`; the server copies size and width from the frame size list and they change no price. Omit it on an update to keep them, send `[]` to remove them; locked once billed or handed back. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty. `advance` is required: `null` when the customer pays nothing now, or `{amountCents, paymentMethod, cardLast4?, reference?, note?}` (the rules of *Advances > Take*, needs `advances:receive`) to save an advance with the job, all or nothing. The answer carries `advance`: the saved advance or `null`."
+          }
         },
         {
           "name": "Get Print Job",
@@ -5926,6 +6120,12 @@
                   "key": "search",
                   "value": "nimal",
                   "description": "Free-text search across quotation number, customer name and phone",
+                  "disabled": true
+                },
+                {
+                  "key": "customerKey",
+                  "value": "{{customerKey}}",
+                  "description": "Only this customer's",
                   "disabled": true
                 },
                 {
@@ -6609,7 +6809,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"deviceModel\": \"iPhone 14\",\n  \"serialNumber\": \"C02XG2AVJHD3\",\n  \"issueDescription\": \"Cracked screen, touch unresponsive in top corner\",\n  \"promisedReadyAt\": \"2026-09-15\",\n  \"items\": [\n    {\n      \"description\": \"Replace screen\",\n      \"laborCents\": 250000,\n      \"laborCostCents\": 50000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"limited\",\n          \"value\": 3,\n          \"unit\": \"months\"\n        },\n        \"warrantyType\": \"shop\",\n        \"terms\": \"Covers the screen fitted; not new cracks.\"\n      },\n      \"part\": {\n        \"source\": \"stock\",\n        \"productKey\": \"{{productKey}}\",\n        \"sellingPriceCents\": 1200000\n      }\n    },\n    {\n      \"description\": \"Clean charging port\",\n      \"laborCents\": 50000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      },\n      \"part\": {\n        \"source\": \"outside\",\n        \"name\": \"Contact cleaner\",\n        \"priceCents\": 10000,\n        \"costCents\": 4000\n      }\n    },\n    {\n      \"description\": \"Service fee\",\n      \"laborCents\": 100000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      },\n      \"discount\": {\n        \"type\": \"fixed\",\n        \"cents\": 20000\n      }\n    }\n  ],\n  \"oneLine\": {\n    \"name\": \"Glass replacement\",\n    \"warranty\": { \"coverage\": { \"kind\": \"limited\", \"value\": 6, \"unit\": \"months\" }, \"warrantyType\": \"shop\" }\n  }\n}",
+              "raw": "{\n  \"advance\": null,\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"deviceModel\": \"iPhone 14\",\n  \"serialNumber\": \"C02XG2AVJHD3\",\n  \"issueDescription\": \"Cracked screen, touch unresponsive in top corner\",\n  \"promisedReadyAt\": \"2026-09-15\",\n  \"items\": [\n    {\n      \"description\": \"Replace screen\",\n      \"laborCents\": 250000,\n      \"laborCostCents\": 50000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"limited\",\n          \"value\": 3,\n          \"unit\": \"months\"\n        },\n        \"warrantyType\": \"shop\",\n        \"terms\": \"Covers the screen fitted; not new cracks.\"\n      },\n      \"part\": {\n        \"source\": \"stock\",\n        \"productKey\": \"{{productKey}}\",\n        \"sellingPriceCents\": 1200000\n      }\n    },\n    {\n      \"description\": \"Clean charging port\",\n      \"laborCents\": 50000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      },\n      \"part\": {\n        \"source\": \"outside\",\n        \"name\": \"Contact cleaner\",\n        \"priceCents\": 10000,\n        \"costCents\": 4000\n      }\n    },\n    {\n      \"description\": \"Service fee\",\n      \"laborCents\": 100000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      },\n      \"discount\": {\n        \"type\": \"fixed\",\n        \"cents\": 20000\n      }\n    }\n  ],\n  \"oneLine\": {\n    \"name\": \"Glass replacement\",\n    \"warranty\": { \"coverage\": { \"kind\": \"limited\", \"value\": 6, \"unit\": \"months\" }, \"warrantyType\": \"shop\" }\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6626,9 +6826,41 @@
                 "repairs"
               ]
             },
-            "description": "Opens a repair job (`REP-000001`) for a registered customer: `customer{customerKey}` is required (404 `CUSTOMER_NOT_FOUND` for an unknown key, 422 when `customer` or its key is missing; there are no walk-in repairs) and the job's customer name and phone are read from that customer's record. `items` is the work: each has a description, `laborCents`, an optional `laborCostCents` (what the work cost the shop; omit it to record none), a `warranty` (`{coverage}` and, when covered, `warrantyType`/`terms`) and at most one `part`: `{source: stock, productKey, serialNumber}` for a serialized product or `{source: stock, productKey, sellingPriceCents}` (one of its current price tiers), priced and costed by the server, or `{source: outside, name, priceCents, costCents}`. `items` may be empty while the device is being looked at; `ready`/`delivered` need at least one (400 `REPAIR_PRICE_REQUIRED`). A new job cannot be `delivered`: it is handed back once it is billed (400 `TICKET_NOT_BILLED`). An item may carry one `discount` (`{type: percentage, basisPoints}` or `{type: fixed, cents}`), off its own fee or part price: the server works out `discount.amountCents`, refuses one that is more than the item, on an item with both a fee and a part, or on a warranty rework (400). The reply carries `priceCents` (labour and part prices less the discounts: what the customer pays) and `costCents` (part costs). Needs `repairs:write`. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty."
+            "description": "Opens a repair job (`REP-000001`) for a registered customer: `customer{customerKey}` is required (404 `CUSTOMER_NOT_FOUND` for an unknown key, 422 when `customer` or its key is missing; there are no walk-in repairs) and the job's customer name and phone are read from that customer's record. `items` is the work: each has a description, `laborCents`, an optional `laborCostCents` (what the work cost the shop; omit it to record none), a `warranty` (`{coverage}` and, when covered, `warrantyType`/`terms`) and at most one `part`: `{source: stock, productKey, serialNumber}` for a serialized product or `{source: stock, productKey, sellingPriceCents}` (one of its current price tiers), priced and costed by the server, or `{source: outside, name, priceCents, costCents}`. `items` may be empty while the device is being looked at; `ready`/`delivered` need at least one (400 `REPAIR_PRICE_REQUIRED`). A new job cannot be `delivered`: it is handed back once it is billed (400 `TICKET_NOT_BILLED`). An item may carry one `discount` (`{type: percentage, basisPoints}` or `{type: fixed, cents}`), off its own fee or part price: the server works out `discount.amountCents`, refuses one that is more than the item, on an item with both a fee and a part, or on a warranty rework (400). The reply carries `priceCents` (labour and part prices less the discounts: what the customer pays) and `costCents` (part costs). Needs `repairs:write`. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty. `advance` is required: `null` when the customer pays nothing now, or `{amountCents, paymentMethod, cardLast4?, reference?, note?}` (the rules of *Advances > Take*, needs `advances:receive`) to save an advance with the job, all or nothing. The answer carries `advance`: the saved advance or `null`."
           },
           "response": []
+        },
+        {
+          "name": "Create Repair (with advance)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"advance\": {\n    \"amountCents\": 200000,\n    \"paymentMethod\": \"cash\"\n  },\n  \"customer\": {\n    \"customerKey\": \"{{customerKey}}\"\n  },\n  \"deviceModel\": \"iPhone 14\",\n  \"serialNumber\": \"C02XG2AVJHD3\",\n  \"issueDescription\": \"Cracked screen, touch unresponsive in top corner\",\n  \"promisedReadyAt\": \"2026-09-15\",\n  \"items\": [\n    {\n      \"description\": \"Replace screen\",\n      \"laborCents\": 250000,\n      \"laborCostCents\": 50000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"limited\",\n          \"value\": 3,\n          \"unit\": \"months\"\n        },\n        \"warrantyType\": \"shop\",\n        \"terms\": \"Covers the screen fitted; not new cracks.\"\n      },\n      \"part\": {\n        \"source\": \"stock\",\n        \"productKey\": \"{{productKey}}\",\n        \"sellingPriceCents\": 1200000\n      }\n    },\n    {\n      \"description\": \"Clean charging port\",\n      \"laborCents\": 50000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      },\n      \"part\": {\n        \"source\": \"outside\",\n        \"name\": \"Contact cleaner\",\n        \"priceCents\": 10000,\n        \"costCents\": 4000\n      }\n    },\n    {\n      \"description\": \"Service fee\",\n      \"laborCents\": 100000,\n      \"warranty\": {\n        \"coverage\": {\n          \"kind\": \"none\"\n        }\n      },\n      \"discount\": {\n        \"type\": \"fixed\",\n        \"cents\": 20000\n      }\n    }\n  ],\n  \"oneLine\": {\n    \"name\": \"Glass replacement\",\n    \"warranty\": { \"coverage\": { \"kind\": \"limited\", \"value\": 6, \"unit\": \"months\" }, \"warrantyType\": \"shop\" }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/repairs",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "repairs"
+              ]
+            },
+            "description": "Opens a repair job (`REP-000001`) for a registered customer: `customer{customerKey}` is required (404 `CUSTOMER_NOT_FOUND` for an unknown key, 422 when `customer` or its key is missing; there are no walk-in repairs) and the job's customer name and phone are read from that customer's record. `items` is the work: each has a description, `laborCents`, an optional `laborCostCents` (what the work cost the shop; omit it to record none), a `warranty` (`{coverage}` and, when covered, `warrantyType`/`terms`) and at most one `part`: `{source: stock, productKey, serialNumber}` for a serialized product or `{source: stock, productKey, sellingPriceCents}` (one of its current price tiers), priced and costed by the server, or `{source: outside, name, priceCents, costCents}`. `items` may be empty while the device is being looked at; `ready`/`delivered` need at least one (400 `REPAIR_PRICE_REQUIRED`). A new job cannot be `delivered`: it is handed back once it is billed (400 `TICKET_NOT_BILLED`). An item may carry one `discount` (`{type: percentage, basisPoints}` or `{type: fixed, cents}`), off its own fee or part price: the server works out `discount.amountCents`, refuses one that is more than the item, on an item with both a fee and a part, or on a warranty rework (400). The reply carries `priceCents` (labour and part prices less the discounts: what the customer pays) and `costCents` (part costs). Needs `repairs:write`. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty. `advance` is required: `null` when the customer pays nothing now, or `{amountCents, paymentMethod, cardLast4?, reference?, note?}` (the rules of *Advances > Take*, needs `advances:receive`) to save an advance with the job, all or nothing. The answer carries `advance`: the saved advance or `null`."
+          }
         },
         {
           "name": "Get Repair",
@@ -10655,6 +10887,12 @@
                 {
                   "key": "status",
                   "value": "open"
+                },
+                {
+                  "key": "customerKey",
+                  "value": "{{customerKey}}",
+                  "description": "Only this customer's",
+                  "disabled": true
                 },
                 {
                   "key": "q",

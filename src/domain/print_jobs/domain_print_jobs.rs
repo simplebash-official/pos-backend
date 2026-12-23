@@ -1,4 +1,5 @@
 use super::{PrintJobFrame, PrintJobFrameInput, PrintJobItem, PrintJobItemInput, PrintJobKind};
+use crate::domain::advances::{Advance, AdvancePaymentRequest};
 use crate::domain::billing::BilledJobItem;
 use crate::domain::inventory::present_or_null;
 use crate::domain::job_one_line::JobOneLine;
@@ -34,6 +35,22 @@ pub struct CreatePrintJobRequest {
     pub assignment: Option<PrintJobAssignment>,
     /// Print the job as one named line with one warranty. Omit to print its items.
     pub one_line: Option<JobOneLine>,
+    /// The advance the customer pays now; `null` when they pay none. Saved with the job or not
+    /// at all.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub advance: Option<AdvancePaymentRequest>,
+}
+
+/// What creating a job answers with: the job, and the advance saved with it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedPrintJob {
+    /// The job as saved.
+    #[serde(flatten)]
+    pub print_job: PrintJob,
+    /// The advance taken with it; `null` when none was.
+    pub advance: Option<Advance>,
 }
 
 /// Print job domain model representing an active or completed print job.

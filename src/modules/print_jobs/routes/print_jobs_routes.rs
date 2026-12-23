@@ -4,9 +4,10 @@ use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::print_jobs::{
-    CreatePrintJobRequest, PrintJob, PrintJobListQuery, PrintJobListResponse, PrintJobStats,
-    UpdatePrintJobRequest,
+    CreatePrintJobRequest, CreatedPrintJob, PrintJob, PrintJobListQuery, PrintJobListResponse,
+    PrintJobStats, UpdatePrintJobRequest,
 };
+use crate::modules::advances::service::{IntakeAdvance, Receiver};
 use crate::modules::print_jobs::service;
 use crate::modules::warranties::service::WarrantyActor;
 use axum::Json;
@@ -17,20 +18,39 @@ use utoipa_axum::routes;
 #[utoipa::path(post, path = "/", tag = modules::PRINT_JOBS, request_body = CreatePrintJobRequest,
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Print job created", body = ApiResponse<PrintJob>),
+        (status = 200, description = "Print job created", body = ApiResponse<CreatedPrintJob>),
         (status = 400, description = "Validation error", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
+        (status = 409, description = "The advance cannot be taken: no open shift, a shift being counted, or a cancelled job", body = ErrorResponse),
     )
 )]
 pub(super) async fn create_print_job(
     user: CurrentUser,
     State(state): State<AppState>,
     device_id: crate::core::middleware::sync_headers::DeviceId,
-    Json(body): Json<CreatePrintJobRequest>,
-) -> AppResult<Json<ApiResponse<PrintJob>>> {
+    Json(mut body): Json<CreatePrintJobRequest>,
+) -> AppResult<Json<ApiResponse<CreatedPrintJob>>> {
     user.require_permission(perm::PRINT_JOBS_WRITE)?;
-    let print_job = service::create_print_job(&state.db, body, device_id.0).await?;
+    let intake = match body.advance.take() {
+        Some(payment) => {
+            user.require_permission(perm::ADVANCES_RECEIVE)?;
+            let name = user.resolve_name(&state.db).await?;
+            Some(IntakeAdvance {
+                payment,
+                receiver: Receiver {
+                    user_id: user.user_id,
+                    name,
+                    device_id: device_id.0.clone(),
+                },
+            })
+        }
+        None => None,
+    };
+    let print_job = service::create_print_job(&state.db, body, device_id.0, intake).await?;
+    if print_job.advance.is_some() {
+        state.reports_engine.invalidate_active();
+    }
     Ok(Json(ApiResponse::success(
         print_job,
         "Print job created successfully",

@@ -70,7 +70,7 @@ async fn an_itemised_repair_bills_one_line_with_a_row_per_service() {
         &token,
         "/api/repairs",
         json!({
-            "customer": { "customerKey": customer },
+            "advance": null, "customer": { "customerKey": customer },
             "deviceModel": "iPhone 12 Pro Max",
             "issueDescription": "Broken glass",
             "status": "ready",
@@ -162,7 +162,7 @@ async fn an_itemised_print_job_is_named_by_its_work_and_keeps_quantities() {
         &token,
         "/api/print-jobs",
         json!({
-            "customer": { "customerKey": customer },
+            "advance": null, "customer": { "customerKey": customer },
             "jobType": "mug",
             "quantity": 50,
             "status": "ready",
@@ -197,7 +197,7 @@ async fn a_one_line_job_carries_no_rows() {
         &token,
         "/api/repairs",
         json!({
-            "customer": { "customerKey": customer },
+            "advance": null, "customer": { "customerKey": customer },
             "deviceModel": "iPhone 15",
             "issueDescription": "Broken glass",
             "status": "ready",

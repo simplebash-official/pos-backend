@@ -107,7 +107,7 @@ async fn sample_repair_payload(app: &common::TestApp, phone_suffix: &str) -> Val
     let customer_key =
         common::register_customer(app, "Kasun Silva", &format!("077{phone_suffix}")).await;
     json!({
-        "customer": { "customerKey": customer_key },
+        "advance": null, "customer": { "customerKey": customer_key },
         "deviceModel": "iPhone 14",
         "issueDescription": "Cracked screen",
         "items": [{ "description": "Replace screen", "laborCents": 850000, "warranty": { "coverage": { "kind": "none" } } }],
@@ -118,7 +118,7 @@ async fn sample_repair_payload_without_price(app: &common::TestApp, phone_suffix
     let customer_key =
         common::register_customer(app, "Kasun Silva", &format!("077{phone_suffix}")).await;
     json!({
-        "customer": { "customerKey": customer_key },
+        "advance": null, "customer": { "customerKey": customer_key },
         "deviceModel": "iPhone 14",
         "issueDescription": "Cracked screen",
         "items": [],
@@ -635,7 +635,7 @@ async fn create_repair_takes_name_and_phone_from_the_customer_record() {
         "POST",
         "/api/repairs",
         Some(json!({
-            "customer": {
+            "advance": null, "customer": {
                 "customerKey": customer_key,
             },
             "deviceModel": "iPhone 14",

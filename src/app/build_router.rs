@@ -129,7 +129,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .nest(
             &format!("/{}", mod_names::CUSTOMERS),
-            modules::customers::routes::router(),
+            modules::customers::routes::router().merge(modules::customer_ledger::routes::router()),
         )
         .nest(
             &format!("/{}", mod_names::EMPLOYEES),

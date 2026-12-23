@@ -242,6 +242,9 @@ fn mongo_filter(filter: &ListFilter) -> Document {
         Some("cancelled") => clauses.push(doc! { "status": STATUS_CANCELLED }),
         _ => {}
     }
+    if let Some(customer_key) = &filter.customer_key {
+        clauses.push(doc! { "customer_key": customer_key });
+    }
     if clauses.is_empty() {
         Document::new()
     } else {
@@ -279,6 +282,10 @@ fn sqlite_where(filter: &ListFilter) -> SqlFilter {
             bindings.push(STATUS_CANCELLED.to_string());
         }
         _ => {}
+    }
+    if let Some(customer_key) = &filter.customer_key {
+        conditions.push("customer_key = ?".to_string());
+        bindings.push(customer_key.clone());
     }
     SqlFilter {
         clause: conditions.join(" AND "),
@@ -351,6 +358,7 @@ pub(crate) async fn list(
 pub(crate) struct ListFilter {
     pub search: Option<String>,
     pub status: Option<String>,
+    pub customer_key: Option<String>,
     pub today: String,
 }
 

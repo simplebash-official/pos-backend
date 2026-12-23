@@ -68,7 +68,16 @@ fn assert_invariants(replica: &SimReplica, label: &str) {
                     .filter(|(_, p)| get_str(p, "invoiceKey") == *ikey)
                     .map(|(_, p)| get_i64(p, "amountCents"))
                     .sum();
-                outstanding += total - paid;
+                let returned: i64 = credit_notes
+                    .iter()
+                    .filter(|(_, cn)| {
+                        get_str(cn, "invoiceKey") == *ikey && get_str(cn, "status") != "voided"
+                    })
+                    .map(|(_, cn)| {
+                        get_i64(cn, "refundCashCents") + get_i64(cn, "balanceReductionCents")
+                    })
+                    .sum();
+                outstanding += (total - paid - returned).max(0);
             }
         }
         for (_, cn) in &credit_notes {
@@ -159,9 +168,12 @@ fn a_sale_then_a_return_derive_stock_and_balances() {
     let product = &r.visible("products")[0].1;
     assert_eq!(get_i64(product, "stockQuantity"), 10 - 3 + 1);
     let customer = &r.visible("customers")[0].1;
-    // sale 600 total, deposit 300, return refunds 200
+    // sale 600 total, deposit 300, return 200 (the simulator writes no refund payment)
     assert_eq!(get_i64(customer, "totalPurchasesCents"), 600 - 200);
-    assert_eq!(get_i64(customer, "outstandingBalanceCents"), 300);
+    assert_eq!(
+        get_i64(customer, "outstandingBalanceCents"),
+        600 - 300 - 200
+    );
     assert_eq!(h.hub.canonical(), r.canonical());
 }
 

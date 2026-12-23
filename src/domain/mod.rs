@@ -12,6 +12,7 @@ pub mod billing;
 pub mod bundles;
 pub mod cash_categories;
 pub mod cash_settings;
+pub mod customer_ledger;
 pub mod customers;
 mod domain_items;
 pub mod employees;

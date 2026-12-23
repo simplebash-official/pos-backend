@@ -8,6 +8,7 @@ mod repair_item;
 mod repair_service;
 
 pub use domain_repairs::CreateRepairRequest;
+pub use domain_repairs::CreatedRepair;
 pub use domain_repairs::Repair;
 pub use domain_repairs::RepairAssignment;
 pub use domain_repairs::RepairCustomer;

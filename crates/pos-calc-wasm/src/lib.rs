@@ -6,6 +6,10 @@ use chrono::NaiveDate;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+pub use pos_calc_core::advance::{
+    AdvanceJobAmounts, AdvanceJobBalance, CalcAdvanceReply, CalcAdvanceRequest,
+};
+
 pub use pos_calc_core::cash::{
     CalcCashCountReply, CalcCashCountRequest, CashCountLine, DENOMINATION_RUPEES,
 };
@@ -89,6 +93,12 @@ pub fn calc_earnings(request: CalcEarningsRequest) -> Result<CalcEarningsReply, 
 #[wasm_bindgen]
 pub fn calc_cash_count(request: CalcCashCountRequest) -> Result<CalcCashCountReply, JsValue> {
     pos_calc_core::cash::compute_count(&request).map_err(to_js_err)
+}
+
+/// Works out what an advance leaves held and left to pay.
+#[wasm_bindgen]
+pub fn calc_advance(request: CalcAdvanceRequest) -> Result<CalcAdvanceReply, JsValue> {
+    pos_calc_core::advance::compute(&request).map_err(to_js_err)
 }
 
 /// Works out each part's share of its whole.

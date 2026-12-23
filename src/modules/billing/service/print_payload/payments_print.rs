@@ -8,11 +8,14 @@
 use std::collections::HashMap;
 
 use crate::clients::db::Db;
+use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::error::AppResult;
 use crate::core::utils::shop_local;
-use crate::domain::billing::{Invoice, PaymentRecord};
+use crate::domain::billing::{CreditNoteStatus, Invoice, PaymentRecord};
 use crate::modules::advances::service::{self as advances, AdvanceReceipt};
+use crate::modules::billing::repository::credit_notes;
 use chrono::{DateTime, Utc};
+use mongodb::bson::doc;
 use serde_json::{Value, json};
 
 /// One row of the printed list, before it becomes JSON.
@@ -23,6 +26,28 @@ struct PrintedPayment {
     method_label: String,
     amount_cents: i64,
     reference: Option<String>,
+}
+
+/// A return on the bill that was not voided: when, and how much it took off (signed).
+struct StandingReturn {
+    at: DateTime<Utc>,
+    cents: i64,
+}
+
+/// More returns than one bill can have.
+const RETURNS_MAX: u64 = 200;
+
+async fn standing_returns(db: &Db, invoice_key: &str) -> AppResult<Vec<StandingReturn>> {
+    let filter = doc! { "$and": [{ "invoice_key": invoice_key }] };
+    let (notes, _) = credit_notes::list_credit_notes(db, filter, 0, RETURNS_MAX).await?;
+    Ok(notes
+        .into_iter()
+        .filter(|note| note.status != CreditNoteStatus::Voided)
+        .map(|note| StandingReturn {
+            at: note.created_at.to_chrono(),
+            cents: note.refund_cash_cents + note.balance_reduction_cents,
+        })
+        .collect())
 }
 
 fn method_name(method: &str) -> String {
@@ -75,9 +100,11 @@ fn printed_payment(
 }
 
 /// The printed rows, oldest first. `balanceAfterCents` is what the bill still needed after
-/// that row (never below zero) and is `null` on a refund row, which says nothing about it.
+/// that row and the returns made by then (never below zero), and is `null` on a refund row, which
+/// says nothing about it.
 fn payment_lines(
     total_cents: i64,
+    returns: &[StandingReturn],
     payments: &[PaymentRecord],
     receipts: &HashMap<String, AdvanceReceipt>,
 ) -> Vec<Value> {
@@ -90,10 +117,18 @@ fn payment_lines(
     rows.iter()
         .map(|row| {
             let balance_after = if row.kind == "refund" {
+                paid_cents -= row.amount_cents;
                 Value::Null
             } else {
                 paid_cents += row.amount_cents;
-                json!((total_cents - paid_cents).max(0))
+                let returned_cents: i64 = returns
+                    .iter()
+                    .filter(|r| r.at <= row.at)
+                    .map(|r| r.cents)
+                    .sum();
+                let (_, balance) =
+                    invoice_paid_and_balance(true, total_cents, paid_cents, returned_cents);
+                json!(balance)
             };
             let moment = shop_local(row.at);
             json!({
@@ -121,7 +156,13 @@ pub(crate) async fn add_payments(
         .filter_map(|p| p.advance_key.clone())
         .collect();
     let receipts = advances::receipts_of_advances(db, &advance_keys).await?;
-    data["payments"] = Value::Array(payment_lines(invoice.total_cents, payments, &receipts));
+    let returns = standing_returns(db, &invoice.key).await?;
+    data["payments"] = Value::Array(payment_lines(
+        invoice.total_cents,
+        &returns,
+        payments,
+        &receipts,
+    ));
     Ok(())
 }
 
@@ -165,6 +206,7 @@ mod tests {
         )]);
         let lines = payment_lines(
             10_000,
+            &[],
             &[
                 row("pay_b", day9, 6_000, None),
                 row("pay_a", day9, 4_000, Some("adv_1")),
@@ -185,10 +227,38 @@ mod tests {
     #[test]
     fn a_refund_prints_positive_with_no_balance() {
         let at = Utc.with_ymd_and_hms(2026, 12, 2, 4, 30, 0).unwrap();
-        let lines = payment_lines(5_000, &[row("pay_r", at, -1_500, None)], &HashMap::new());
+        let lines = payment_lines(
+            5_000,
+            &[],
+            &[row("pay_r", at, -1_500, None)],
+            &HashMap::new(),
+        );
         assert_eq!(lines[0]["kind"], "refund");
         assert_eq!(lines[0]["amountCents"], 1_500);
         assert!(lines[0]["balanceAfterCents"].is_null());
+    }
+
+    #[test]
+    fn a_return_lowers_what_the_later_payments_leave_to_pay() {
+        let day1 = Utc.with_ymd_and_hms(2026, 12, 1, 4, 30, 0).unwrap();
+        let day2 = Utc.with_ymd_and_hms(2026, 12, 2, 4, 30, 0).unwrap();
+        let day3 = Utc.with_ymd_and_hms(2026, 12, 3, 4, 30, 0).unwrap();
+        let lines = payment_lines(
+            10_000,
+            &[StandingReturn {
+                at: day2,
+                cents: 3_000,
+            }],
+            &[
+                row("pay_a", day1, 2_000, None),
+                row("pay_r", day2, -2_000, None),
+                row("pay_b", day3, 7_000, None),
+            ],
+            &HashMap::new(),
+        );
+        assert_eq!(lines[0]["balanceAfterCents"], 8_000);
+        assert!(lines[1]["balanceAfterCents"].is_null());
+        assert_eq!(lines[2]["balanceAfterCents"], 0);
     }
 
     #[test]
@@ -205,6 +275,7 @@ mod tests {
         )]);
         let lines = payment_lines(
             9_000,
+            &[],
             &[
                 row("pay_a", at, 4_000, Some("adv_1")),
                 row("pay_b", at, 3_000, None),

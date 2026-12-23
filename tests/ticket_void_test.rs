@@ -216,7 +216,7 @@ impl Shop {
             "POST",
             "/api/repairs",
             Some(json!({
-                "customer": { "customerKey": self.customer },
+                "advance": null, "customer": { "customerKey": self.customer },
                 "deviceModel": "Galaxy A55",
                 "issueDescription": "Cracked screen",
                 "status": "ready",
@@ -235,7 +235,7 @@ impl Shop {
             "POST",
             "/api/print-jobs",
             Some(json!({
-                "customer": { "customerKey": self.customer },
+                "advance": null, "customer": { "customerKey": self.customer },
                 "jobType": "mug", "quantity": 2, "status": "ready",
                 "items": [{ "description": "Printed panel", "quantity": 2,
                     "warranty": { "coverage": { "kind": "none" } },

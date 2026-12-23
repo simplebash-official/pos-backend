@@ -29,7 +29,7 @@ async fn repair(shop: &Shop<'_>, customer: &str, price: i64, cost: i64) -> Value
         "POST",
         "/api/repairs",
         Some(json!({
-            "customer": { "customerKey": customer },
+            "advance": null, "customer": { "customerKey": customer },
             "deviceModel": "Phone", "issueDescription": "Broken", "status": "ready",
             "items": [{ "description": "Fix", "laborCents": price, "laborCostCents": cost,
                         "warranty": no_cover() }],
@@ -43,7 +43,7 @@ async fn print_job(shop: &Shop<'_>, customer: &str, status: &str, price: i64, co
         "POST",
         "/api/print-jobs",
         Some(json!({
-            "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 1,
+            "advance": null, "customer": { "customerKey": customer }, "jobType": "mug", "quantity": 1,
             "status": status,
             "items": [{
                 "description": "Mug", "quantity": 1, "warranty": no_cover(),
