@@ -51,6 +51,17 @@ fn json_text_redaction_checks_whole_keys() {
 }
 
 #[test]
+fn a_manager_pin_is_masked_however_the_key_is_spelled() {
+    for key in ["managerPin", "newPin", "currentPin", "pin", "manager_pin"] {
+        let mut v = json!({ key: "4821" });
+        redact_value(&mut v);
+        assert_eq!(v[key], REDACTED, "{key} in a parsed body");
+        let out = redact_json_text(&format!(r#"{{"{key}":"4821"}}"#));
+        assert!(!out.contains("4821"), "{key} in a body scrubbed as text");
+    }
+}
+
+#[test]
 fn body_for_log_redacts_and_caps() {
     let body = br#"{"email":"a@b.c","password":"p"}"#;
     let out = body_for_log(body, 1024);

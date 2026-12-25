@@ -18,16 +18,10 @@ use sha2::{Digest, Sha256};
 /// How long an `in_progress` record blocks a retry with the same key before
 /// this middleware treats it as abandoned and lets a new attempt take over.
 ///
-/// The normal cleanup path (delete-on-5xx, a few lines below) only runs when
-/// `next.run()` actually returns a `Response` — a client disconnecting
-/// mid-request (exactly the scenario the frontend's offline outbox is built
-/// around: a cashier's connection drops mid-checkout, and the same
-/// `Idempotency-Key` is retried once it returns) or the handler task dying
-/// outright never produces one, so without this escape hatch the record
-/// blocks every future retry with a 409 forever — the offline engine never
-/// mints a new key for the same queued operation. 30s is comfortably longer
-/// than `complete_sale`'s several sequential Mongo writes, the slowest
-/// request this middleware guards.
+/// A caller that hangs up does not leave one behind (`finish_writes` runs the request to its end);
+/// the server itself stopping mid-request does, and without this escape hatch that record would
+/// answer every retry with a 409 forever. 30s is comfortably longer than `complete_sale`'s several
+/// sequential Mongo writes, the slowest request this middleware guards.
 const IN_PROGRESS_STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
 fn compute_request_hash(method: &Method, uri: &str, body: &[u8]) -> String {

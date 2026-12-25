@@ -55,6 +55,8 @@ const RAW_TYPES_ALLOWED: &[&str] = &[
     "src/modules/billing/migration/credit_note_customers_migration.rs",
     // Every lookup of one record from another is narrowed to its shop (`in_shop`).
     "src/modules/billing/migration/job_cost_history_migration.rs",
+    // Only finds which shops have returns; every record is read through that shop's own handle.
+    "src/modules/billing/migration/return_balance_repair.rs",
     "src/modules/customers/migration/ticket_customers_migration.rs",
     "src/modules/repairs/migration/repair_migration.rs",
     "src/modules/warranties/migration/warranty_migration.rs",

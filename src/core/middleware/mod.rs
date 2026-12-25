@@ -4,6 +4,7 @@
 //! `auth::AdminUser` (must additionally carry `role: Role::Admin`).
 
 pub mod auth;
+pub mod finish_writes;
 pub mod idempotency;
 pub mod platform_jwt;
 pub mod sync_headers;

@@ -185,6 +185,19 @@ fn validate_sale_request(body: &CreateSaleRequest) -> AppResult<()> {
     Ok(())
 }
 
+/// The till charges the customer the total it showed. A job re-priced since the till read it comes to
+/// another total here, so the sale is refused before anything is written.
+fn check_expected_total(body: &CreateSaleRequest, total_cents: i64) -> AppResult<()> {
+    match body.expected_total_cents {
+        Some(expected) if expected != total_cents => Err(AppError::conflict_with_details(
+            "SALE_TOTAL_CHANGED",
+            "The total of this sale has changed since it was shown",
+            serde_json::json!({ "expectedTotalCents": expected, "totalCents": total_cents }),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// A bill whose total is 0 is given away: it is recorded as cash, not on credit, with no money
 /// handed over and no card or split details.
 fn check_free_sale(body: &CreateSaleRequest, total_cents: i64) -> AppResult<()> {
@@ -237,6 +250,21 @@ fn check_advance_method(
     } else if covers_everything {
         return Err(AppError::validation(
             "The advances cover the whole bill: send it as paid by advance",
+        ));
+    }
+    Ok(())
+}
+
+/// A cash sale is recorded as paid in full, so an amount received that does not cover what is left
+/// to pay is refused. A caller that names no amount took the exact cash.
+fn check_cash_received(body: &CreateSaleRequest, payable_cents: i64) -> AppResult<()> {
+    let payment = &body.payment;
+    let is_short = payment
+        .amount_received_cents
+        .is_some_and(|received| received < payable_cents);
+    if payment.payment_method == "cash" && !payment.is_credit && is_short {
+        return Err(AppError::validation(
+            "The cash received is less than the amount to pay",
         ));
     }
     Ok(())
@@ -672,6 +700,7 @@ pub async fn complete_sale(
         // subtotal/discount/total/change are calculated via the authoritative calculation engine.
         let (subtotal_cents, discount_type, discount_value, discount_cents, total_cents) =
             calculations::compute_sale_totals(&resolved_items, body.pricing_adjustments.as_ref());
+        check_expected_total(&body, total_cents)?;
         check_free_sale(&body, total_cents)?;
 
         let applied_advances = advance_application::resolve(
@@ -685,6 +714,7 @@ pub async fn complete_sale(
         // What is left once the advances have paid their part: the rest of the sale works on it.
         let payable_cents = total_cents - advance_cents;
         check_advance_method(&body, advance_cents, payable_cents)?;
+        check_cash_received(&body, payable_cents)?;
         let change_due_cents =
             calculations::compute_change_due(body.payment.amount_received_cents, payable_cents);
 

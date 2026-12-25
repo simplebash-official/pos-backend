@@ -354,3 +354,95 @@ async fn an_unauthenticated_request_never_touches_the_idempotency_store() {
         "anonymous request left a record: {stored:?}"
     );
 }
+
+/// The till gives up on a slow reply after a few seconds and closes the connection. The write it
+/// asked for must still run to its end and store its answer, so that asking again with the same
+/// key returns that answer instead of doing the work a second time.
+#[tokio::test]
+async fn a_write_runs_to_its_end_after_the_caller_hangs_up() {
+    let app = common::spawn_app_sqlite().await;
+    let token = common::mint_token(&app.config, Some(Role::Admin), &[]);
+    let idem_key = format!("idem-hangup-{}", Uuid::new_v4());
+    let reserve = || {
+        send_with_headers(
+            &app.router,
+            &token,
+            "POST",
+            "/api/sequences/repair/reserve",
+            Some(serde_json::json!({ "blockSize": 10 })),
+            vec![("idempotency-key", &idem_key)],
+        )
+    };
+
+    {
+        let mut first = Box::pin(reserve());
+        assert!(
+            futures_util::poll!(first.as_mut()).is_pending(),
+            "the first request must still be running when its caller hangs up"
+        );
+        // Dropped here, as the server drops a request whose connection closed.
+    }
+
+    let mut is_stored = false;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        is_stored = sqlx::query("SELECT 1 FROM idempotency_keys WHERE key = $1 AND status = $2")
+            .bind(&idem_key)
+            .bind("completed")
+            .fetch_optional(app.db_handle.sqlite())
+            .await
+            .expect("the idempotency table can be read")
+            .is_some();
+        if is_stored {
+            break;
+        }
+    }
+    assert!(
+        is_stored,
+        "the first request must finish and store its answer"
+    );
+    let (status, headers, json) = reserve().await;
+    assert_eq!(status, StatusCode::OK, "asked again: {json}");
+    assert!(
+        headers.contains_key("idempotency-replayed"),
+        "the second request must get the first one's answer, not run again: {json}"
+    );
+}
+
+/// The desktop app's pages and its server have different addresses, so its browser hides any
+/// answer without the CORS header. An answer given before the request reaches a handler (a stored
+/// one, or a refused token) needs the header as much as the first one does.
+#[tokio::test]
+async fn answers_given_before_the_handler_can_be_read_across_origins() {
+    let app = common::spawn_app_sqlite().await;
+    let token = common::mint_token(&app.config, Some(Role::Admin), &[]);
+    let idem_key = format!("idem-cors-{}", Uuid::new_v4());
+    let reserve = |token: String| {
+        let headers = vec![
+            ("idempotency-key", idem_key.as_str()),
+            ("origin", "http://till.test"),
+        ];
+        let body = serde_json::json!({ "blockSize": 10 });
+        let uri = "/api/sequences/repair/reserve";
+        let router = &app.router;
+        async move { send_with_headers(router, &token, "POST", uri, Some(body), headers).await }
+    };
+
+    let first = reserve(token.clone()).await;
+    let replayed = reserve(token).await;
+    let refused = reserve("not-a-token".to_owned()).await;
+
+    assert!(replayed.1.contains_key("idempotency-replayed"));
+    assert_eq!(refused.0, StatusCode::UNAUTHORIZED, "{}", refused.2);
+    for (answer, (_, headers, _)) in [
+        ("first", first),
+        ("replayed", replayed),
+        ("refused", refused),
+    ] {
+        assert_eq!(
+            headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+            Some(&header::HeaderValue::from_static("http://till.test")),
+            "the {answer} answer"
+        );
+    }
+}
