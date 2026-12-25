@@ -56,15 +56,44 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      # Only the dependencies are saved to the cache. Our own compiled code changes with every
+      # commit, so saving it cost about two minutes per deploy and was never reused.
+      - name: Build and cache the dependencies
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: deps
+          platforms: linux/amd64
+          provenance: false
+          outputs: type=cacheonly
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # Continues from the step above: same builder, so its layers are already there.
+      - name: Build and push the image
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
           provenance: false
           push: true
           tags: ${{ env.IMAGE }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # Shows where the compile time goes. A failure here must not stop a deploy.
+      - name: Export the build timing report
+        continue-on-error: true
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: timings
+          platforms: linux/amd64
+          provenance: false
+          outputs: type=local,dest=build-timings
+      - name: Upload the build timing report
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-timings
+          path: build-timings
+          retention-days: 14
 
   deploy:
     needs: build

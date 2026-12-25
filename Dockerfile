@@ -21,17 +21,22 @@ COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
 # ------------------------------------------------------------------------------
-# Stage 3: Builder (cooks dependencies and compiles release binary)
+# Stage 3: Dependencies (the only expensive layers worth caching, see deploy.yml)
 # ------------------------------------------------------------------------------
-FROM chef AS builder
+FROM chef AS deps
 
 # Cook dependencies from recipe — cached across builds unless Cargo.lock/toml changes
 COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --recipe-path recipe.json
 
+# ------------------------------------------------------------------------------
+# Stage 4: Builder (compiles the release binaries)
+# ------------------------------------------------------------------------------
+FROM deps AS builder
+
 # Copy application source and build release binaries
 COPY . .
-RUN cargo build --release && \
+RUN cargo build --release --timings && \
     strip target/release/simplebash_pos_backend && \
     mkdir -p target/release/bins && \
     for src in src/bin/*.rs; do \
@@ -43,7 +48,14 @@ RUN cargo build --release && \
     done
 
 # ------------------------------------------------------------------------------
-# Stage 4: Minimal Runtime Image
+# Stage 5: Build timing report (only built on request: `--target timings`)
+# ------------------------------------------------------------------------------
+FROM scratch AS timings
+
+COPY --from=builder /app/target/cargo-timings/cargo-timing.html /
+
+# ------------------------------------------------------------------------------
+# Stage 6: Minimal Runtime Image
 # ------------------------------------------------------------------------------
 FROM debian:bookworm-slim AS runner
 
