@@ -22,7 +22,7 @@ pub struct IdempotencyDocument {
     /// Raw response body string of cached response, once completed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_body: Option<String>,
-    /// Timestamp when idempotency record was created.
+    /// Timestamp when idempotency record was created, renewed while its request is still running.
     pub created_at: BsonDateTime,
 }
 

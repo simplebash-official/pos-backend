@@ -1,6 +1,7 @@
 use super::middleware_idempotency::IdempotencyDocument;
 use super::middleware_idempotency::MAX_IDEMPOTENT_BODY_BYTES;
 use crate::app::AppState;
+use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::AppError;
 use crate::core::middleware::auth::verify_bearer;
@@ -14,15 +15,76 @@ use axum::response::{IntoResponse, Response};
 use mongodb::bson::{DateTime as BsonDateTime, doc};
 
 use sha2::{Digest, Sha256};
+use tokio::task::JoinHandle;
 
-/// How long an `in_progress` record blocks a retry with the same key before
+/// How long an `in_progress` record that nothing renews blocks a retry with the same key before
 /// this middleware treats it as abandoned and lets a new attempt take over.
 ///
-/// A caller that hangs up does not leave one behind (`finish_writes` runs the request to its end);
-/// the server itself stopping mid-request does, and without this escape hatch that record would
-/// answer every retry with a 409 forever. 30s is comfortably longer than `complete_sale`'s several
-/// sequential Mongo writes, the slowest request this middleware guards.
+/// A request still being handled renews its record ([`Renewal`]), however long it takes, and a
+/// caller that hangs up does not stop it (`finish_writes`). Only the server itself stopping
+/// mid-request leaves a record to age; without this escape hatch it would answer every retry with a
+/// 409 forever.
 const IN_PROGRESS_STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How often a request still being handled renews its record, well inside the window above.
+const RENEW_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Renews an `in_progress` record until dropped, so that a slow request (a big import) never looks
+/// abandoned and is run a second time.
+struct Renewal(JoinHandle<()>);
+
+impl Renewal {
+    fn start(db: &Db, key: String, user_id: String) -> Self {
+        // A task of its own: inside the request's future, a renewal waiting for a database lock
+        // the handler holds would stop the handler that has to release it.
+        let task = match db {
+            Db::Mongo(mongo_db) => {
+                // Taken here, where the caller's tenant is in scope.
+                let collection = mongo_db.collection::<IdempotencyDocument>("idempotency_keys");
+                tokio::spawn(async move {
+                    loop {
+                        tokio::time::sleep(RENEW_EVERY).await;
+                        if let Err(err) = collection
+                            .update_one(
+                                doc! { "key": &key, "user_id": &user_id, "status": "in_progress" },
+                                doc! { "$set": { "created_at": BsonDateTime::now() } },
+                            )
+                            .await
+                        {
+                            tracing::warn!(%err, "an idempotency record could not be renewed");
+                        }
+                    }
+                })
+            }
+            Db::Sqlite(pool) => {
+                let pool = pool.clone();
+                tokio::spawn(async move {
+                    loop {
+                        tokio::time::sleep(RENEW_EVERY).await;
+                        if let Err(err) = sqlx::query(
+                            "UPDATE idempotency_keys SET created_at = $3 WHERE key = $1 AND user_id = $2 AND status = 'in_progress'",
+                        )
+                        .bind(&key)
+                        .bind(&user_id)
+                        .bind(crate::clients::sqlite::now_utc_iso())
+                        .execute(&pool)
+                        .await
+                        {
+                            tracing::warn!(%err, "an idempotency record could not be renewed");
+                        }
+                    }
+                })
+            }
+        };
+        Self(task)
+    }
+}
+
+impl Drop for Renewal {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 fn compute_request_hash(method: &Method, uri: &str, body: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -348,6 +410,7 @@ pub async fn handle_idempotency(
         }
     }
 
+    let _renewal = Renewal::start(&state.db, key.clone(), user_id.clone());
     let new_request = Request::from_parts(parts, Body::from(body_bytes));
     let response = next.run(new_request).await;
     let status = response.status();

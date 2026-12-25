@@ -1,11 +1,21 @@
 mod common;
 
+use axum::Router;
 use axum::body::Body;
-
 use axum::http::{Request, StatusCode, header};
-use mongodb::bson::DateTime as BsonDateTime;
-use simplebash_pos_backend::core::middleware::idempotency::IdempotencyDocument;
+use axum::middleware;
+use axum::routing::post;
+use mongodb::bson::{DateTime as BsonDateTime, doc};
+use simplebash_pos_backend::app::AppState;
+use simplebash_pos_backend::clients::document_server::DocumentServerClient;
+use simplebash_pos_backend::core::middleware::idempotency::{
+    IdempotencyDocument, handle_idempotency,
+};
 use simplebash_pos_backend::domain::users::Role;
+use simplebash_pos_backend::modules::reports::engine::AnalyticsEngine;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -445,4 +455,89 @@ async fn answers_given_before_the_handler_can_be_read_across_origins() {
             "the {answer} answer"
         );
     }
+}
+
+/// A save slower than the staleness window (a big import) is still running, not abandoned: asking
+/// again with its key must not start it a second time. `age_record` makes the stored record look
+/// old, so that the test need not take half a minute.
+async fn assert_a_running_request_is_never_taken_over(
+    app: common::TestApp,
+    age_record: impl AsyncFnOnce(&common::TestApp, &str),
+) {
+    let token = common::mint_token(&app.config, Some(Role::Admin), &[]);
+    let idem_key = format!("idem-slow-{}", Uuid::new_v4());
+    let runs = Arc::new(AtomicUsize::new(0));
+    let state = AppState {
+        config: app.config.clone(),
+        db: app.db_handle.clone(),
+        document_server: Arc::new(DocumentServerClient::new(
+            app.config.document_server_url.clone(),
+            app.config.document_server_api_key.clone(),
+        )),
+        reports_engine: Arc::new(AnalyticsEngine::new(app.db_handle.clone())),
+    };
+    let counted = runs.clone();
+    let router = Router::new()
+        .route(
+            "/api/slow",
+            post(move || async move {
+                counted.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_secs(9)).await;
+                "done"
+            }),
+        )
+        .layer(middleware::from_fn_with_state(state, handle_idempotency));
+    let send = || {
+        send_with_headers(
+            &router,
+            &token,
+            "POST",
+            "/api/slow",
+            None,
+            vec![("idempotency-key", &idem_key)],
+        )
+    };
+
+    let ask_again = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        age_record(&app, &idem_key).await;
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        send().await
+    };
+    let ((first, _, _), (second, _, json)) = tokio::join!(send(), ask_again);
+
+    assert_eq!(first, StatusCode::OK);
+    assert_eq!(second, StatusCode::CONFLICT, "asked while running: {json}");
+    assert_eq!(json["code"], "IDEMPOTENCY_IN_PROGRESS");
+    assert_eq!(runs.load(Ordering::SeqCst), 1, "the save ran twice");
+}
+
+#[tokio::test]
+async fn a_slow_request_is_not_taken_over_on_sqlite() {
+    let app = common::spawn_app_sqlite().await;
+    assert_a_running_request_is_never_taken_over(app, async |app, key| {
+        sqlx::query("UPDATE idempotency_keys SET created_at = $2 WHERE key = $1")
+            .bind(key)
+            .bind("2000-01-01T00:00:00.000Z")
+            .execute(app.db_handle.sqlite())
+            .await
+            .expect("the record can be aged");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_slow_request_is_not_taken_over_on_mongo() {
+    let app = common::spawn_app().await;
+    assert_a_running_request_is_never_taken_over(app, async |app, key| {
+        app.mongo()
+            .collection::<IdempotencyDocument>("idempotency_keys")
+            .update_one(
+                doc! { "key": key },
+                doc! { "$set": { "created_at": BsonDateTime::from_millis(0) } },
+            )
+            .await
+            .expect("the record can be aged");
+    })
+    .await;
 }

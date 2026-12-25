@@ -243,8 +243,9 @@ impl RegisterSessionDocument {
     }
 
     #[must_use]
-    /// Converts the stored document into the type the API returns.
-    pub fn into_register_session(self) -> RegisterSession {
+    /// Converts the stored document into the type the API returns. The repayments figure is not
+    /// stored; `service::session::present` works it out.
+    pub fn into_register_session(self, credit_repayments_cents: i64) -> RegisterSession {
         let expected_cash = self
             .expected_cash_cents
             .unwrap_or_else(|| self.calculate_expected_cash());
@@ -292,6 +293,7 @@ impl RegisterSessionDocument {
             total_card_sales_cents: self.total_card_sales_cents,
             total_online_sales_cents: self.total_online_sales_cents,
             total_credit_sales_cents: self.total_credit_sales_cents,
+            credit_repayments_cents,
             total_cash_refunds_cents: self.total_cash_refunds_cents,
             total_cash_advances_cents: self.total_cash_advances_cents,
             total_cash_advance_refunds_cents: self.total_cash_advance_refunds_cents,

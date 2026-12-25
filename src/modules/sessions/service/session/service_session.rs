@@ -1,4 +1,6 @@
 use super::super::movement;
+use super::present::present;
+use super::present::present_all;
 use crate::clients::db::Db;
 use crate::clients::uow::Unit;
 use crate::core::constants::codes;
@@ -103,7 +105,7 @@ pub async fn cancel_close(db: &Db, session_key: &str) -> AppResult<RegisterSessi
         })?;
 
     match session.status {
-        SessionStatus::Open | SessionStatus::Reopened => return Ok(session.into_register_session()),
+        SessionStatus::Open | SessionStatus::Reopened => return present(db, session).await,
         SessionStatus::Closed => {
             return Err(AppError::conflict(
                 codes::SESSION_ALREADY_CLOSED,
@@ -134,7 +136,7 @@ pub async fn cancel_close(db: &Db, session_key: &str) -> AppResult<RegisterSessi
             )
         })?;
 
-    Ok(updated.into_register_session())
+    present(db, updated).await
 }
 
 /// Closes the session.
@@ -259,7 +261,7 @@ pub async fn close_session(
     .await?;
     tx.commit().await?;
 
-    Ok(updated.into_register_session())
+    present(db, updated).await
 }
 
 /// Records a shift's cash variance as a cash movement to a named recipient.
@@ -399,10 +401,7 @@ pub async fn get_active_sessions_summary(db: &Db) -> AppResult<ActiveSessionsSum
     let drawer_states = drawer::list_drawer_states(db).await?;
     let drawer_balance_total_cents = drawer_states.iter().map(|s| s.current_balance_cents).sum();
     Ok(ActiveSessionsSummaryResponse {
-        active_sessions: docs
-            .into_iter()
-            .map(RegisterSessionDocument::into_register_session)
-            .collect(),
+        active_sessions: present_all(db, docs).await?,
         drawer_balance_total_cents,
     })
 }
@@ -413,7 +412,10 @@ pub async fn get_active_session_for_cashier(
     cashier_id: &str,
 ) -> AppResult<Option<RegisterSession>> {
     let session = resolve_active_session(db, cashier_id).await?;
-    Ok(session.map(RegisterSessionDocument::into_register_session))
+    match session {
+        Some(session) => Ok(Some(present(db, session).await?)),
+        None => Ok(None),
+    }
 }
 
 /// Returns the session.
@@ -423,7 +425,7 @@ pub async fn get_session(db: &Db, key: &str) -> AppResult<RegisterSession> {
         .ok_or_else(|| {
             AppError::not_found_with_code("Register session not found", codes::SESSION_NOT_FOUND)
         })?;
-    Ok(session.into_register_session())
+    present(db, session).await
 }
 
 /// Lists the sessions.
@@ -433,10 +435,7 @@ pub async fn list_sessions(db: &Db, query: SessionListQuery) -> AppResult<Sessio
     let (docs, total) = sessions::list_sessions(db, &query).await?;
     let total_pages = total.div_ceil(limit);
 
-    let sessions = docs
-        .into_iter()
-        .map(RegisterSessionDocument::into_register_session)
-        .collect();
+    let sessions = present_all(db, docs).await?;
 
     Ok(SessionListResponse {
         sessions,
@@ -630,7 +629,7 @@ pub async fn open_session(
     .await?;
     tx.commit().await?;
 
-    Ok(inserted.into_register_session())
+    present(db, inserted).await
 }
 
 /// Reopens the session.
@@ -742,7 +741,7 @@ pub async fn reopen_session(
     .await?;
     tx.commit().await?;
 
-    Ok(updated.into_register_session())
+    present(db, updated).await
 }
 
 /// Resolves the active session for `cashier_id`: their own in `Personal` mode, or the shop's in `SharedShop` mode.
@@ -840,5 +839,5 @@ pub async fn submit_blind_count(
             )
         })?;
 
-    Ok(updated.into_register_session())
+    present(db, updated).await
 }

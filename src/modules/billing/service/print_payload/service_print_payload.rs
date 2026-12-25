@@ -377,6 +377,7 @@ pub(crate) fn build_z_report_data(report: &ZReportResponse, shop: &Value) -> Val
         "grossSalesCents": report.gross_sales_cents,
         "returnsCents": report.returns_cents,
         "netSalesCents": report.net_sales_cents,
+        "creditRepaymentsCents": report.session.credit_repayments_cents,
         "discountCents": report.discount_cents,
         "totalInvoicesCount": report.total_invoices_count,
         "paymentMethods": payment_methods,
