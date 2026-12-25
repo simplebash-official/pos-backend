@@ -13,6 +13,7 @@ use simplebash_pos_backend::core::middleware::idempotency::{
 };
 use simplebash_pos_backend::domain::users::Role;
 use simplebash_pos_backend::modules::reports::engine::AnalyticsEngine;
+use std::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -385,7 +386,7 @@ async fn a_write_runs_to_its_end_after_the_caller_hangs_up() {
     };
 
     {
-        let mut first = Box::pin(reserve());
+        let mut first = pin::pin!(reserve());
         assert!(
             futures_util::poll!(first.as_mut()).is_pending(),
             "the first request must still be running when its caller hangs up"
