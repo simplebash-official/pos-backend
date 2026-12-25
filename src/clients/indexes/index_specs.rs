@@ -39,6 +39,10 @@ const SYNC_BATCH_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// it within moments; the slack only covers a consumer outage.
 const SYNC_TOMBSTONE_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+/// How long the heartbeat of a tab that never said goodbye is kept. Far longer than the online
+/// window; it only has to stop the collection growing.
+const WEB_PRESENCE_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Collects the specs, applying the tenant prefix in multi-tenant mode.
 #[derive(Debug)]
 pub(super) struct Specs {
@@ -761,6 +765,21 @@ pub fn index_specs(tenant_mode: TenantMode) -> Vec<IndexSpec> {
             doc! { "detected_at": 1 },
             false,
         );
+        // Browser tabs with the POS open (modules::presence); one document per tab.
+        specs.add(
+            "web_presence",
+            "web_presence_tab_unique",
+            doc! { "tab_id": 1 },
+            true,
+        );
+        // Serves the cross-shop "seen since" read and removes tabs that vanished.
+        specs.add_untenanted(IndexSpec {
+            collection: "web_presence",
+            name: "web_presence_ttl".to_string(),
+            keys: doc! { "last_seen_at": 1 },
+            unique: false,
+            ttl: Some(WEB_PRESENCE_RETENTION),
+        });
     }
 
     specs.out

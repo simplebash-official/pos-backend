@@ -96,6 +96,7 @@ pub fn build_router(state: AppState) -> Router {
     //                                 operator console (suspend a shop, read usage, designs in use, users, logins, activities); same secret
     //   POST /api/internal/tenants/{tenant_id}/notifications
     //                                 a trusted internal service sends a shop a notice; same secret
+    //   GET  /api/internal/presence   operator console: which shops are online now; same secret
     //   GET  /docs, /api-docs/openapi.json   Swagger UI
     //   GET  /api/{inventory,billing,reports}
     //                                 static module-status stubs
@@ -303,9 +304,14 @@ pub fn build_router(state: AppState) -> Router {
             modules::notifications::routes::router(),
         )
         .nest(
+            &format!("/{}", mod_names::PRESENCE),
+            modules::presence::routes::router(),
+        )
+        .nest(
             "/internal",
             modules::tenants::routes::router()
-                .merge(modules::notifications::routes::internal_router()),
+                .merge(modules::notifications::routes::internal_router())
+                .merge(modules::presence::routes::internal_router()),
         );
 
     let (router, openapi) = OpenApiRouter::<AppState>::with_openapi(ApiDoc::openapi())

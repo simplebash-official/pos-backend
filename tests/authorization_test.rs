@@ -83,6 +83,8 @@ const PUBLIC_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/internal/tenants/{tenant_id}/activities"),
     // A trusted internal service sends a shop a notice; same secret.
     ("POST", "/api/internal/tenants/{tenant_id}/notifications"),
+    // The operator console reads which shops are online now; same secret.
+    ("GET", "/api/internal/presence"),
 ];
 
 async fn build_test_app() -> axum::Router {

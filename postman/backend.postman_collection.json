@@ -10079,6 +10079,65 @@
       ]
     },
     {
+      "name": "Presence",
+      "description": "Heartbeats of browser tabs with the POS open (multi-shop cloud only). Read by the admin console's \"Online now\".",
+      "item": [
+        {
+          "name": "Heartbeat",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tabId\": \"3f0c1b52-6a0e-4a53-9f0e-2b6d6c1f7a10\",\n  \"visible\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/presence",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "presence"
+              ]
+            },
+            "description": "Says the caller has the POS open in this tab. 204. Any signed-in web user; a device token is 403 WEB_SESSION_REQUIRED; 404 PRESENCE_DISABLED outside the cloud."
+          },
+          "response": []
+        },
+        {
+          "name": "Leave",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/presence/3f0c1b52-6a0e-4a53-9f0e-2b6d6c1f7a10",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "presence",
+                "3f0c1b52-6a0e-4a53-9f0e-2b6d6c1f7a10"
+              ]
+            },
+            "description": "Says the tab closed or signed out. 204, also when it is already gone. Only ever removes a tab of the caller's own shop."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Internal",
       "description": "Server-to-server endpoints (identity service and the admin console). Not for browsers: authenticated by a shared secret, and nginx refuses to forward /api/internal/ from the internet.",
       "item": [
@@ -10466,6 +10525,35 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Online Shops (admin console)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Provision-Secret",
+                "value": "{{provisionSecret}}",
+                "description": "Must equal the backend's PROVISION_SECRET (404 when TENANT_MODE is not multi or no secret is set)."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/internal/presence",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "internal",
+                "presence"
+              ]
+            },
+            "description": "Every shop with someone online now: web users (on screen or in the background) and desktops heard from within `onlineWindowSecs`. A shop that is not listed is offline."
           },
           "response": []
         }

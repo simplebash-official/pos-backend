@@ -105,6 +105,9 @@ fn multi_tenant_indexes_lead_with_tenant_id_except_ttl_and_platform() {
             "sync_tombstones" if spec.ttl.is_some() => {
                 assert_eq!(spec.keys, doc! { "deleted_at": 1 })
             }
+            "web_presence" if spec.ttl.is_some() => {
+                assert_eq!(spec.keys, doc! { "last_seen_at": 1 })
+            }
             _ => {
                 assert_eq!(
                     spec.keys.keys().next().map(String::as_str),

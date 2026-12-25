@@ -41,6 +41,12 @@ pub(crate) async fn find_tenant_by_key(db: &Db, key: &str) -> AppResult<Option<T
     Ok(directory(db)?.find_one(doc! { "key": key }).await?)
 }
 
+/// The tenants among `keys` that are in the platform directory, in no particular order.
+pub(crate) async fn find_tenants_by_keys(db: &Db, keys: &[&str]) -> AppResult<Vec<TenantDocument>> {
+    let cursor = directory(db)?.find(doc! { "key": { "$in": keys } }).await?;
+    Ok(cursor.try_collect().await?)
+}
+
 /// Lists every tenant in the platform directory in creation order.
 pub(crate) async fn list_all_tenants(db: &Db) -> AppResult<Vec<TenantDocument>> {
     let cursor = directory(db)?

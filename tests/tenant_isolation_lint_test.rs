@@ -28,6 +28,9 @@ const UNSCOPED_ALLOWED: &[&str] = &[
     // The realtime watcher reads every tenant's change-log inserts (read-only)
     // and hands each event only to subscribers of that row's own `tenant_id`.
     "src/modules/sync/live/",
+    // The operator's "Online now" (behind the provisioning secret) reads every shop's recent
+    // heartbeats and device syncs; heartbeats are written through the tenant's own handle.
+    "src/modules/presence/repository/",
 ];
 
 /// A collection that is never tenant-filtered (`platform_collection`).

@@ -9,6 +9,10 @@ pub const ADMIN_REQUIRED: &str = "ADMIN_REQUIRED";
 pub const INTERNAL_SERVER_ERROR: &str = "INTERNAL_SERVER_ERROR";
 pub const SETUP_ALREADY_COMPLETED: &str = "SETUP_ALREADY_COMPLETED";
 pub const TENANT_NOT_FOUND: &str = "TENANT_NOT_FOUND";
+/// Only the multi-tenant cloud keeps track of who has the POS open.
+pub const PRESENCE_DISABLED: &str = "PRESENCE_DISABLED";
+/// The route is for people signed in to the web POS, not for a desktop's device token.
+pub const WEB_SESSION_REQUIRED: &str = "WEB_SESSION_REQUIRED";
 /// The shop's owner account was switched off by an operator (set via `PUT /api/internal/tenants/{id}/status`).
 pub const ACCOUNT_SUSPENDED: &str = "ACCOUNT_SUSPENDED";
 pub const SHOP_CODE_ALREADY_EXISTS: &str = "SHOP_CODE_ALREADY_EXISTS";
