@@ -321,7 +321,7 @@
                 "sales"
               ]
             },
-            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
+            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `expectedTotalCents` (optional) is the total the till showed the customer: a sale the server works out to another total is refused with 409 `SALE_TOTAL_CHANGED` (`details {expectedTotalCents, totalCents}`) before any write. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, or a cash sale whose `amountReceivedCents` is less than what is left to pay (leave it out for exact cash), 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
           },
           "response": []
         },
@@ -422,7 +422,7 @@
                 "sales"
               ]
             },
-            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
+            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, or a cash sale whose `amountReceivedCents` is less than what is left to pay (leave it out for exact cash), 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
           },
           "response": []
         },
@@ -10079,6 +10079,65 @@
       ]
     },
     {
+      "name": "Presence",
+      "description": "Heartbeats of browser tabs with the POS open (multi-shop cloud only). Read by the admin console's \"Online now\".",
+      "item": [
+        {
+          "name": "Heartbeat",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tabId\": \"3f0c1b52-6a0e-4a53-9f0e-2b6d6c1f7a10\",\n  \"visible\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/presence",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "presence"
+              ]
+            },
+            "description": "Says the caller has the POS open in this tab. 204. Any signed-in web user; a device token is 403 WEB_SESSION_REQUIRED; 404 PRESENCE_DISABLED outside the cloud."
+          },
+          "response": []
+        },
+        {
+          "name": "Leave",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/presence/3f0c1b52-6a0e-4a53-9f0e-2b6d6c1f7a10",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "presence",
+                "3f0c1b52-6a0e-4a53-9f0e-2b6d6c1f7a10"
+              ]
+            },
+            "description": "Says the tab closed or signed out. 204, also when it is already gone. Only ever removes a tab of the caller's own shop."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Internal",
       "description": "Server-to-server endpoints (identity service and the admin console). Not for browsers: authenticated by a shared secret, and nginx refuses to forward /api/internal/ from the internet.",
       "item": [
@@ -10466,6 +10525,35 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Online Shops (admin console)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Provision-Secret",
+                "value": "{{provisionSecret}}",
+                "description": "Must equal the backend's PROVISION_SECRET (404 when TENANT_MODE is not multi or no secret is set)."
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/internal/presence",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "internal",
+                "presence"
+              ]
+            },
+            "description": "Every shop with someone online now: web users (on screen or in the background) and desktops heard from within `onlineWindowSecs`. A shop that is not listed is offline."
           },
           "response": []
         }

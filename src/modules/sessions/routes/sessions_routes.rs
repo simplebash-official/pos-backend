@@ -236,7 +236,7 @@ pub(super) async fn get_current_session(
 
     let terminal_id = query.terminal_id.as_deref().or(device_id.0.as_deref());
     let policy = service::current_shift_policy(&state.db).await?;
-    let session = service::resolve_active_session(&state.db, &current_user.user_id)
+    let active = service::resolve_active_session(&state.db, &current_user.user_id)
         .await?
         // In Personal mode with `allowStaffMultiDeviceSessions = false`, Staff work from one
         // machine: their shift is not shown on any other terminal. When multi-device is enabled
@@ -245,8 +245,11 @@ pub(super) async fn get_current_session(
             policy.allows_staff_multi_device()
                 || current_user.role != Some(Role::Staff)
                 || Some(s.terminal_id.as_str()) == terminal_id
-        })
-        .map(|s| s.into_register_session());
+        });
+    let session = match active {
+        Some(active) => Some(service::present(&state.db, active).await?),
+        None => None,
+    };
 
     Ok(Json(ApiResponse::success(
         session,

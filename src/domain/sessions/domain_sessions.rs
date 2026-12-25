@@ -421,6 +421,10 @@ pub struct RegisterSession {
     pub total_card_sales_cents: i64,
     pub total_online_sales_cents: i64,
     pub total_credit_sales_cents: i64,
+    /// Money taken this shift against bills already made. It is inside the cash, card and online
+    /// totals, and the bill was counted as a sale when it was made, so sales are those totals plus
+    /// credit, less this. Worked out on every read, never stored.
+    pub credit_repayments_cents: i64,
     pub total_cash_refunds_cents: i64,
     pub total_cash_advances_cents: i64,
     pub total_cash_advance_refunds_cents: i64,

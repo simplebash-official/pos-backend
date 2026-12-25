@@ -96,6 +96,7 @@ pub fn build_router(state: AppState) -> Router {
     //                                 operator console (suspend a shop, read usage, designs in use, users, logins, activities); same secret
     //   POST /api/internal/tenants/{tenant_id}/notifications
     //                                 a trusted internal service sends a shop a notice; same secret
+    //   GET  /api/internal/presence   operator console: which shops are online now; same secret
     //   GET  /docs, /api-docs/openapi.json   Swagger UI
     //   GET  /api/{inventory,billing,reports}
     //                                 static module-status stubs
@@ -303,9 +304,14 @@ pub fn build_router(state: AppState) -> Router {
             modules::notifications::routes::router(),
         )
         .nest(
+            &format!("/{}", mod_names::PRESENCE),
+            modules::presence::routes::router(),
+        )
+        .nest(
             "/internal",
             modules::tenants::routes::router()
-                .merge(modules::notifications::routes::internal_router()),
+                .merge(modules::notifications::routes::internal_router())
+                .merge(modules::presence::routes::internal_router()),
         );
 
     let (router, openapi) = OpenApiRouter::<AppState>::with_openapi(ApiDoc::openapi())
@@ -317,7 +323,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api", axum::routing::get(portal))
         .merge(SwaggerUi::new("/docs").url("/api-docs/openapi.json", openapi))
         // Inside CORS/trace so a 429 still carries CORS headers and is logged.
-        // Inside CORS/trace so a 429 still carries CORS headers and is logged.
         .layer(axum::middleware::from_fn_with_state(
             std::sync::Arc::new(
                 crate::core::rate_limit::RequestLimits::new(&state.config.rate_limits)
@@ -325,7 +330,6 @@ pub fn build_router(state: AppState) -> Router {
             ),
             crate::core::rate_limit::limit_requests,
         ))
-        .layer(cors)
         .layer(trace)
         // Desktop: wakes the sync agent after each write so it uploads at
         // once (a cheap no-op where nobody listens).
@@ -350,11 +354,18 @@ pub fn build_router(state: AppState) -> Router {
             state.clone(),
             crate::core::middleware::tenant::tenant_context,
         ))
-        // Outermost: every layer below and every handler log line runs
+        // Outside every layer that can answer by itself (a stored reply, a refused token), or the
+        // desktop app's browser hides that answer from the till.
+        .layer(cors)
+        // Every layer below and every handler log line runs
         // inside this request's span (request_id / user_id).
         .layer(middleware::from_fn_with_state(
             state.clone(),
             crate::core::logging::request::log_requests,
+        ))
+        // Outermost: a write that has started runs to its end even when the caller hangs up.
+        .layer(middleware::from_fn(
+            crate::core::middleware::finish_writes::finish_started_writes,
         ))
         .with_state(state)
 }

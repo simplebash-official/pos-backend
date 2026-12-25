@@ -1,6 +1,9 @@
 //! Register session lifecycle service: open, blind count, close, reopen, and variance conversion.
 
+mod present;
 mod service_session;
+
+pub use present::present;
 
 pub use service_session::SHOP_DRAWER_KEY;
 pub use service_session::active_drawer_key;

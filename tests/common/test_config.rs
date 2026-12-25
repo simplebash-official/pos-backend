@@ -41,7 +41,7 @@ pub fn test_config(overrides: &[(&str, &str)]) -> Config {
         ("GENERATED_DOCUMENTS_DIR", "generated_documents"),
         ("RETURN_WINDOW_DAYS", "30"),
         ("AUTO_SEED", "false"),
-        ("CORS_ALLOWED_ORIGINS", ""),
+        ("CORS_ALLOWED_ORIGINS", "http://till.test"),
         ("IDENTITY_AUTH", "disabled"),
         ("PROVISIONING", "disabled"),
         ("EMAIL_SERVICE", "disabled"),

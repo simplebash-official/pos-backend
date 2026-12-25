@@ -9,6 +9,15 @@ const CREDIT_NOTE_REVERSAL_PREFIX: &str = "Reversal of credit note ";
 /// payment from the customer; `create_credit_note` does not bump session sales.
 const EXCHANGE_DIFFERENCE_PREFIX: &str = "Payment for exchange/credit note difference ";
 
+/// Whether a payment row was written by a credit note, which session sales totals never count.
+#[must_use]
+pub(crate) fn is_credit_note_payment(notes: Option<&str>) -> bool {
+    notes.is_some_and(|text| {
+        text.starts_with(CREDIT_NOTE_REVERSAL_PREFIX)
+            || text.starts_with(EXCHANGE_DIFFERENCE_PREFIX)
+    })
+}
+
 /// Ledger-derived counters and state for one `register_sessions` row.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SessionLedger {
@@ -35,10 +44,7 @@ impl SessionLedger {
         notes: Option<&str>,
     ) {
         if amount_cents > 0 {
-            let text = notes.unwrap_or("");
-            if text.starts_with(CREDIT_NOTE_REVERSAL_PREFIX)
-                || text.starts_with(EXCHANGE_DIFFERENCE_PREFIX)
-            {
+            if is_credit_note_payment(notes) {
                 return;
             }
             match payment_method {

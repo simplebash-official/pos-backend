@@ -37,6 +37,23 @@ pub async fn get_invoice(db: &Db, id_or_key: &str) -> AppResult<Invoice> {
     Ok(document.into_invoice())
 }
 
+/// What each of these sessions took against bills already made. Sessions that took none are
+/// absent. Credit note rows are left out, as they are from the session's own sales counters.
+pub(crate) async fn session_repayments(
+    db: &Db,
+    session_keys: &[String],
+) -> AppResult<std::collections::HashMap<String, i64>> {
+    use crate::modules::sync::derived_session;
+
+    let mut totals = std::collections::HashMap::new();
+    for payment in repository::later_payments(db, session_keys).await? {
+        if !derived_session::is_credit_note_payment(payment.notes.as_deref()) {
+            *totals.entry(payment.session_key).or_insert(0) += payment.amount_cents;
+        }
+    }
+    Ok(totals)
+}
+
 /// Aggregates sales invoice counts, discounts, and tender transaction counts for a register session.
 pub(crate) async fn get_session_billing_summary(
     db: &Db,

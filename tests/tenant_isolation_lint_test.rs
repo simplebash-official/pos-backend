@@ -28,6 +28,9 @@ const UNSCOPED_ALLOWED: &[&str] = &[
     // The realtime watcher reads every tenant's change-log inserts (read-only)
     // and hands each event only to subscribers of that row's own `tenant_id`.
     "src/modules/sync/live/",
+    // The operator's "Online now" (behind the provisioning secret) reads every shop's recent
+    // heartbeats and device syncs; heartbeats are written through the tenant's own handle.
+    "src/modules/presence/repository/",
 ];
 
 /// A collection that is never tenant-filtered (`platform_collection`).
@@ -55,6 +58,8 @@ const RAW_TYPES_ALLOWED: &[&str] = &[
     "src/modules/billing/migration/credit_note_customers_migration.rs",
     // Every lookup of one record from another is narrowed to its shop (`in_shop`).
     "src/modules/billing/migration/job_cost_history_migration.rs",
+    // Only finds which shops have returns; every record is read through that shop's own handle.
+    "src/modules/billing/migration/return_balance_repair.rs",
     "src/modules/customers/migration/ticket_customers_migration.rs",
     "src/modules/repairs/migration/repair_migration.rs",
     "src/modules/warranties/migration/warranty_migration.rs",

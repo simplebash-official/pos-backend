@@ -472,6 +472,7 @@ fn base_z_report() -> ZReportResponse {
             total_card_sales_cents: 550_000,
             total_online_sales_cents: 150_000,
             total_credit_sales_cents: 0,
+            credit_repayments_cents: 0,
             total_cash_refunds_cents: 50_000,
             total_cash_advances_cents: 0,
             total_cash_advance_refunds_cents: 0,
@@ -578,6 +579,7 @@ fn z_report_payload_carries_exact_reconciliation_math() {
     assert_eq!(payload["grossSalesCents"], 1_850_000);
     assert_eq!(payload["returnsCents"], 50_000);
     assert_eq!(payload["netSalesCents"], 1_800_000);
+    assert_eq!(payload["creditRepaymentsCents"], 0);
     assert_eq!(payload["discountCents"], 25_000);
     assert_eq!(payload["totalInvoicesCount"], 24);
     assert_eq!(payload["cashReconciliation"]["expectedCashCents"], 520_000);

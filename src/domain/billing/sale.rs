@@ -164,6 +164,9 @@ pub struct CreateSaleRequest {
     pub pricing_adjustments: Option<PricingAdjustments>,
     /// Payment method and amounts.
     pub payment: PaymentDetails,
+    /// The total the till showed the customer. A sale that comes to anything else is refused;
+    /// absent from tills older than this check.
+    pub expected_total_cents: Option<i64>,
     /// Optional note printed on invoice.
     pub notes: Option<String>,
     /// Snapshot of current shop settings for receipt formatting.

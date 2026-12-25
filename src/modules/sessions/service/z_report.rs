@@ -3,6 +3,7 @@
 use chrono::Utc;
 
 use super::movement;
+use super::session::present;
 
 use crate::clients::db::Db;
 
@@ -108,10 +109,13 @@ pub async fn generate_z_report(db: &Db, session_key: &str) -> AppResult<ZReportR
         (None, _) => (expected_cash, 0),
     };
 
+    let session = present(db, session_doc.clone()).await?;
+    // A repaid bill is already in the credit total from the day it was made.
     let gross_sales = session_doc.total_cash_sales_cents
         + session_doc.total_card_sales_cents
         + session_doc.total_online_sales_cents
-        + session_doc.total_credit_sales_cents;
+        + session_doc.total_credit_sales_cents
+        - session.credit_repayments_cents;
 
     let returns = session_doc.total_cash_refunds_cents;
     let net_sales = gross_sales - returns;
@@ -167,7 +171,6 @@ pub async fn generate_z_report(db: &Db, session_key: &str) -> AppResult<ZReportR
     };
 
     let advances = crate::modules::advances::service::session_totals(db, &session_doc.key).await?;
-    let session = session_doc.into_register_session();
 
     Ok(ZReportResponse {
         session,

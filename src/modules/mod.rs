@@ -27,6 +27,7 @@ pub mod jobs;
 pub mod labels;
 pub mod notifications;
 pub mod payees;
+pub mod presence;
 pub mod print_jobs;
 pub mod purchases;
 pub mod quotations;

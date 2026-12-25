@@ -10,6 +10,7 @@ pub(crate) mod invoice;
 mod invoice_lookups;
 mod invoice_writes;
 mod payment_records;
+mod session_repayments;
 
 pub(crate) use billing_shared::credit_note_from_sqlite_row;
 pub(crate) use billing_stats::aggregate_stats;
@@ -24,6 +25,7 @@ pub(crate) use invoice_lookups::find_session_invoices_and_payments;
 pub(crate) use invoice_writes::insert_invoice;
 pub(crate) use payment_records::find_payment_by_key;
 pub(crate) use payment_records::insert_payment;
+pub(crate) use session_repayments::later_payments;
 
 pub(crate) use invoice_lookups::list_invoices;
 pub(crate) use payment_records::list_payments_for_invoice;
