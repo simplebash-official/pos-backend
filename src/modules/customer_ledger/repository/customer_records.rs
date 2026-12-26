@@ -12,6 +12,12 @@ use serde::de::DeserializeOwned;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqlitePool};
 
+/// A sold or returned line, by name only.
+#[derive(Debug, Clone, Deserialize)]
+pub(in crate::modules::customer_ledger) struct NamedItem {
+    pub name: String,
+}
+
 /// One bill of the customer.
 #[derive(Debug, Clone, Deserialize)]
 pub(in crate::modules::customer_ledger) struct BillRecord {
@@ -22,6 +28,7 @@ pub(in crate::modules::customer_ledger) struct BillRecord {
     pub status: InvoiceStatus,
     pub is_credit: bool,
     pub total_cents: i64,
+    pub items: Vec<NamedItem>,
 }
 
 /// One payment on a bill; negative when money was handed back.
@@ -46,6 +53,8 @@ pub(in crate::modules::customer_ledger) struct ReturnRecord {
     pub refund_payment_keys: Vec<String>,
     pub status: CreditNoteStatus,
     pub created_at: BsonDateTime,
+    pub returned_items: Vec<NamedItem>,
+    pub exchange_items: Vec<NamedItem>,
 }
 
 /// Every bill of one customer with its payments and returns, in no particular order.
@@ -114,6 +123,7 @@ fn bill(row: &SqliteRow) -> AppResult<BillRecord> {
         status: name(row, "status")?,
         is_credit: row.try_get("is_credit")?,
         total_cents: row.try_get("total_cents")?,
+        items: json(row, "items")?,
     })
 }
 
@@ -138,6 +148,8 @@ fn credit_note(row: &SqliteRow) -> AppResult<ReturnRecord> {
         refund_payment_keys: json(row, "refund_payment_keys")?,
         status: name(row, "status")?,
         created_at: time(row, "created_at")?,
+        returned_items: json(row, "returned_items")?,
+        exchange_items: json(row, "exchange_items")?,
     })
 }
 
@@ -162,7 +174,7 @@ pub(in crate::modules::customer_ledger) async fn load_records(
                 "invoices",
                 doc! { "customer_key": customer_key },
                 doc! { "key": 1, "invoice_number": 1, "created_at": 1, "due_date": 1, "status": 1,
-                "is_credit": 1, "total_cents": 1 },
+                "is_credit": 1, "total_cents": 1, "items.name": 1 },
             )
             .await?;
             let keys: Vec<&str> = bills.iter().map(|bill| bill.key.as_str()).collect();
@@ -181,7 +193,8 @@ pub(in crate::modules::customer_ledger) async fn load_records(
                 of_these_bills,
                 doc! { "key": 1, "credit_note_number": 1, "invoice_key": 1,
                 "refund_cash_cents": 1, "balance_reduction_cents": 1,
-                "refund_payment_keys": 1, "status": 1, "created_at": 1 },
+                "refund_payment_keys": 1, "status": 1, "created_at": 1,
+                "returned_items.name": 1, "exchange_items.name": 1 },
             )
             .await?;
             Ok(CustomerRecords {
@@ -193,8 +206,8 @@ pub(in crate::modules::customer_ledger) async fn load_records(
         Db::Sqlite(pool) => Ok(CustomerRecords {
             bills: rows(
                 pool,
-                "SELECT key, invoice_number, created_at, due_date, status, is_credit, total_cents \
-                 FROM invoices WHERE customer_key = ? AND deleted_at IS NULL",
+                "SELECT key, invoice_number, created_at, due_date, status, is_credit, total_cents, \
+                 items FROM invoices WHERE customer_key = ? AND deleted_at IS NULL",
                 customer_key,
             )
             .await?
@@ -216,7 +229,8 @@ pub(in crate::modules::customer_ledger) async fn load_records(
             returns: rows(
                 pool,
                 "SELECT c.key, c.credit_note_number, c.invoice_key, c.refund_cash_cents, \
-                 c.balance_reduction_cents, c.refund_payment_keys, c.status, c.created_at \
+                 c.balance_reduction_cents, c.refund_payment_keys, c.status, c.created_at, \
+                 c.returned_items, c.exchange_items \
                  FROM invoices i JOIN credit_notes c ON c.invoice_key = i.key \
                  WHERE i.customer_key = ? AND i.deleted_at IS NULL AND c.deleted_at IS NULL",
                 customer_key,

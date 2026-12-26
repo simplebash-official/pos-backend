@@ -8,7 +8,7 @@ use crate::domain::customer_ledger::{
     LedgerSummary,
 };
 use crate::modules::customer_ledger::repository::{
-    BillRecord, CustomerRecords, PaymentRow, ReturnRecord, SoldLines,
+    BillRecord, CustomerRecords, NamedItem, PaymentRow, ReturnRecord, SoldLines,
 };
 use chrono::{DateTime, Utc};
 use std::cmp::Reverse;
@@ -16,6 +16,10 @@ use std::collections::{HashMap, HashSet};
 
 fn returned_cents(note: &ReturnRecord) -> i64 {
     note.refund_cash_cents + note.balance_reduction_cents
+}
+
+fn names<'a>(items: impl IntoIterator<Item = &'a NamedItem>) -> Vec<String> {
+    items.into_iter().map(|item| item.name.clone()).collect()
 }
 
 /// What was paid on and returned to one bill so far.
@@ -65,6 +69,7 @@ fn standing(records: &CustomerRecords) -> Vec<LedgerBill> {
                 status: bill.status,
                 is_credit: bill.is_credit,
                 is_overdue: compute_is_overdue(bill.status, bill.due_date.as_deref()),
+                item_names: names(&bill.items),
                 total_cents: bill.total_cents,
                 paid_cents: progress.paid_cents,
                 returned_cents: progress.returned_cents,
@@ -167,6 +172,7 @@ pub(super) fn activity(records: &CustomerRecords) -> Vec<LedgerActivity> {
                 at,
                 is_voided: bill.status == InvoiceStatus::Voided,
                 is_credit: bill.is_credit,
+                item_names: Vec::new(),
                 amount_cents: bill.total_cents,
                 cash_back_cents: None,
                 effect_cents: 0,
@@ -177,7 +183,7 @@ pub(super) fn activity(records: &CustomerRecords) -> Vec<LedgerActivity> {
                 Event::Payment(_) | Event::Return(..) => so_far.owed_on(bill),
             };
             match event {
-                Event::Bill => {}
+                Event::Bill => row.item_names = names(&bill.items),
                 Event::Payment(payment) => {
                     row.kind = LedgerActivityKind::Payment;
                     row.payment_method = Some(payment.payment_method.clone());
@@ -187,6 +193,7 @@ pub(super) fn activity(records: &CustomerRecords) -> Vec<LedgerActivity> {
                 Event::Return(note, paid_cents) => {
                     row.kind = LedgerActivityKind::Return;
                     row.credit_note_number = Some(note.credit_note_number.clone());
+                    row.item_names = names(note.returned_items.iter().chain(&note.exchange_items));
                     row.amount_cents = returned_cents(note);
                     row.cash_back_cents = Some(note.refund_cash_cents);
                     if note.status == CreditNoteStatus::Voided {
