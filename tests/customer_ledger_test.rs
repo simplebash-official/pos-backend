@@ -145,12 +145,13 @@ async fn scenario(app: &common::TestApp) {
     let till = shop
         .sell(nimal.clone(), json!([line("Pen", 50, 2)]), None)
         .await;
-    shop.sell(
-        json!({ "customerKey": other_key }),
-        json!([line("Desk", 9_000, 1)]),
-        Some("2026-01-05"),
-    )
-    .await;
+    let desk = shop
+        .sell(
+            json!({ "customerKey": other_key }),
+            json!([line("Desk", 9_000, 1), line("Lamp", 500, 1)]),
+            Some("2026-01-05"),
+        )
+        .await;
 
     // The late bill: 2 returned, 4,000 paid, so 6,000 is left.
     shop.ok(
@@ -248,6 +249,51 @@ async fn scenario(app: &common::TestApp) {
             json!(["bill", soon, false, 1_200, 1_200, 13_200]),
             json!(["bill", later, true, 3_000, 0, 12_000]),
             json!(["bill", late, false, 12_000, 12_000, 12_000]),
+        ]
+        .map(|row| row.as_array().expect("a row").clone())
+    );
+
+    // What each row was for: the bill's lines, the goods brought back, nothing on a payment.
+    assert_eq!(
+        columns(&all, &["itemNames"]),
+        [["Pen"], ["Cable"], ["Mouse"], ["Cable"]].map(|names| vec![json!(names)])
+    );
+    assert_eq!(
+        columns(&activity, &["kind", "itemNames"]),
+        [
+            json!(["payment", []]),
+            json!(["return", ["Cable"]]),
+            json!(["bill", ["Pen"]]),
+            json!(["bill", ["Cable"]]),
+            json!(["bill", ["Mouse"]]),
+            json!(["bill", ["Cable"]]),
+        ]
+        .map(|row| row.as_array().expect("a row").clone())
+    );
+    // An exchange names what came back, then what was given for it.
+    shop.ok(
+        "POST",
+        "/api/billing/credit-notes",
+        Some(json!({
+            "invoiceKey": desk, "paymentMethod": "cash",
+            "returnedItems": [{ "name": "Desk", "quantity": 1,
+                                "condition": "resalable", "reason": "defective" }],
+            "exchangeItems": [line("Table", 9_000, 1)],
+        })),
+    )
+    .await;
+    let exchanged = shop
+        .ok(
+            "GET",
+            &format!("/api/customers/{other_key}/ledger/activity"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        columns(&exchanged, &["kind", "itemNames"]),
+        [
+            json!(["return", ["Desk", "Table"]]),
+            json!(["bill", ["Desk", "Lamp"]]),
         ]
         .map(|row| row.as_array().expect("a row").clone())
     );

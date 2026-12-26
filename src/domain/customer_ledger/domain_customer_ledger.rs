@@ -31,6 +31,8 @@ pub struct LedgerBill {
     pub status: InvoiceStatus,
     pub is_credit: bool,
     pub is_overdue: bool,
+    /// What was sold on it, line by line.
+    pub item_names: Vec<String>,
     pub total_cents: i64,
     pub paid_cents: i64,
     /// Taken off by returns; negative when goods worth more were given in exchange.
@@ -69,6 +71,9 @@ pub struct LedgerActivity {
     pub is_voided: bool,
     /// The bill was sold on credit; a till sale changes nothing either.
     pub is_credit: bool,
+    /// What was sold on the bill, or brought back and then given in exchange on the return;
+    /// empty on a payment.
+    pub item_names: Vec<String>,
     /// The bill's total, the money taken, or the value returned.
     pub amount_cents: i64,
     /// On a return: money handed back, or taken when negative (an exchange for something dearer).
