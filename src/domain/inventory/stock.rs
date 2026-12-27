@@ -120,6 +120,9 @@ pub struct StockAdjustmentRequest {
     pub unit_cost_cents: Option<i64>,
     /// Selling price of the units a positive delta brings in, in cents.
     pub selling_price_cents: Option<i64>,
+    /// The serial numbers of the units going in or out. Required for a product that tracks them,
+    /// refused for any other.
+    pub serial_numbers: Option<Vec<String>>,
 }
 
 /// Response for a stock adjustment — includes both the before/after
@@ -286,7 +289,7 @@ pub struct StockMovementListResponse {
 /// used to be a single overloaded `Return` variant — split apart so an
 /// invoice-void stock restoration is distinguishable in the audit trail
 /// from a credit-note-driven restock/write-off/supplier-RMA.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum StockMovementType {
     Sale,

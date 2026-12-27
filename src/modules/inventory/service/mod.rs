@@ -5,7 +5,6 @@
 
 pub mod category;
 pub mod job_parts;
-pub mod overview;
 pub mod product;
 pub mod product_serial;
 pub mod sku;

@@ -1,6 +1,7 @@
 use super::service_credit_notes::LineHint;
 use super::service_credit_notes::line_match;
 use crate::clients::db::Db;
+use crate::clients::uow::retry_conflicts;
 use crate::core::calculations;
 use crate::core::config::Config;
 use crate::core::constants::{codes, prefixes};
@@ -13,10 +14,12 @@ use crate::domain::billing::{
     RefundBreakdownLeg,
 };
 use crate::domain::inventory::{BatchAllocation, Product, StockMovementType};
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::domain::users::Role;
 use crate::modules::billing::model::{CreditNoteDocument, PaymentDocument};
 use crate::modules::billing::repository;
+use crate::modules::billing::service::payments::{check_money_method, save_payment};
+use crate::modules::billing::service::sale::hand_over_goods;
+use crate::modules::sessions::service::till;
 use crate::modules::{customers, inventory, sequences, warranties};
 use mongodb::bson::DateTime as BsonDateTime;
 use mongodb::bson::oid::ObjectId;
@@ -84,6 +87,12 @@ async fn resolve_no_receipt_item(
     {
         Some(product_key) => {
             let product = inventory::service::product::get_product_by_key(db, product_key).await?;
+            if product.is_serialized {
+                return Err(AppError::validation(format!(
+                    "{} tracks serial numbers: return it from the bill it was sold on",
+                    product.name
+                )));
+            }
             let price = item_req.selling_price_cents.ok_or_else(|| {
                 AppError::validation(format!(
                     "Pick the price '{}' was sold at — sellingPriceCents is required",
@@ -192,41 +201,62 @@ async fn compute_refund_shape(
     invoice_key: Option<&str>,
     return_subtotal_cents: i64,
     exchange_items_req: Option<&[CreateSaleItemRequest]>,
-    payment_method: &str,
+    payment_method: Option<&str>,
     explicit_refund_breakdown: Option<&[RefundBreakdownLeg]>,
     no_receipt: bool,
     already_paid_cents: i64,
 ) -> AppResult<RefundShape> {
-    let (resolved_exchange_items, resolved_exchange_products) =
-        if let Some(exchange_reqs) = exchange_items_req {
-            if exchange_reqs.is_empty() {
-                (Vec::new(), HashMap::new())
-            } else if exchange_reqs
-                .iter()
-                .any(|item| matches!(item.source_type.as_str(), "repair" | "print"))
-            {
-                // A job is billed once, on a sale that marks it; in an exchange it would
-                // stay unbilled and its cost would count twice.
-                return Err(AppError::validation_with_code(
-                    "A repair or print job cannot be given in exchange. Bill it on a new sale.",
-                    codes::EXCHANGE_JOB_NOT_ALLOWED,
-                ));
-            } else if exchange_reqs
-                .iter()
-                .any(|item| item.source_type == "charge")
-            {
-                // An exchange has no step for paying a charge's cost.
-                return Err(AppError::validation(
-                    "A one-time charge cannot be given in exchange. Bill it on a new sale.",
-                ));
-            } else {
-                // An exchange replacement is resolved exactly like a sale line:
-                // priced from the picked tier, units planned from its batches.
-                super::super::sale::resolve_sale_items(db, exchange_reqs).await?
-            }
-        } else {
+    let (resolved_exchange_items, resolved_exchange_products) = if let Some(exchange_reqs) =
+        exchange_items_req
+    {
+        if exchange_reqs.is_empty() {
             (Vec::new(), HashMap::new())
-        };
+        } else if exchange_reqs
+            .iter()
+            .any(|item| matches!(item.source_type.as_str(), "repair" | "print"))
+        {
+            // A job is billed once, on a sale that marks it; in an exchange it would
+            // stay unbilled and its cost would count twice.
+            return Err(AppError::validation_with_code(
+                "A repair or print job cannot be given in exchange. Bill it on a new sale.",
+                codes::EXCHANGE_JOB_NOT_ALLOWED,
+            ));
+        } else if exchange_reqs
+            .iter()
+            .any(|item| item.source_type == "charge")
+        {
+            // An exchange has no step for paying a charge's cost.
+            return Err(AppError::validation(
+                "A one-time charge cannot be given in exchange. Bill it on a new sale.",
+            ));
+        } else if exchange_reqs
+            .iter()
+            .any(|item| item.warranty_override.is_some())
+        {
+            return Err(AppError::validation(
+                "A replacement carries the product's own warranty. It cannot be changed in an exchange.",
+            ));
+        } else {
+            // An exchange replacement is resolved exactly like a sale line:
+            // priced from the picked tier, units planned from its batches.
+            let resolved = super::super::sale::resolve_sale_items(db, exchange_reqs).await?;
+            // A sold serial and a warranty both name the bill they belong to.
+            if no_receipt
+                && let Some(product) = resolved
+                    .1
+                    .values()
+                    .find(|product| product.is_serialized || product.warranty.is_covered())
+            {
+                return Err(AppError::validation(format!(
+                    "'{}' has a warranty or a serial number, so it needs a bill. Refund this return and sell it on a new sale.",
+                    product.name
+                )));
+            }
+            resolved
+        }
+    } else {
+        (Vec::new(), HashMap::new())
+    };
     let exchange_subtotal_cents: i64 = resolved_exchange_items
         .iter()
         .map(|item| item.total_cents)
@@ -248,10 +278,14 @@ async fn compute_refund_shape(
     let refund_breakdown: Vec<RefundBreakdownLeg> = if refund_cash_cents == 0 {
         Vec::new()
     } else if let Some(explicit) = explicit_refund_breakdown {
-        if explicit.iter().any(|leg| leg.method == "advance") {
-            return Err(AppError::validation(
-                "Money paid from an advance is paid back by the way the advance was received: send cash, card or online",
-            ));
+        for leg in explicit {
+            check_money_method(&leg.method)?;
+            // Money all goes one way: back to the customer, or from them for dearer goods.
+            if leg.amount_cents.signum() != refund_cash_cents.signum() {
+                return Err(AppError::validation(
+                    "Every refundBreakdown amount must have the same sign as the refund",
+                ));
+            }
         }
         let sum: i64 = explicit.iter().map(|leg| leg.amount_cents).sum();
         if sum > refund_cash_cents {
@@ -269,27 +303,35 @@ async fn compute_refund_shape(
             )));
         }
         explicit.to_vec()
-    } else if refund_cash_cents > 0 {
-        // Split-paid invoices default to a proportional allocation across
-        // the invoice's original payment legs; anything else is a single
-        // leg using the resolved payment method.
-        let invoice_legs: Vec<(String, i64)> = if let Some(invoice_key) = invoice_key {
-            super::service_credit_notes::invoice_payment_legs(db, invoice_key).await?
-        } else {
-            Vec::new()
+    } else {
+        let paid = match invoice_key {
+            Some(key) if refund_cash_cents > 0 => {
+                let legs = super::service_credit_notes::invoice_payment_legs(db, key).await?;
+                calculations::default_refund_legs(refund_cash_cents, &legs)
+            }
+            // Nothing says how the customer pays more, or takes money back with no receipt.
+            _ => Vec::new(),
         };
-        calculations::default_refund_legs(refund_cash_cents, &invoice_legs, payment_method)
-            .into_iter()
+        // Money goes back the way it came in, in proportion when that was more than one way; the
+        // request may name another method for a single payment.
+        let legs = match payment_method {
+            Some(method) if paid.len() < 2 => vec![(method.to_string(), refund_cash_cents)],
+            _ => paid,
+        };
+        if legs.is_empty() {
+            return Err(AppError::validation(
+                "Say how the money changed hands: paymentMethod must be cash, card or online",
+            ));
+        }
+        for (method, _) in &legs {
+            check_money_method(method)?;
+        }
+        legs.into_iter()
             .map(|(method, amount_cents)| RefundBreakdownLeg {
                 method,
                 amount_cents,
             })
             .collect()
-    } else {
-        vec![RefundBreakdownLeg {
-            method: payment_method.to_string(),
-            amount_cents: refund_cash_cents,
-        }]
     };
 
     Ok(RefundShape {
@@ -371,12 +413,8 @@ pub(super) async fn apply_return_stock_movement(
     }
 }
 
-/// Transitions a returned serialized unit's status per the condition/
-/// disposition -> `SerialStatus` mapping: `Resalable`/`OpenBoxDiscount` ->
-/// `ReturnedResalable`; `Damaged`+`ReturnToSupplier` -> `UnderWarrantyClaim`;
-/// `Damaged`+`WriteOffScrap` -> `WrittenOff`; `Damaged`+`RepairPending` or
-/// `PendingInspection` -> `ReturnedFaulty`. Best-effort, same as the stock
-/// movement it accompanies — never fails the whole credit note.
+/// Moves a returned serialized unit to what the return makes of it (`status_after_return`).
+/// Best-effort, same as the stock movement it accompanies — never fails the whole credit note.
 pub(super) async fn transition_returned_serial(
     db: &Db,
     item: &CreditNoteItem,
@@ -385,22 +423,8 @@ pub(super) async fn transition_returned_serial(
     let (Some(product_key), Some(serial_number)) = (&item.product_key, &item.serial_number) else {
         return;
     };
-    let new_status = match (item.condition, item.disposition) {
-        (ItemCondition::Resalable | ItemCondition::OpenBoxDiscount, _) => {
-            crate::domain::inventory::SerialStatus::ReturnedResalable
-        }
-        (ItemCondition::Damaged, Some(ItemDisposition::ReturnToSupplier)) => {
-            crate::domain::inventory::SerialStatus::UnderWarrantyClaim
-        }
-        (ItemCondition::Damaged, Some(ItemDisposition::WriteOffScrap)) => {
-            crate::domain::inventory::SerialStatus::WrittenOff
-        }
-        (ItemCondition::Damaged, Some(ItemDisposition::RepairPending))
-        | (ItemCondition::PendingInspection, _) => {
-            crate::domain::inventory::SerialStatus::ReturnedFaulty
-        }
-        (ItemCondition::Damaged, None) => return, // unreachable — validated earlier
-    };
+    let new_status =
+        inventory::service::product_serial::status_after_return(item.condition, item.disposition);
 
     let Ok(serial_id) =
         inventory::service::product_serial::find_serial_id(db, product_key, serial_number).await
@@ -493,20 +517,10 @@ async fn void_returned_warranties(
 /// `credit_note_count`. No-receipt and past-return-window requests require
 /// the caller to hold `Role::Admin`.
 ///
-/// For the normal (invoice-matched) path, claiming the returned quantity
-/// against the invoice is the *first* durable write, atomic and
-/// version-guarded (`update_invoice_credit_note_progress`'s `expected_version`
-/// filter) — deliberately ordered before stock movements, payment inserts,
-/// sequence reservation, and the credit-note document itself. Without this,
-/// two credit-note requests moments apart could both read the same
-/// pre-return `returnedQuantity`, both pass validation, and the second's
-/// write would silently clobber the first's increment while `refundedCents`/
-/// `creditNoteCount` (real atomic `$inc`s) both still accumulated — the
-/// exact shape of a real incident (two credit notes on one invoice summing
-/// to more than its total). Claiming first, with a version-guarded retry
-/// loop on conflict, means nothing else is ever written for a request that
-/// ultimately can't be satisfied, and no concurrent request can double-claim
-/// the same quantity.
+/// The returned quantity is claimed on the invoice in the same transaction as the money and the
+/// note, matching only the version it was checked against. Two returns moments apart can
+/// therefore never both take the same units: the second matches nothing, reads the invoice again
+/// and is checked afresh.
 pub async fn create_credit_note(
     db: &Db,
     config: &Config,
@@ -577,14 +591,14 @@ pub async fn create_credit_note(
                 None,
                 return_subtotal_cents,
                 body.exchange_items.as_deref(),
-                body.payment_method.as_deref().unwrap_or("cash"),
+                body.payment_method.as_deref(),
                 body.refund_breakdown.as_deref(),
                 true,
                 0,
             )
             .await?;
 
-            return finish_create_credit_note(
+            let created = finish_create_credit_note(
                 db,
                 None,
                 resolved_return_items,
@@ -600,16 +614,15 @@ pub async fn create_credit_note(
                 cashier_name,
                 device_id,
             )
-            .await;
+            .await?;
+            return created.ok_or_else(|| {
+                AppError::internal("A return with no receipt has no bill to be changed meanwhile")
+            });
         }
 
         // ---- Normal path: matched against an existing invoice ----
-        // Claim the returned quantity against the invoice FIRST, atomically and
-        // version-guarded, before any other durable write (stock movements,
-        // payment inserts, sequence reservation, the credit-note document
-        // itself) — see this function's doc comment for why. A version conflict
-        // (a concurrent write already bumped the invoice) re-fetches and
-        // re-validates from scratch and retries, bounded to a few attempts.
+        // A bill someone else wrote to between reading and saving is read and checked again from
+        // scratch, bounded to a few attempts.
         let invoice_key = body.invoice_key.as_ref().expect("checked above").clone();
         let warranty_claim_key = body.warranty_claim_key.clone();
         if let Some(claim_key) = &warranty_claim_key {
@@ -624,14 +637,11 @@ pub async fn create_credit_note(
         const MAX_CLAIM_ATTEMPTS: u32 = 3;
         let mut attempt = 0;
 
-        let (
-            invoice_id,
-            invoice_ref,
-            resolved_return_items,
-            return_subtotal_cents,
-            refund_shape,
-            is_manager_override,
-        ) = loop {
+        let warranty_actor = warranties::service::WarrantyActor {
+            user_id: cashier_id.clone(),
+            name: cashier_name.clone(),
+        };
+        let (created, is_credit) = loop {
             attempt += 1;
 
             let invoice = repository::find_invoice_by_id_or_key(db, &invoice_key)
@@ -814,9 +824,7 @@ pub async fn create_credit_note(
                 Some(&invoice.key),
                 return_subtotal_cents,
                 body.exchange_items.as_deref(),
-                body.payment_method
-                    .as_deref()
-                    .unwrap_or(&invoice.payment_method),
+                body.payment_method.as_deref(),
                 body.refund_breakdown.as_deref(),
                 false,
                 already_paid_cents,
@@ -837,151 +845,105 @@ pub async fn create_credit_note(
                 .id
                 .expect("persisted invoice document must have an _id");
 
-            match repository::invoice::update_invoice_credit_note_progress(
-                db,
-                invoice_id,
-                updated_invoice_items,
+            let claim = InvoiceClaim {
+                id: invoice_id,
+                version: invoice.version,
+                items: updated_invoice_items,
                 status,
                 refunded_cents_delta,
-                1,
-                invoice.version,
+                key: invoice.key,
+                number: invoice.invoice_number,
+                customer_key: invoice.customer_key,
+                customer_name: invoice.customer_name_snapshot,
+                customer_phone: invoice.customer_phone_snapshot,
+            };
+            let created = finish_create_credit_note(
+                db,
+                Some(claim),
+                resolved_return_items,
+                return_subtotal_cents,
+                refund_shape,
+                is_manager_override,
+                false,
+                is_manager_override.then(|| cashier_id.clone()),
+                body.override_reason.clone(),
+                body.notes.clone(),
+                body.session_key.clone(),
+                cashier_id.clone(),
+                cashier_name.clone(),
+                device_id.clone(),
             )
-            .await?
-            {
-                Some(_) => {
-                    break (
-                        invoice_id,
-                        InvoiceRef {
-                            key: invoice.key.clone(),
-                            number: invoice.invoice_number.clone(),
-                            customer_key: invoice.customer_key.clone(),
-                            customer_name: invoice.customer_name_snapshot.clone(),
-                            is_credit: invoice.is_credit,
-                        },
-                        resolved_return_items,
-                        return_subtotal_cents,
-                        refund_shape,
-                        is_manager_override,
-                    );
-                }
-                None => {
-                    if attempt >= MAX_CLAIM_ATTEMPTS {
-                        return Err(AppError::conflict(
-                            codes::CREDIT_NOTE_CONTENTION,
-                            "This invoice was updated by another request just now — please try again",
-                        ));
-                    }
-                    // Version mismatch: a concurrent write already claimed
-                    // against this invoice. Loop back and re-fetch/re-validate
-                    // fresh rather than retrying with stale data.
-                }
+            .await?;
+            if let Some(created) = created {
+                break (created, invoice.is_credit);
+            }
+            if attempt >= MAX_CLAIM_ATTEMPTS {
+                return Err(AppError::conflict(
+                    codes::CREDIT_NOTE_CONTENTION,
+                    "This invoice was updated by another request just now — please try again",
+                ));
             }
         };
 
-        let is_credit = invoice_ref.is_credit;
-
-        // The quantity claim is now durably committed — nothing else has been
-        // written yet. Proceed to the remaining side effects (sequence
-        // reservation, stock movements, payment inserts, the credit-note
-        // document itself).
-        let warranty_actor = warranties::service::WarrantyActor {
-            user_id: cashier_id.clone(),
-            name: cashier_name.clone(),
-        };
-        let result = finish_create_credit_note(
-            db,
-            Some(invoice_ref),
-            resolved_return_items,
-            return_subtotal_cents,
-            refund_shape,
-            is_manager_override,
-            false,
-            if is_manager_override {
-                Some(cashier_id.clone())
-            } else {
-                None
-            },
-            body.override_reason,
-            body.notes,
-            body.session_key,
-            cashier_id,
-            cashier_name,
-            device_id,
-        )
-        .await;
-
-        match &result {
-            Ok(created) => {
-                void_returned_warranties(db, created, &warranty_actor).await;
-                if let Some(claim_key) = &warranty_claim_key
-                    && let Err(err) = warranties::service::finish_claim_refund(
-                        db,
-                        claim_key,
-                        &created.key,
-                        &created.credit_note_number,
-                        &warranty_actor,
-                    )
-                    .await
-                {
-                    tracing::error!(claim_key, credit_note = %created.credit_note_number, error = %err, "credit note written but its warranty claim was not closed");
-                }
-                if let Some(customer_key) = &created.customer_key
-                    && let Err(err) = customers::service::apply_financial_delta(
-                        db,
-                        customer_key,
-                        -created.refund_cash_cents,
-                        // Money handed back leaves what is owed as it was: it undoes a payment.
-                        if is_credit {
-                            -created.balance_reduction_cents
-                        } else {
-                            0
-                        },
-                    )
-                    .await
-                {
-                    tracing::warn!(customer_key, error = %err, "could not adjust customer balance on credit note");
-                }
-            }
-            Err(err) => {
-                // The invoice's returned_quantity/refunded_cents/credit_note_count
-                // claim already committed above (by design — see this function's
-                // doc comment) but the credit note document itself failed to
-                // materialize. Rare (only non-validation failures reach here,
-                // e.g. a transient DB error during sequence reservation or the
-                // document insert) but worth surfacing loudly: the invoice now
-                // shows quantity claimed with no corresponding credit note.
-                tracing::error!(
-                    invoice_id = %invoice_id,
-                    error = %err,
-                    "invoice quantity claimed but credit note creation failed after the claim"
-                );
-            }
+        void_returned_warranties(db, &created, &warranty_actor).await;
+        if let Some(claim_key) = &warranty_claim_key
+            && let Err(err) = warranties::service::finish_claim_refund(
+                db,
+                claim_key,
+                &created.key,
+                &created.credit_note_number,
+                &warranty_actor,
+            )
+            .await
+        {
+            tracing::error!(claim_key, credit_note = %created.credit_note_number, error = %err, "credit note written but its warranty claim was not closed");
         }
-
-        result
+        if let Some(customer_key) = &created.customer_key
+            && let Err(err) = customers::service::apply_financial_delta(
+                db,
+                customer_key,
+                -created.refund_cash_cents,
+                // Money handed back leaves what is owed as it was: it undoes a payment.
+                if is_credit {
+                    -created.balance_reduction_cents
+                } else {
+                    0
+                },
+            )
+            .await
+        {
+            tracing::warn!(customer_key, error = %err, "could not adjust customer balance on credit note");
+        }
+        Ok(created)
     })
     .await
 }
 
-/// What a credit note copies from the invoice it returns against.
-struct InvoiceRef {
+/// The change a return makes to its invoice, and what the credit note copies from it.
+struct InvoiceClaim {
+    id: ObjectId,
+    /// The version the return was checked against; the claim matches nothing at any other.
+    version: i64,
+    items: Vec<InvoiceItem>,
+    status: InvoiceStatus,
+    refunded_cents_delta: i64,
     key: String,
     number: String,
     customer_key: Option<String>,
     customer_name: Option<String>,
-    is_credit: bool,
+    customer_phone: Option<String>,
 }
 
-/// Shared tail of `create_credit_note`'s no-receipt and normal paths: takes
-/// an already-computed `RefundShape` (see `compute_refund_shape` — a pure,
-/// no-writes step run *before* this function, so the normal path can claim
-/// the invoice's returned quantity atomically before any of this function's
-/// durable writes happen) and writes the stock movements, records the
-/// refund/extra-payment leg(s), and persists the `CreditNoteDocument`.
+/// Starts the notes of the payment rows a customer pays for dearer goods in an exchange.
+pub(crate) const EXCHANGE_DIFFERENCE_PREFIX: &str = "Payment for exchange/credit note difference ";
+
+/// Saves a credit note that passed every check: the returned quantity on the invoice, the money
+/// with its shift and drawer, and the note itself, in one transaction; then moves the stock.
+/// `None`, with nothing written, when the invoice was changed since it was read.
 #[allow(clippy::too_many_arguments)]
 async fn finish_create_credit_note(
     db: &Db,
-    invoice_ref: Option<InvoiceRef>,
+    claim: Option<InvoiceClaim>,
     resolved_return_items: Vec<CreditNoteItem>,
     return_subtotal_cents: i64,
     refund_shape: RefundShape,
@@ -994,7 +956,7 @@ async fn finish_create_credit_note(
     cashier_id: String,
     cashier_name: String,
     device_id: Option<String>,
-) -> AppResult<CreditNote> {
+) -> AppResult<Option<CreditNote>> {
     let RefundShape {
         resolved_exchange_items,
         resolved_exchange_products,
@@ -1006,118 +968,37 @@ async fn finish_create_credit_note(
         refund_breakdown,
     } = refund_shape;
 
-    let reservation = sequences::service::reserve_sequence(
-        db,
-        "creditNote".to_string(),
-        ReserveSequenceRequest {
-            block_size: Some(1),
-            device_id: device_id.clone(),
-        },
-    )
-    .await?;
-    let credit_note_number = format!(
-        "{}{:0width$}",
-        reservation.prefix,
-        reservation.start,
-        width = reservation.padding
-    );
+    let moves_cash = refund_breakdown.iter().any(|leg| leg.method == "cash");
+    let till = till::open_till(db, session_key.as_deref(), &cashier_id, moves_cash).await?;
+
+    let credit_note_number =
+        sequences::service::next_number(db, "creditNote", device_id.clone()).await?;
     let credit_note_key = generate_id(prefixes::CREDIT_NOTE);
 
-    for ret_item in &resolved_return_items {
-        apply_return_stock_movement(db, ret_item, &credit_note_key, &credit_note_number).await;
-        transition_returned_serial(db, ret_item, &credit_note_key).await;
-    }
-    for ex_item in &resolved_exchange_items {
-        if ex_item.source_type == "retail"
-            && let Some(product_key) = &ex_item.product_key
-            && resolved_exchange_products.contains_key(product_key)
-            && let Err(err) = inventory::service::stock_batch::move_allocations(
-                db,
-                product_key,
-                &ex_item.batch_allocations,
-                -1,
-                StockMovementType::Sale,
-                &credit_note_key,
-                &format!("Exchange replacement on credit note {credit_note_number}"),
-            )
-            .await
-        {
-            tracing::warn!(product_key, error = %err, "could not deduct stock for exchange product");
-        }
-    }
-
-    let resolved_session_doc = crate::modules::sessions::service::resolve_writable_session(
-        db,
-        session_key.as_deref(),
-        &cashier_id,
-    )
-    .await?;
-    let resolved_session_key = resolved_session_doc.as_ref().map(|s| s.key.clone());
-
     let now = BsonDateTime::now();
-    let mut refund_payment_keys = Vec::new();
-    if refund_cash_cents != 0 {
-        for leg in &refund_breakdown {
-            let payment_doc = PaymentDocument {
-                id: None,
-                key: generate_id(prefixes::PAYMENT),
-                invoice_key: invoice_ref
-                    .as_ref()
-                    .map(|invoice| invoice.key.clone())
-                    .unwrap_or_default(),
-                amount_cents: -leg.amount_cents,
-                payment_method: leg.method.clone(),
-                notes: Some(if refund_cash_cents > 0 {
-                    format!("Refund for credit note {credit_note_number}")
-                } else {
-                    format!("Payment for exchange/credit note difference {credit_note_number}")
-                }),
-                session_key: resolved_session_key.clone(),
-                recorded_by_user_id: cashier_id.clone(),
-                recorded_by_name_snapshot: cashier_name.clone(),
-                recorded_at: now,
-                version: 1,
-                created_at: now,
-                updated_at: now,
-                advance_key: None,
-            };
-            if invoice_ref.is_some()
-                && let Ok(inserted) = repository::insert_payment(db, payment_doc).await
-            {
-                refund_payment_keys.push(inserted.key);
-            }
-        }
-
-        if refund_cash_cents > 0 {
-            let cash_refunded: i64 = refund_breakdown
-                .iter()
-                .filter(|l| l.method == "cash")
-                .map(|l| l.amount_cents)
-                .sum();
-            if cash_refunded > 0
-                && let Some(ref s_key) = resolved_session_key
-            {
-                crate::modules::sessions::repository::sessions::increment_session_refunds(
-                    db,
-                    s_key,
-                    cash_refunded,
-                )
-                .await?;
-                let drawer_key = crate::modules::sessions::service::active_drawer_key(
-                    db,
-                    resolved_session_doc.as_ref(),
-                    &cashier_id,
-                )
-                .await?;
-                crate::modules::sessions::repository::drawer::update_drawer_balance(
-                    db,
-                    &drawer_key,
-                    -cash_refunded,
-                )
-                .await?;
-            }
-        }
-    }
+    let payments: Vec<PaymentDocument> = refund_breakdown
+        .iter()
+        .map(|leg| PaymentDocument {
+            id: None,
+            key: generate_id(prefixes::PAYMENT),
+            invoice_key: claim.as_ref().map(|invoice| invoice.key.clone()),
+            amount_cents: -leg.amount_cents,
+            payment_method: leg.method.clone(),
+            notes: Some(if refund_cash_cents > 0 {
+                format!("Refund for credit note {credit_note_number}")
+            } else {
+                format!("{EXCHANGE_DIFFERENCE_PREFIX}{credit_note_number}")
+            }),
+            session_key: till.as_ref().map(|till| till.session_key.clone()),
+            recorded_by_user_id: cashier_id.clone(),
+            recorded_by_name_snapshot: cashier_name.clone(),
+            recorded_at: now,
+            version: 1,
+            created_at: now,
+            updated_at: now,
+            advance_key: None,
+        })
+        .collect();
 
     let status = if resolved_return_items
         .iter()
@@ -1132,13 +1013,15 @@ async fn finish_create_credit_note(
         id: None,
         key: credit_note_key,
         credit_note_number,
-        invoice_key: invoice_ref.as_ref().map(|invoice| invoice.key.clone()),
-        invoice_number: invoice_ref.as_ref().map(|invoice| invoice.number.clone()),
+        invoice_key: claim.as_ref().map(|invoice| invoice.key.clone()),
+        invoice_number: claim.as_ref().map(|invoice| invoice.number.clone()),
         no_receipt,
-        customer_key: invoice_ref
+        customer_key: claim
             .as_ref()
             .and_then(|invoice| invoice.customer_key.clone()),
-        customer_name_snapshot: invoice_ref.and_then(|invoice| invoice.customer_name),
+        customer_name_snapshot: claim
+            .as_ref()
+            .and_then(|invoice| invoice.customer_name.clone()),
         cashier_id,
         cashier_name_snapshot: cashier_name,
         returned_items: resolved_return_items,
@@ -1150,13 +1033,13 @@ async fn finish_create_credit_note(
         refund_cash_cents,
         balance_reduction_cents,
         refund_breakdown,
-        refund_payment_keys,
+        refund_payment_keys: payments.iter().map(|payment| payment.key.clone()).collect(),
         status,
         is_manager_override,
         override_approved_by,
         override_reason,
         notes,
-        session_key: resolved_session_key,
+        session_key: till.as_ref().map(|till| till.session_key.clone()),
         voided_at: None,
         voided_by: None,
         voided_reason: None,
@@ -1166,6 +1049,115 @@ async fn finish_create_credit_note(
         updated_at: now,
     };
 
-    let inserted = repository::credit_notes::insert_credit_note(db, document).await?;
-    Ok(inserted.into_credit_note())
+    let note = retry_conflicts(|| async {
+        let mut tx = db.begin().await?;
+        if let Some(claim) = &claim
+            && repository::invoice::update_invoice_credit_note_progress(
+                &mut tx,
+                claim.id,
+                claim.items.clone(),
+                claim.status,
+                claim.refunded_cents_delta,
+                1,
+                claim.version,
+            )
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        for payment in &payments {
+            save_payment(&mut tx, till.as_ref(), payment.clone()).await?;
+        }
+        let note = repository::credit_notes::insert_credit_note(&mut tx, document.clone()).await?;
+        tx.commit().await?;
+        Ok(Some(note))
+    })
+    .await?;
+    let Some(note) = note else {
+        return Ok(None);
+    };
+
+    for ret_item in &note.returned_items {
+        apply_return_stock_movement(db, ret_item, &note.key, &note.credit_note_number).await;
+        transition_returned_serial(db, ret_item, &note.key).await;
+    }
+    give_exchange_goods(
+        db,
+        claim.as_ref(),
+        &note,
+        &resolved_exchange_products,
+        device_id,
+    )
+    .await;
+
+    Ok(Some(note.into_credit_note()))
+}
+
+/// Hands the replacements of a saved credit note to the customer, as a sale does with its lines.
+/// Best-effort like the restock beside it: a failure is logged, never undoes the credit note.
+async fn give_exchange_goods(
+    db: &Db,
+    invoice: Option<&InvoiceClaim>,
+    note: &CreditNoteDocument,
+    products: &HashMap<String, Product>,
+    device_id: Option<String>,
+) {
+    let actor = warranties::service::WarrantyActor {
+        user_id: note.cashier_id.clone(),
+        name: note.cashier_name_snapshot.clone(),
+    };
+    let movement_note = format!(
+        "Exchange replacement on credit note {}",
+        note.credit_note_number
+    );
+    for (position, item) in note.exchange_items.iter().enumerate() {
+        // An item typed in by hand has no stock and no warranty.
+        let Some(product) = item.product_key.as_ref().and_then(|key| products.get(key)) else {
+            continue;
+        };
+        let given = match invoice {
+            Some(invoice) => {
+                let cover = warranties::service::SaleLine {
+                    invoice_key: &invoice.key,
+                    invoice_number: &invoice.number,
+                    sold_at: note.created_at.to_chrono(),
+                    customer_key: invoice.customer_key.as_deref(),
+                    customer_name: invoice.customer_name.as_deref(),
+                    customer_phone: invoice.customer_phone.as_deref(),
+                    // Not a line of the bill, so it counts on from the last one.
+                    line_index: invoice.items.len() + position,
+                    product_key: &product.key,
+                    item_name: &item.name,
+                    quantity: item.quantity,
+                    unit_price_cents: item.unit_price_cents,
+                    serial_numbers: &item.serial_numbers,
+                    warranty: &product.warranty,
+                    exchange: Some(warranties::service::ExchangeSource {
+                        credit_note_key: &note.key,
+                        credit_note_number: &note.credit_note_number,
+                        position,
+                    }),
+                    actor: &actor,
+                    device_id: device_id.clone(),
+                };
+                hand_over_goods(db, product, item, &note.key, &movement_note, cover).await
+            }
+            // With no bill, `compute_refund_shape` let through only goods that are plain stock.
+            None => inventory::service::stock_batch::move_allocations(
+                db,
+                &product.key,
+                &item.batch_allocations,
+                -1,
+                StockMovementType::Sale,
+                &note.key,
+                &movement_note,
+            )
+            .await
+            .map_err(|err| err.to_string()),
+        };
+        if let Err(warning) = given {
+            tracing::warn!(credit_note = %note.credit_note_number, warning, "exchange goods were not fully recorded");
+        }
+    }
 }

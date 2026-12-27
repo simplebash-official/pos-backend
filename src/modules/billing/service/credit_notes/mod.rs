@@ -11,6 +11,7 @@ mod create_credit_note;
 mod resolve_credit_note;
 mod service_credit_notes;
 
+pub(crate) use create_credit_note::EXCHANGE_DIFFERENCE_PREFIX;
 pub use create_credit_note::create_credit_note;
 pub use resolve_credit_note::resolve_credit_note;
 pub(crate) use service_credit_notes::LineHint;

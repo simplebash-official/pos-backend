@@ -65,14 +65,6 @@ pub struct SupplierProductLinkQuery {
     pub limit: Option<u64>,
 }
 
-/// Legacy/Array response for `GET /supplier-products`.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SupplierProductLinksResponse {
-    /// List of supplier-product links.
-    pub links: Vec<SupplierProductLink>,
-}
-
 /// Paginated response for `GET /supplier-products`.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

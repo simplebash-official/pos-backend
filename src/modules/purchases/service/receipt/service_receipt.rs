@@ -1,20 +1,19 @@
 use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
+use crate::core::utils::calculate_pagination;
 use crate::domain::inventory::PaginationMeta;
 use crate::domain::purchase_receipts::{
     PaymentKind, PurchaseReceipt, ReceiptCharge, ReceiptListQuery, ReceiptListResponse,
     ReceiptSettlement,
 };
-use crate::domain::purchases::SupplierSummary;
 use crate::modules::purchases::model::{
     PurchaseDocument, PurchaseReceiptDocument, ReceiptChargeDocument, ReceiptFigures,
 };
 use crate::modules::purchases::repository;
 use crate::modules::purchases::service::credit as credit_service;
-use crate::modules::purchases::service::purchase::enrich_purchases;
+use crate::modules::purchases::service::purchase::{enrich_purchases, supplier_summaries};
 use crate::modules::sessions::service::movement as movement_service;
-use crate::modules::suppliers::service as supplier_service;
 use std::collections::HashMap;
 
 /// Builds the API receipts from their documents and lines: one batch lookup each for the
@@ -27,23 +26,7 @@ pub(super) async fn assemble(
         .iter()
         .map(|(receipt, _)| receipt.supplier_key.clone())
         .collect();
-    let suppliers_by_key: HashMap<String, SupplierSummary> =
-        supplier_service::get_suppliers_by_keys(db, &supplier_keys)
-            .await?
-            .into_iter()
-            .map(|supplier| {
-                (
-                    supplier.key.clone(),
-                    SupplierSummary {
-                        id: supplier.id,
-                        key: supplier.key,
-                        name: supplier.name,
-                        contact_person: supplier.contact_person,
-                        primary_phone: supplier.primary_phone,
-                    },
-                )
-            })
-            .collect();
+    let suppliers_by_key = supplier_summaries(db, &supplier_keys).await?;
 
     // What was paid against each receipt. A payment that was later reversed is kept in the list
     // but no longer counts as paid.
@@ -91,8 +74,6 @@ pub(super) async fn assemble(
     }
     Ok(assembled)
 }
-
-pub(crate) const CHARGE_DESCRIPTION_MAX: usize = 80;
 
 /// One receipt with its lines.
 pub async fn get_receipt(db: &Db, key: &str) -> AppResult<PurchaseReceipt> {
@@ -151,9 +132,7 @@ const ALL_RECEIPTS_LIMIT: i64 = 10_000;
 /// something still due (`true`, oldest first, the order they are paid in) or only the settled
 /// ones (`false`).
 pub async fn list_receipts(db: &Db, query: ReceiptListQuery) -> AppResult<ReceiptListResponse> {
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(20).clamp(1, 500);
-    let skip = (page - 1) * limit;
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 500);
 
     if let Some(open) = query.open {
         // shortcut: what is due is worked out from payments, so it cannot be filtered in the
@@ -252,5 +231,3 @@ pub struct RecordedBy {
     pub user_id: String,
     pub name: String,
 }
-
-pub(crate) const REFERENCE_MAX: usize = 60;

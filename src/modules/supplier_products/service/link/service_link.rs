@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
+use crate::core::utils::calculate_pagination;
 use crate::domain::inventory::PaginationMeta;
 use crate::domain::supplier_products::{
     BulkReplaceLinksRequest, SupplierProductLink, SupplierProductLinkQuery,
@@ -72,9 +73,7 @@ pub async fn list_links(
         filter.insert("product_key", product_key);
     }
 
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(20).clamp(1, 500);
-    let skip = (page - 1) * limit;
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 500);
 
     let (documents, total) =
         repository::list_links_paginated(db, filter, skip, limit as i64).await?;

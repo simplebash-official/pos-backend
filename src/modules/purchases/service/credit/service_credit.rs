@@ -3,6 +3,7 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::utils::shop_day;
+use crate::core::utils::{calculate_pagination, clean_text};
 use crate::domain::inventory::PaginationMeta;
 use crate::domain::supplier_credits::{
     CreateSupplierCreditRequest, SupplierCredit, SupplierCreditListQuery,
@@ -28,15 +29,7 @@ pub async fn create_credit(
         if body.amount_cents <= 0 {
             return Err(AppError::validation("The credit must be more than zero"));
         }
-        let note = body
-            .note
-            .map(|n| n.trim().to_string())
-            .filter(|n| !n.is_empty());
-        if note.as_ref().is_some_and(|n| n.chars().count() > NOTE_MAX) {
-            return Err(AppError::validation(format!(
-                "The note must be at most {NOTE_MAX} characters"
-            )));
-        }
+        let note = clean_text("The note", body.note.as_deref(), NOTE_MAX)?;
         let supplier = supplier_service::get_supplier_by_key(db, &body.supplier_key).await?;
         if let Some(receipt_key) = &body.receipt_key {
             let receipt = get_receipt(db, receipt_key).await?;
@@ -135,9 +128,7 @@ pub async fn list_credits(
     db: &Db,
     query: SupplierCreditListQuery,
 ) -> AppResult<SupplierCreditListResponse> {
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(20).clamp(1, 500);
-    let skip = (page - 1) * limit;
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 500);
     let (documents, total) = repository::credit::list_credits_paginated(
         db,
         query.supplier_key.as_deref(),

@@ -5,20 +5,20 @@ use simplebash_pos_backend::domain::warranties::ProductWarranty;
 
 use axum::http::{Request, StatusCode, header};
 use bson::DateTime as BsonDateTime;
-use chrono::Utc;
+use mongodb::bson::{Document, doc};
+use serde_json::Value;
 use simplebash_pos_backend::core::config::Config;
 use simplebash_pos_backend::core::constants::{prefixes, roles};
 use simplebash_pos_backend::core::id::generate_id;
 use simplebash_pos_backend::domain::billing::{Invoice, InvoiceStatus, PaymentRecord};
 use simplebash_pos_backend::domain::inventory::{BatchSource, Product};
 use simplebash_pos_backend::domain::sequences::SequenceReservationResponse;
-use simplebash_pos_backend::domain::sync::SyncChangesResponse;
 use simplebash_pos_backend::domain::users::Role;
 use simplebash_pos_backend::modules::billing::model::{InvoiceDocument, PaymentDocument};
 use simplebash_pos_backend::modules::inventory::model::{
     CategoryDocument, ProductDocument, StockBatchDocument, SubcategoryDocument,
 };
-use simplebash_pos_backend::modules::sync::cursor::encode_cursor;
+use simplebash_pos_backend::modules::sync::apply_mongo::test_support::hydrate_for_test;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -401,174 +401,51 @@ async fn optimistic_concurrency_product_version_conflict() {
 }
 
 #[tokio::test]
-async fn sync_changes_cursor_and_tombstones() {
+async fn sync_status_needs_a_token_and_reports_no_setup_outside_the_cloud() {
     let app = common::spawn_app().await;
-    let token = admin_token(&app.config);
 
-    // 1. Query with 100-day old cursor (older than 90 days) -> returns 400 CURSOR_INVALID
-    let old_time = Utc::now() - chrono::Duration::days(100);
-    let expired_cursor = encode_cursor(old_time, "prod_test");
-
-    let (status, _, json_err) = send_authed(
-        &app.router,
-        &token,
-        "GET",
-        &format!("/api/sync/changes?since={expired_cursor}&resources=products"),
-        None,
-        vec![],
-    )
-    .await;
-
-    assert_eq!(
-        status,
-        StatusCode::BAD_REQUEST,
-        "expired cursor: {json_err}"
-    );
-    assert_eq!(json_err["code"], "CURSOR_INVALID");
-
-    // 2. Initial sync without cursor -> returns full: true
-    let (status, _, json_full) = send_authed(
-        &app.router,
-        &token,
-        "GET",
-        "/api/sync/changes",
-        None,
-        vec![],
-    )
-    .await;
-
-    assert_eq!(status, StatusCode::OK, "full sync: {json_full}");
-    let sync_resp: SyncChangesResponse =
-        serde_json::from_value(json_full["data"].clone()).expect("the value deserializes");
-    assert!(sync_resp.changes.contains_key("products"));
-    let prod_changes = &sync_resp.changes["products"];
-    assert_eq!(prod_changes["full"], true);
-}
-
-#[tokio::test]
-async fn sync_status_returns_latest_resource_timestamps() {
-    // Its own database: the cursor must still be the newest when it is replayed, and other tests
-    // on the shared database write categories at the same time.
-    let app = common::spawn_app_isolated().await;
-
-    // 1. Unauthenticated request -> 401
-    let req = Request::builder()
+    let request = Request::builder()
         .uri("/api/sync/status")
         .body(Body::empty())
         .expect("the request is well formed");
-    let res = app
+    let response = app
         .router
         .clone()
-        .oneshot(req)
+        .oneshot(request)
         .await
         .expect("the awaited step succeeds");
-    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
-    // 2. Insert Category and Product into MongoDB
     let token = admin_token(&app.config);
-    let cat_key = generate_id("cat");
-    let now = BsonDateTime::now();
-
-    app.mongo()
-        .collection::<CategoryDocument>("categories")
-        .insert_one(CategoryDocument {
-            id: None,
-            key: cat_key.clone(),
-            name: format!("Status Cat {}", Uuid::new_v4()),
-            icon: "Box".to_string(),
-            color: "blue".to_string(),
-            warranty_template: None,
-            version: 1,
-            created_at: now,
-            updated_at: now,
-            deleted_at: None,
-            updated_by_device: None,
-        })
-        .await
-        .expect("the awaited step succeeds");
-
-    // 3. Authenticated request -> 200 with a per-resource watermark
     let (status, _, json) =
         send_authed(&app.router, &token, "GET", "/api/sync/status", None, vec![]).await;
-
     assert_eq!(status, StatusCode::OK, "sync status response: {json}");
-    assert_eq!(json["message"], "Sync status retrieved");
     // Not a cloud shop: the setup flags are off (they only mean something per tenant).
     assert_eq!(json["data"]["setupCompleted"], false);
     assert_eq!(json["data"]["sampleDataLoaded"], false);
-
-    let resources = json["data"]["resources"]
-        .as_object()
-        .expect("resources must be an object");
-    assert!(resources.contains_key("categories"));
-
-    let cat_ts = resources["categories"]["lastUpdatedAt"]
-        .as_str()
-        .expect("the value is a string");
-    assert!(
-        chrono::DateTime::parse_from_rfc3339(cat_ts).is_ok(),
-        "categories timestamp must be valid RFC3339: {cat_ts}"
-    );
-
-    // The cursor is the whole reason this endpoint exists for the client:
-    // after taking a snapshot it adopts this value so its next pull is a
-    // true delta. `/sync/changes` pages oldest-first and cannot supply it.
-    let cursor = resources["categories"]["cursor"]
-        .as_str()
-        .expect("categories must carry a cursor");
-    assert!(!cursor.is_empty());
-
-    assert!(
-        json["data"]["serverTime"].is_string(),
-        "status must carry serverTime for client clock-skew handling"
-    );
-
-    // That cursor must be usable, and must be the *newest* one: replaying it
-    // immediately returns nothing rather than the whole collection.
-    let (status, _, json) = send_authed(
-        &app.router,
-        &token,
-        "GET",
-        &format!("/api/sync/changes?resources=categories&cursors=categories={cursor}"),
-        None,
-        vec![],
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "replay response: {json}");
-    let changes = &json["data"]["changes"]["categories"];
-    assert_eq!(changes["full"], false);
-    assert_eq!(changes["unchanged"], true);
-    assert_eq!(
-        changes["items"]
-            .as_array()
-            .expect("the value is an array")
-            .len(),
-        0
-    );
-    app.mongo()
-        .drop()
-        .await
-        .expect("the throwaway database is dropped");
+    assert!(json["data"]["serverTime"].is_string());
 }
 
-/// The delta feed and the REST snapshot feed are mirrored into the same
-/// local table by the client, so a row that arrives via `/sync/changes` has
-/// to be indistinguishable from the same row returned by `GET /products`.
-///
-/// This previously was not true: the endpoint serialized raw BSON documents,
-/// so items came back snake_case, with `{"$oid"}`/`{"$date"}` wrappers, and
-/// without the `category`/`subcategory` names the read path resolves — and a
-/// category arrived with no `subcategories` array at all, which is what made
-/// a delta pull wipe the subcategory tree out of the client's mirror.
-#[tokio::test]
-async fn sync_changes_items_match_the_rest_dto_shape() {
-    let app = common::spawn_app().await;
-    let token = admin_token(&app.config);
+/// The stored row `key` of `table` in the form it travels to a device.
+async fn as_synced(app: &common::TestApp, table: &str, resource: &str, key: &str) -> Value {
+    let document = app
+        .mongo()
+        .collection::<Document>(table)
+        .find_one(doc! { "key": key })
+        .await
+        .expect("the row is read")
+        .expect("the row is stored");
+    hydrate_for_test(&app.db_handle, resource, document)
+        .await
+        .expect("the row can be sent")
+}
 
-    // The feed pages oldest-first, and a shared test database holds far more
-    // than one page of rows. Anchoring to a cursor from just before the
-    // inserts below scopes the response to exactly the seeded rows.
-    let watermark = encode_cursor(Utc::now() - chrono::Duration::seconds(5), "");
+/// A row that reaches a device by sync has to be indistinguishable from the same row returned by
+/// `GET /products`: camelCase, no `{"$oid"}`/`{"$date"}` wrappers, the `category`/`subcategory`
+/// names resolved, and a category carrying its subcategories.
+#[tokio::test]
+async fn synced_items_match_the_rest_dto_shape() {
+    let app = common::spawn_app().await;
 
     let cat_key = generate_id(prefixes::CATEGORY);
     let sub_key = generate_id(prefixes::SUBCATEGORY);
@@ -637,24 +514,7 @@ async fn sync_changes_items_match_the_rest_dto_shape() {
         .await
         .expect("the awaited step succeeds");
 
-    let (status, _, json) = send_authed(
-        &app.router,
-        &token,
-        "GET",
-        &format!("/api/sync/changes?resources=products,categories&since={watermark}"),
-        None,
-        vec![],
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "sync changes: {json}");
-
-    let products = json["data"]["changes"]["products"]["items"]
-        .as_array()
-        .expect("products items must be an array");
-    let product = products
-        .iter()
-        .find(|item| item["key"] == serde_json::json!(product_key))
-        .expect("the seeded product must appear in the delta feed");
+    let product = as_synced(&app, "products", "products", &product_key).await;
 
     // Deserializing into the very type `GET /products` returns is the
     // strongest available assertion that the two feeds agree.
@@ -679,14 +539,7 @@ async fn sync_changes_items_match_the_rest_dto_shape() {
 
     // A category must carry its subcategories, which live in their own
     // collection and are absent from the raw document.
-    let categories = json["data"]["changes"]["categories"]["items"]
-        .as_array()
-        .expect("categories items must be an array");
-    let category = categories
-        .iter()
-        .find(|item| item["key"] == serde_json::json!(cat_key))
-        .expect("the seeded category must appear in the delta feed");
-
+    let category = as_synced(&app, "categories", "categories", &cat_key).await;
     let subcategories = category["subcategories"]
         .as_array()
         .expect("a synced category must carry its subcategories");
@@ -696,26 +549,12 @@ async fn sync_changes_items_match_the_rest_dto_shape() {
             .any(|s| s["name"] == serde_json::json!(subcategory_name)),
         "subcategories must be resolved into the category: {category}"
     );
-
-    // `subcategories` is folded into categories, never its own resource.
-    assert!(
-        json["data"]["changes"].get("subcategories").is_none(),
-        "subcategories must not be a standalone syncable resource"
-    );
 }
 
-/// Same DTO-parity guard as `sync_changes_items_match_the_rest_dto_shape`,
-/// covering `invoices`/`payments`. Unlike `sync_changes_cursor_and_tombstones`,
-/// there is deliberately no tombstone-path counterpart here: invoices and
-/// payments are append-only (no `deleted_at` field, no delete route — a
-/// cancelled invoice flips `status` rather than being removed), so a delta
-/// pull for either resource can never contain a `deleted` entry.
+/// Same guard as `synced_items_match_the_rest_dto_shape`, for invoices and payments.
 #[tokio::test]
-async fn sync_changes_invoices_and_payments_match_the_rest_dto_shape() {
+async fn synced_invoices_and_payments_match_the_rest_dto_shape() {
     let app = common::spawn_app().await;
-    let token = admin_token(&app.config);
-
-    let watermark = encode_cursor(Utc::now() - chrono::Duration::seconds(5), "");
 
     let invoice_key = generate_id(prefixes::INVOICE);
     let now = BsonDateTime::now();
@@ -777,7 +616,7 @@ async fn sync_changes_invoices_and_payments_match_the_rest_dto_shape() {
         .insert_one(PaymentDocument {
             id: None,
             key: payment_key.clone(),
-            invoice_key: invoice_key.clone(),
+            invoice_key: Some(invoice_key.clone()),
             amount_cents: 5000,
             payment_method: "cash".to_string(),
             notes: None,
@@ -793,25 +632,7 @@ async fn sync_changes_invoices_and_payments_match_the_rest_dto_shape() {
         .await
         .expect("the awaited step succeeds");
 
-    let (status, _, json) = send_authed(
-        &app.router,
-        &token,
-        "GET",
-        &format!("/api/sync/changes?resources=invoices,payments&since={watermark}"),
-        None,
-        vec![],
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "sync changes: {json}");
-
-    let invoices = json["data"]["changes"]["invoices"]["items"]
-        .as_array()
-        .expect("invoices items must be an array");
-    let invoice = invoices
-        .iter()
-        .find(|item| item["key"] == serde_json::json!(invoice_key))
-        .expect("the seeded invoice must appear in the delta feed");
-
+    let invoice = as_synced(&app, "invoices", "invoices", &invoice_key).await;
     let typed_invoice: Invoice = serde_json::from_value(invoice.clone())
         .expect("a sync item must deserialize as the REST Invoice DTO");
     assert_eq!(typed_invoice.total_cents, 5000);
@@ -830,18 +651,14 @@ async fn sync_changes_invoices_and_payments_match_the_rest_dto_shape() {
         "dates must be ISO strings, not {{$date}}"
     );
 
-    let payments = json["data"]["changes"]["payments"]["items"]
-        .as_array()
-        .expect("payments items must be an array");
-    let payment = payments
-        .iter()
-        .find(|item| item["key"] == serde_json::json!(payment_key))
-        .expect("the seeded payment must appear in the delta feed");
-
+    let payment = as_synced(&app, "payments", "payments", &payment_key).await;
     let typed_payment: PaymentRecord = serde_json::from_value(payment.clone())
         .expect("a sync item must deserialize as the REST PaymentRecord DTO");
     assert_eq!(typed_payment.amount_cents, 5000);
-    assert_eq!(typed_payment.invoice_key, invoice_key);
+    assert_eq!(
+        typed_payment.invoice_key.as_deref(),
+        Some(invoice_key.as_str())
+    );
 
     // camelCase, and no BSON wrappers leaking through.
     assert!(payment["amountCents"].is_number());
@@ -852,17 +669,11 @@ async fn sync_changes_invoices_and_payments_match_the_rest_dto_shape() {
     assert!(payment.get("_id").is_none());
 }
 
-/// Same DTO-parity guard as `sync_changes_items_match_the_rest_dto_shape`,
-/// covering the new `employees` resource — the one resource whose
-/// `hydrate_sync_documents` is async and enriches each row with a
-/// live-resolved `login` summary (see
-/// `modules::employees::service::hydrate_sync_documents`).
+/// Same guard as `synced_items_match_the_rest_dto_shape`, for employees, which carry their login.
 #[tokio::test]
-async fn sync_changes_employees_match_the_rest_dto_shape() {
+async fn synced_employees_match_the_rest_dto_shape() {
     let app = common::spawn_app().await;
     let token = admin_token(&app.config);
-
-    let watermark = encode_cursor(Utc::now() - chrono::Duration::seconds(5), "");
 
     let employee_name = format!("Shape Employee {}", Uuid::new_v4());
     let (status, _, created) = send_authed(
@@ -886,24 +697,7 @@ async fn sync_changes_employees_match_the_rest_dto_shape() {
         .expect("the value is a string")
         .to_string();
 
-    let (status, _, json) = send_authed(
-        &app.router,
-        &token,
-        "GET",
-        &format!("/api/sync/changes?resources=employees&since={watermark}"),
-        None,
-        vec![],
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "sync changes: {json}");
-
-    let items = json["data"]["changes"]["employees"]["items"]
-        .as_array()
-        .expect("employees items must be an array");
-    let item = items
-        .iter()
-        .find(|item| item["key"] == serde_json::json!(employee_key))
-        .expect("the seeded employee must appear in the delta feed");
+    let item = as_synced(&app, "employees", "employees", &employee_key).await;
 
     let typed: simplebash_pos_backend::domain::employees::Employee =
         serde_json::from_value(item.clone())
@@ -918,14 +712,11 @@ async fn sync_changes_employees_match_the_rest_dto_shape() {
     assert!(item.get("_id").is_none());
 }
 
-/// Regression test: linking a login to an employee doesn't change any field
-/// on the employee document itself (the link lives on the `users`
-/// collection), so without an explicit `updated_at` bump the sync delta
-/// feed would never re-deliver that employee row — an offline mirror would
-/// show "no login" forever, even after the employee gains one. See
-/// `modules::employees::service::touch_by_key`.
+/// Linking a login changes no field of the employee row itself (the link lives on the `users`
+/// row), so without an `updated_at` bump sync would never send that employee again and a device
+/// would show "no login" forever. See `modules::employees::service::touch_by_key`.
 #[tokio::test]
-async fn sync_changes_redelivers_an_employee_after_a_login_is_linked() {
+async fn linking_a_login_marks_the_employee_as_changed() {
     let app = common::spawn_app().await;
     let token = admin_token(&app.config);
 
@@ -950,10 +741,8 @@ async fn sync_changes_redelivers_an_employee_after_a_login_is_linked() {
         .expect("the value is a string")
         .to_string();
 
-    // Watermark taken strictly after the employee's own create — only the
-    // login-linking touch should be visible in the delta from here on.
-    let watermark = encode_cursor(Utc::now() + chrono::Duration::milliseconds(50), "");
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let before = as_synced(&app, "employees", "employees", &employee_key).await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
 
     let (status, _, _) = send_authed(
         &app.router,
@@ -972,29 +761,10 @@ async fn sync_changes_redelivers_an_employee_after_a_login_is_linked() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
 
-    let (status, _, json) = send_authed(
-        &app.router,
-        &token,
-        "GET",
-        &format!("/api/sync/changes?resources=employees&since={watermark}"),
-        None,
-        vec![],
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "sync changes: {json}");
-
-    let items = json["data"]["changes"]["employees"]["items"]
-        .as_array()
-        .expect("employees items must be an array");
-    let item = items
-        .iter()
-        .find(|item| item["key"] == serde_json::json!(employee_key))
-        .expect(
-            "the employee must reappear in the delta after its login was linked, \
-             even though no field on the employee document itself changed",
-        );
+    let after = as_synced(&app, "employees", "employees", &employee_key).await;
+    assert_ne!(before["updatedAt"], after["updatedAt"], "{after}");
     assert!(
-        !item["login"].is_null(),
-        "the re-delivered row must carry the newly-linked login: {item}"
+        !after["login"].is_null(),
+        "it carries the new login: {after}"
     );
 }

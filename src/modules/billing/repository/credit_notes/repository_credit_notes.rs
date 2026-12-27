@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::clients::sqlite::like_pattern;
 use crate::clients::sqlite::{SqlFilter, bson_to_iso, generate_id_hex, now_utc_iso};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::clients::uow::{Backend, Unit};
 use crate::core::error::AppResult;
 use crate::domain::billing::CreditNoteResolution;
 use crate::modules::billing::model::CreditNoteDocument;
@@ -193,38 +194,17 @@ pub(crate) async fn find_credit_note_by_id_or_key(
     }
 }
 
-/// Look up a single credit note document by its unique model key (`cn_...`).
-#[allow(dead_code)]
-pub(crate) async fn find_credit_note_by_key(
-    db: &Db,
-    key: &str,
-) -> AppResult<Option<CreditNoteDocument>> {
-    match db {
-        Db::Mongo(db) => Ok(credit_notes_collection(db)
-            .find_one(doc! { "key": key })
-            .await?),
-        Db::Sqlite(pool) => {
-            let row_opt =
-                sqlx::query("SELECT * FROM credit_notes WHERE key = ? AND deleted_at IS NULL")
-                    .bind(key)
-                    .fetch_optional(pool)
-                    .await?;
-
-            row_opt
-                .map(|row| credit_note_from_sqlite_row(&row))
-                .transpose()
-        }
-    }
-}
-
 /// Inserts a new credit note document and populates its auto-generated `_id`.
 pub(crate) async fn insert_credit_note(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     mut document: CreditNoteDocument,
 ) -> AppResult<CreditNoteDocument> {
-    match db {
-        Db::Mongo(db) => {
-            let result = credit_notes_collection(db).insert_one(&document).await?;
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let result = credit_notes_collection(db)
+                .insert_one_in(&document, session)
+                .await?;
             document.id = Some(
                 result
                     .inserted_id
@@ -233,7 +213,7 @@ pub(crate) async fn insert_credit_note(
             );
             Ok(document)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id = document
                 .id
                 .map(|oid| oid.to_hex())
@@ -304,7 +284,7 @@ pub(crate) async fn insert_credit_note(
             .bind(document.version)
             .bind(&created_at_iso)
             .bind(&updated_at_iso)
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
 
             document.id = ObjectId::parse_str(&id).ok();
@@ -373,64 +353,52 @@ pub(crate) async fn list_credit_notes(
     }
 }
 
-/// The one narrow mutator credit notes ever get after creation — flips
-/// `status` (and, for a void, the `voided_*` fields) via `$set`. No general
-/// "update a credit note" repository function exists (append-only, same
-/// posture as invoices).
-pub(crate) async fn update_credit_note_status(
-    db: &Db,
+/// Marks a credit note voided. Guarded on the version the caller read, so a lost race (or a
+/// repeat) matches nothing and returns `None`.
+pub(crate) async fn void_credit_note(
+    unit: impl Into<Unit<'_>>,
     id: ObjectId,
-    set_doc: Document,
+    expected_version: i64,
+    voided_by: &str,
+    reason: &str,
 ) -> AppResult<Option<CreditNoteDocument>> {
-    match db {
-        Db::Mongo(db) => Ok(credit_notes_collection(db)
-            .find_one_and_update(
-                doc! { "_id": id },
-                doc! { "$set": set_doc, "$inc": { "version": 1 } },
+    let now = mongodb::bson::DateTime::now();
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => Ok(crate::in_session!(
+            credit_notes_collection(db)
+                .find_one_and_update(
+                    doc! { "_id": id, "version": expected_version },
+                    doc! {
+                        "$set": {
+                            "status": "voided",
+                            "voided_at": now,
+                            "voided_by": voided_by,
+                            "voided_reason": reason,
+                            "updated_at": now,
+                        },
+                        "$inc": { "version": 1 },
+                    },
+                )
+                .return_document(mongodb::options::ReturnDocument::After),
+            session
+        )?),
+        Backend::Sqlite(mut conn) => {
+            let now_iso = bson_to_iso(&now);
+            let row = sqlx::query(
+                "UPDATE credit_notes SET status = 'voided', voided_at = ?, voided_by = ?, \
+                 voided_reason = ?, version = version + 1, updated_at = ? \
+                 WHERE id = ? AND version = ? RETURNING *",
             )
-            .return_document(mongodb::options::ReturnDocument::After)
-            .await?),
-        Db::Sqlite(pool) => {
-            let id_hex = id.to_hex();
-            let mut assignments = vec![
-                "version = version + 1".to_string(),
-                "updated_at = ?".to_string(),
-            ];
-            let now_iso = now_utc_iso();
-            let mut bindings: Vec<String> = vec![now_iso];
-
-            if let Ok(status) = set_doc.get_str("status") {
-                assignments.push("status = ?".to_string());
-                bindings.push(status.to_string());
-            }
-            if let Ok(voided_at) = set_doc.get_datetime("voided_at") {
-                assignments.push("voided_at = ?".to_string());
-                bindings.push(bson_to_iso(voided_at));
-            }
-            if let Ok(voided_by) = set_doc.get_str("voided_by") {
-                assignments.push("voided_by = ?".to_string());
-                bindings.push(voided_by.to_string());
-            }
-            if let Ok(voided_reason) = set_doc.get_str("voided_reason") {
-                assignments.push("voided_reason = ?".to_string());
-                bindings.push(voided_reason.to_string());
-            }
-
-            let sql = format!(
-                "UPDATE credit_notes SET {} WHERE id = ?",
-                assignments.join(", ")
-            );
-            let mut query = sqlx::query(&sql);
-            for b in bindings {
-                query = query.bind(b);
-            }
-            let res = query.bind(&id_hex).execute(pool).await?;
-
-            if res.rows_affected() == 0 {
-                return Ok(None);
-            }
-
-            find_credit_note_by_id(db, id).await
+            .bind(&now_iso)
+            .bind(voided_by)
+            .bind(reason)
+            .bind(&now_iso)
+            .bind(id.to_hex())
+            .bind(expected_version)
+            .fetch_optional(&mut *conn)
+            .await?;
+            row.as_ref().map(credit_note_from_sqlite_row).transpose()
         }
     }
 }

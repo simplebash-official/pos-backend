@@ -44,7 +44,7 @@ pub(super) async fn list_sessions(
 /// so `X-Forwarded-For`/`X-Real-IP` are more meaningful here than the raw
 /// TCP peer address would be. `None` when neither header is set (e.g. local
 /// dev with no proxy in front) rather than a hard failure.
-fn extract_ip_address(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn extract_ip_address(headers: &HeaderMap) -> Option<String> {
     headers
         .get("x-forwarded-for")
         .and_then(|value| value.to_str().ok())
@@ -60,7 +60,7 @@ fn extract_ip_address(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-fn extract_user_agent(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn extract_user_agent(headers: &HeaderMap) -> Option<String> {
     headers
         .get(axum::http::header::USER_AGENT)
         .and_then(|value| value.to_str().ok())
@@ -213,19 +213,24 @@ pub(super) async fn set_pin(
     State(state): State<AppState>,
     Json(body): Json<SetPinRequest>,
 ) -> AppResult<Json<ApiResponse<bool>>> {
-    let target_user_id = match &body.target_user_id {
-        Some(id) if !id.trim().is_empty() => {
-            if id != &user.user_id && user.role != Some(Role::Admin) {
-                return Err(AppError::forbidden(
-                    "Only admins can set PIN for other users",
-                ));
-            }
-            id.as_str()
-        }
-        _ => &user.user_id,
-    };
+    let target_user_id = body
+        .target_user_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty() && *id != user.user_id);
+    if target_user_id.is_some() && user.role != Some(Role::Admin) {
+        return Err(AppError::forbidden(
+            "Only admins can set PIN for other users",
+        ));
+    }
 
-    crate::modules::users::service::set_user_pin(&state.db, target_user_id, &body.pin).await?;
+    service::set_pin(
+        &state.db,
+        &user.user_id,
+        user.name.as_deref(),
+        target_user_id,
+        &body.pin,
+    )
+    .await?;
     Ok(Json(ApiResponse::success(true, "PIN set successfully")))
 }
 

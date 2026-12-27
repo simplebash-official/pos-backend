@@ -4,7 +4,7 @@
 use crate::clients::db::Db;
 use crate::clients::uow::Tx;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::shop_day;
+use crate::core::utils::shop_today;
 use crate::domain::billing::{ChargeCostPayment, CostApproval, CreateSaleItemRequest};
 use crate::domain::cash_categories::category_key;
 use crate::domain::expenses::{CreateExpenseRequest, PaidFrom};
@@ -14,7 +14,6 @@ use crate::modules::expenses::service as expense_service;
 use crate::modules::expenses::service::PreparedExpense;
 use crate::modules::sessions::model::CashMovementDocument;
 use crate::modules::sessions::service::movement as movement_service;
-use chrono::Utc;
 
 /// The system category the money is filed under: the sale line already counts it as cost.
 const CHARGE_COST_CATEGORY: &str = "One-time charge costs";
@@ -32,7 +31,7 @@ pub(super) struct CostContext<'a> {
     pub(super) device_id: Option<&'a str>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct ChargeCosts {
     /// One drawer movement for every charge paid from the drawer, and whose drawer it moves.
     drawer: Option<(CashMovementDocument, String)>,
@@ -40,10 +39,6 @@ pub(super) struct ChargeCosts {
 }
 
 impl ChargeCosts {
-    pub(super) fn is_empty(&self) -> bool {
-        self.drawer.is_none() && self.ledger.is_empty()
-    }
-
     /// Points every payment at the invoice, once it is numbered.
     pub(super) fn set_invoice_number(&mut self, invoice_number: &str) {
         if let Some((movement, _)) = &mut self.drawer {
@@ -111,7 +106,7 @@ pub(super) async fn prepare_charge_costs(
             ChargeCostPayment::AlreadyPaid => continue,
         };
         expenses.push(CreateExpenseRequest {
-            expense_date: shop_day(Utc::now()).format("%Y-%m-%d").to_string(),
+            expense_date: shop_today().to_string(),
             category_key: category.clone(),
             item_description: name,
             payee_key: None,
@@ -122,6 +117,7 @@ pub(super) async fn prepare_charge_costs(
             reference_no: None,
             note: None,
             settlements: Vec::new(),
+            confirm_duplicate: false,
         });
     }
 

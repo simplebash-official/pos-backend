@@ -1,9 +1,9 @@
 use crate::clients::db::Db;
 use crate::clients::tenant_db::ScopedCollection;
 use crate::core::error::AppResult;
-use crate::modules::sequences::model::{SequenceBlockDocument, SequenceCounterDocument};
+use crate::modules::sequences::bump_counter;
+use crate::modules::sequences::model::SequenceBlockDocument;
 use mongodb::bson::doc;
-use mongodb::options::ReturnDocument;
 
 pub(crate) async fn insert_block(
     db: &Db,
@@ -46,27 +46,13 @@ pub(crate) async fn reserve_block(
 ) -> AppResult<(i64, i64)> {
     match db {
         Db::Mongo(db) => {
-            let counters: ScopedCollection<SequenceCounterDocument> =
-                db.collection("sequence_counters");
-            let now = mongodb::bson::DateTime::now();
-
-            let updated = counters
-                .find_one_and_update(
-                    doc! { "_id": super::super::counter_id(db, name) },
-                    doc! {
-                        "$inc": { "next_val": block_size },
-                        "$setOnInsert": { "prefix": prefix, "padding": padding as i32 },
-                        "$set": { "updated_at": now }
-                    },
-                )
-                .upsert(true)
-                .return_document(ReturnDocument::After)
-                .await?;
-
-            let next_val = updated.map(|d| d.next_val).unwrap_or(block_size);
-            let start = next_val - block_size + 1;
-            let end = next_val;
-            Ok((start, end))
+            let also = doc! {
+                "$setOnInsert": { "prefix": prefix, "padding": padding as i32 },
+                "$set": { "updated_at": mongodb::bson::DateTime::now() },
+            };
+            let end =
+                bump_counter(db, "sequence_counters", name, "next_val", block_size, also).await?;
+            Ok((end - block_size + 1, end))
         }
         Db::Sqlite(pool) => {
             let now = chrono::Utc::now().to_rfc3339();

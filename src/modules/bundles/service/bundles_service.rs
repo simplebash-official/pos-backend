@@ -92,15 +92,12 @@ fn not_found() -> AppError {
 fn version_conflict(expected: i64, current: BundleDocument) -> AppError {
     let server_version = current.version;
     let updated_by_device = current.updated_by_device.clone();
-    AppError::conflict_with_details(
-        codes::VERSION_CONFLICT,
+    AppError::version_conflict(
         "This bundle was changed on another device.",
-        serde_json::json!({
-            "expectedVersion": expected,
-            "serverVersion": server_version,
-            "updatedByDevice": updated_by_device,
-            "server": current.into_bundle(),
-        }),
+        expected,
+        server_version,
+        updated_by_device,
+        current.into_bundle(),
     )
 }
 

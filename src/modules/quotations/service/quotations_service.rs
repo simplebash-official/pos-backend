@@ -1,21 +1,21 @@
 use crate::clients::db::Db;
-use crate::core::calculations::{compute_line_total, compute_order_discount};
+use crate::core::calculations::{
+    compute_line_total, compute_order_discount, validate_order_discount,
+};
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
-use crate::core::utils::calculate_pagination;
-use crate::domain::billing::PricingAdjustments;
+use crate::core::utils::{calculate_pagination, clean_text, shop_today};
 use crate::domain::inventory::Product;
 use crate::domain::quotations::{
     CreateQuotationItem, CreateQuotationRequest, Quotation, QuotationItem, QuotationListQuery,
     QuotationListResponse, STATUS_ACTIVE, SyncQuotation,
 };
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::modules::quotations::model::QuotationDocument;
 use crate::modules::quotations::repository;
 use crate::modules::quotations::repository::ListFilter;
 use crate::modules::{customers, inventory, sequences, settings};
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use mongodb::bson;
 use mongodb::bson::{DateTime as BsonDateTime, Document};
 use std::collections::HashMap;
@@ -54,42 +54,10 @@ fn validate_valid_until(valid_until: &str) -> AppResult<()> {
     let date = NaiveDate::parse_from_str(valid_until, "%Y-%m-%d").map_err(|_| {
         AppError::validation("Valid-until date must be a real date written as YYYY-MM-DD")
     })?;
-    if date < Utc::now().date_naive() {
+    if date < shop_today() {
         return Err(AppError::validation(
             "Valid-until date cannot be in the past",
         ));
-    }
-    Ok(())
-}
-
-fn trimmed_optional(value: Option<String>, label: &str, max: usize) -> AppResult<Option<String>> {
-    let value = value
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty());
-    if let Some(v) = &value
-        && v.chars().count() > max
-    {
-        return Err(AppError::validation(format!(
-            "{label} must be at most {max} characters"
-        )));
-    }
-    Ok(value)
-}
-
-fn validate_adjustments(adjustments: Option<&PricingAdjustments>) -> AppResult<()> {
-    let Some(adj) = adjustments else {
-        return Ok(());
-    };
-    if adj.discount_type != "percentage" && adj.discount_type != "fixed" {
-        return Err(AppError::validation(
-            "Discount type must be 'percentage' or 'fixed'",
-        ));
-    }
-    if !adj.discount_value.is_finite() || adj.discount_value < 0.0 {
-        return Err(AppError::validation("Discount cannot be negative"));
-    }
-    if adj.discount_type == "percentage" && adj.discount_value > 100.0 {
-        return Err(AppError::validation("Discount cannot be more than 100%"));
     }
     Ok(())
 }
@@ -194,10 +162,12 @@ pub async fn create_quotation(
             )));
         }
         validate_valid_until(&body.valid_until)?;
-        validate_adjustments(body.pricing_adjustments.as_ref())?;
-        let notes = trimmed_optional(body.notes, "Notes", MAX_TEXT_LEN)?;
-        let terms = trimmed_optional(body.terms, "Terms", MAX_TEXT_LEN)?;
-        let prepared_by = trimmed_optional(body.prepared_by, "Prepared by", MAX_NAME_LEN)?;
+        if let Some(adjustments) = &body.pricing_adjustments {
+            validate_order_discount(adjustments)?;
+        }
+        let notes = clean_text("Notes", body.notes.as_deref(), MAX_TEXT_LEN)?;
+        let terms = clean_text("Terms", body.terms.as_deref(), MAX_TEXT_LEN)?;
+        let prepared_by = clean_text("Prepared by", body.prepared_by.as_deref(), MAX_NAME_LEN)?;
 
         // Resolve everything that can fail before reserving a number, so a
         // rejected request never burns one.
@@ -219,8 +189,16 @@ pub async fn create_quotation(
                     (
                         None,
                         name,
-                        trimmed_optional(body.customer.customer_phone, "Phone", MAX_NAME_LEN)?,
-                        trimmed_optional(body.customer.customer_address, "Address", MAX_TEXT_LEN)?,
+                        clean_text(
+                            "Phone",
+                            body.customer.customer_phone.as_deref(),
+                            MAX_NAME_LEN,
+                        )?,
+                        clean_text(
+                            "Address",
+                            body.customer.customer_address.as_deref(),
+                            MAX_TEXT_LEN,
+                        )?,
                     )
                 }
             };
@@ -261,21 +239,8 @@ pub async fn create_quotation(
         let shop_profile_snapshot = serde_json::to_value(shop)
             .map_err(|e| AppError::internal(format!("Could not read the shop profile: {e}")))?;
 
-        let reservation = sequences::service::reserve_sequence(
-            db,
-            "quotation".to_string(),
-            ReserveSequenceRequest {
-                block_size: Some(1),
-                device_id: device_id.clone(),
-            },
-        )
-        .await?;
-        let quotation_number = format!(
-            "{}{:0width$}",
-            reservation.prefix,
-            reservation.start,
-            width = reservation.padding
-        );
+        let quotation_number =
+            sequences::service::next_number(db, "quotation", device_id.clone()).await?;
 
         let now = BsonDateTime::now();
         let inserted = repository::insert(
@@ -286,6 +251,7 @@ pub async fn create_quotation(
                 quotation_number,
                 status: STATUS_ACTIVE.to_string(),
                 has_out_of_stock_items,
+                reopened_count: 0,
                 fulfilled_by_invoice_key: None,
                 fulfilled_at: None,
                 customer_key,
@@ -343,6 +309,14 @@ pub async fn fulfill_quotation(
                 "This quotation is not active and cannot be fulfilled",
             )),
         }
+    })
+    .await
+}
+
+/// Opens the quotation a voided sale was made from again, so it can be billed again.
+pub(crate) async fn reopen_for_voided_sale(db: &Db, invoice_key: &str) -> AppResult<()> {
+    crate::core::logging::domain::tracked("quotations.reopened", async move {
+        repository::reopen_fulfilled_by(db, invoice_key).await
     })
     .await
 }
@@ -424,7 +398,7 @@ pub async fn list_quotations(
     })
 }
 
-/// `YYYY-MM-DD` for today, UTC — the same day boundary every other module uses.
+/// `YYYY-MM-DD` for the shop's today.
 pub(super) fn today() -> String {
-    Utc::now().format("%Y-%m-%d").to_string()
+    shop_today().to_string()
 }

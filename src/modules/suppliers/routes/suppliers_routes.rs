@@ -4,10 +4,10 @@ use crate::core::error::AppResult;
 use crate::core::middleware::auth::{AdminUser, CurrentUser};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::core::utils::parse_object_id as parse_mongo_id;
+use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::suppliers::{
-    CreateSupplierRequest, DeleteSuppliersRequest, DeleteSuppliersResponse, Supplier,
-    SupplierCategoriesResponse, SupplierListQuery, SupplierStats, SuppliersResponse,
-    UpdateSupplierRequest,
+    CreateSupplierRequest, DeleteSuppliersRequest, Supplier, SupplierCategoriesResponse,
+    SupplierListQuery, SupplierStats, SuppliersResponse, UpdateSupplierRequest,
 };
 use crate::modules::suppliers::service;
 use axum::Json;
@@ -73,7 +73,7 @@ pub(super) async fn delete_supplier(
 #[utoipa::path(delete, path = "/batch", tag = modules::SUPPLIERS, request_body = DeleteSuppliersRequest,
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Suppliers deleted", body = ApiResponse<DeleteSuppliersResponse>),
+        (status = 200, description = "Suppliers deleted", body = ApiResponse<BulkDeleteResponse>),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Admin access required", body = ErrorResponse),
     )
@@ -81,14 +81,12 @@ pub(super) async fn delete_supplier(
 pub(super) async fn delete_suppliers_batch(
     _admin: AdminUser,
     State(state): State<AppState>,
+    device_id: crate::core::middleware::sync_headers::DeviceId,
     Json(body): Json<DeleteSuppliersRequest>,
-) -> AppResult<Json<ApiResponse<DeleteSuppliersResponse>>> {
-    let deleted_count = service::delete_suppliers(&state.db, body.ids).await?;
-
-    Ok(Json(ApiResponse::success(
-        DeleteSuppliersResponse { deleted_count },
-        format!("{deleted_count} suppliers deleted successfully"),
-    )))
+) -> AppResult<Json<ApiResponse<BulkDeleteResponse>>> {
+    let done = service::delete_suppliers(&state.db, body.ids, device_id.0).await?;
+    let message = done.message("suppliers");
+    Ok(Json(ApiResponse::success(done, message)))
 }
 
 #[utoipa::path(get, path = "/{id}", tag = modules::SUPPLIERS,

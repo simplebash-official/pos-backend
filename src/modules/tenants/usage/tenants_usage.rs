@@ -1,9 +1,8 @@
 use crate::clients::db::Db;
-use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::tenancy::{Tenant, with_tenant};
 use crate::modules::sync::cloud_store;
-use crate::modules::tenants::repository;
+use crate::modules::tenants::service;
 use futures_util::{StreamExt, TryStreamExt, stream};
 use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
 use serde::Serialize;
@@ -81,14 +80,7 @@ async fn first(cursor: mongodb::Cursor<Document>) -> AppResult<Option<Document>>
 
 /// Usage of one shop; 404 `TENANT_NOT_FOUND` if it is not in the directory.
 pub async fn usage_for(db: &Db, tenant_id: &str) -> AppResult<TenantUsage> {
-    let tenant = repository::find_tenant_by_key(db, tenant_id)
-        .await?
-        .ok_or_else(|| {
-            AppError::not_found_with_code(
-                format!("No shop with id '{tenant_id}'"),
-                codes::TENANT_NOT_FOUND,
-            )
-        })?;
+    let tenant = service::find_shop(db, tenant_id).await?;
     let mongo = db
         .as_mongo()
         .ok_or_else(|| AppError::internal("shop usage requires MongoDB"))?;
@@ -175,7 +167,7 @@ pub async fn usage_for(db: &Db, tenant_id: &str) -> AppResult<TenantUsage> {
             .await?;
         let users = mongo
             .collection::<Document>("users")
-            .count_documents(doc! { "is_active": true })
+            .count_documents(doc! { "is_active": true, "deleted_at": null })
             .await?;
 
         let devices = first(

@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::core::error::AppResult;
 use crate::core::utils::calculate_pagination;
 use crate::domain::reports::{RemindersQuery, RemindersResponse};
+use crate::modules::billing;
 use crate::modules::reports::repository;
 use crate::modules::warranties;
 
@@ -16,9 +17,17 @@ pub(crate) async fn get_reminders(db: &Db, query: RemindersQuery) -> AppResult<R
     let (page, limit, skip) = calculate_pagination(query.page, query.limit, DEFAULT_LIMIT, 100);
 
     let late_claims = warranties::service::late_claim_reminders(db).await?;
-    let raw =
-        repository::reminders::list_reminders(db, late_claims, due_within_days, page, limit, skip)
-            .await?;
+    let credit_bills = billing::service::open_credit_bills(db).await?;
+    let raw = repository::reminders::list_reminders(
+        db,
+        credit_bills,
+        late_claims,
+        due_within_days,
+        page,
+        limit,
+        skip,
+    )
+    .await?;
 
     Ok(RemindersResponse {
         reminders: raw.entries,

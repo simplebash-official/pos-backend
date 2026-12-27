@@ -5,7 +5,6 @@ use axum::http::Request;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use chrono::Utc;
 use serde_json::{Value, json};
 use simplebash_pos_backend::domain::cash_categories::category_key;
 use simplebash_pos_backend::domain::sessions::CashMovementType;
@@ -63,7 +62,7 @@ fn key_of(response: &Value) -> String {
 /// already have its built-in cash categories.
 #[allow(dead_code)]
 pub async fn create_ledger_records(router: &axum::Router, token: &str) {
-    let today = Utc::now().format("%Y-%m-%d").to_string();
+    let today = simplebash_pos_backend::core::utils::shop_today().to_string();
     send(
         router,
         token,

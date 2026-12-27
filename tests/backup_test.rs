@@ -490,3 +490,64 @@ async fn restore_handles_future_schema_evolution_tables_and_columns() {
             .expect("the awaited step succeeds");
     assert_eq!(restored_cat.1, "Evolving Category");
 }
+
+/// A linked desktop would send every restored row to the cloud as a new edit, so it is refused
+/// and nothing changes.
+#[tokio::test]
+async fn restore_is_refused_while_the_desktop_is_linked() {
+    let ctx = setup_sqlite_app().await;
+    let admin_token = common::mint_token(
+        &ctx.config,
+        Some(Role::Admin),
+        roles::default_permissions(Role::Admin),
+    );
+    sqlx::query(
+        "INSERT INTO categories (key, id, name, icon, color, version, created_at, updated_at) \
+         VALUES ('cat_1', '65f1a1a1a1a1a1a1a1a1a1a1', 'Laptops', 'laptop', '#3b82f6', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&ctx.pool)
+    .await
+    .expect("the category is stored");
+
+    let restore = || {
+        ctx.router.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/backup/import")
+                .header(AUTHORIZATION, format!("Bearer {admin_token}"))
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "backup": {
+                        "version": 1, "exportedAt": "2026-01-01T00:00:00Z", "appVersion": "1.0.0",
+                        "environment": "desktop", "totalTables": 0, "totalRecords": 0, "tables": {},
+                    } })
+                    .to_string(),
+                ))
+                .expect("the request is well formed"),
+        )
+    };
+    let categories = || {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM categories WHERE key = 'cat_1'")
+            .fetch_one(&ctx.pool)
+    };
+
+    sqlx::query("UPDATE sync_state SET linked = 1, capture_enabled = 1 WHERE id = 1")
+        .execute(&ctx.pool)
+        .await
+        .expect("the desktop is linked");
+    let response = restore().await.expect("the router answers");
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("the body is read");
+    let body: Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+    assert!(body.to_string().contains("RESTORE_WHILE_LINKED"), "{body}");
+    assert_eq!(categories().await.expect("the count is read"), 1);
+
+    sqlx::query("UPDATE sync_state SET linked = 0 WHERE id = 1")
+        .execute(&ctx.pool)
+        .await
+        .expect("the desktop is unlinked");
+    let response = restore().await.expect("the router answers");
+    assert_eq!(response.status(), StatusCode::OK);
+}

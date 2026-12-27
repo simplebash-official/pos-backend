@@ -7,8 +7,7 @@ use super::analytics::{
     CashierPerformanceResponse, SalesByCategoryResponse, SalesPatternsResponse, TimeSeriesResponse,
     TopCustomersResponse,
 };
-use super::daily_and_profit::MonthlyProfitReportResponse;
-use super::daily_and_profit::{DailySalesReportResponse, EmployeeCommissionsReportResponse};
+use super::daily_and_staff::{DailySalesReportResponse, EmployeeCommissionsReportResponse};
 use super::receivables::ReceivablesAgingResponse;
 use super::refunds_discounts::{DiscountAnalyticsResponse, RefundAnalyticsResponse};
 use chrono::{DateTime, Utc};
@@ -105,7 +104,6 @@ pub struct OverviewFeedData {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfitFeedData {
-    pub monthly_profit: MonthlyProfitReportResponse,
     pub timeseries: TimeSeriesResponse,
 }
 

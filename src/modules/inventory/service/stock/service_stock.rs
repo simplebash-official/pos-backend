@@ -1,21 +1,24 @@
 use crate::clients::db::Db;
-use crate::clients::uow::Unit;
+use crate::clients::uow::{Unit, retry_conflicts};
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
+use crate::core::utils::calculate_pagination;
 use crate::domain::inventory::{
     BatchSource, LowStockItem, LowStockResponse, StockAdjustmentRequest, StockAdjustmentResponse,
     StockMovementListQuery, StockMovementListResponse, StockMovementType, StockMovementsResponse,
 };
 use crate::modules::inventory::model::{ProductDocument, StockMovementDocument};
 use crate::modules::inventory::repository;
+use crate::modules::inventory::service::product_serial;
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{DateTime as BsonDateTime, doc};
 
 /// Manual stock adjustment via `PATCH /products/{id}/stock`. A negative
 /// delta takes units out of the named batch; a positive delta brings units
 /// in as a new `adjustment` batch with its own cost and selling price (stock
-/// never exists outside a batch). Echoes back the pre-adjustment quantity so
+/// never exists outside a batch). A serialized product's units go in and out by serial number, in
+/// the same transaction as the quantity. Echoes back the pre-adjustment quantity so
 /// a client can display the change without a second request.
 pub(crate) async fn adjust_stock(
     db: &Db,
@@ -35,6 +38,7 @@ pub(crate) async fn adjust_stock(
             )));
         }
 
+        let serials = body.serial_numbers.unwrap_or_default();
         let (previous_stock_quantity, updated) = match body.delta {
             0 => return Err(AppError::validation("Adjustment delta cannot be 0")),
             delta if delta < 0 => {
@@ -45,15 +49,44 @@ pub(crate) async fn adjust_stock(
                     .await?
                     .filter(|batch| batch.product_key == product.key)
                     .ok_or_else(|| super::super::stock_batch::batch_not_found(batch_key))?;
-                apply_stock_delta(
-                    db,
-                    id,
-                    Some(&batch.key),
-                    delta,
-                    StockMovementType::ManualAdjustment,
-                    None,
-                    body.reason,
-                )
+                if !product.is_serialized && !serials.is_empty() {
+                    return Err(AppError::validation(format!(
+                        "{} is not serialized — remove its serial numbers",
+                        product.name
+                    )));
+                }
+                if serials.len() as i64 > -delta {
+                    return Err(AppError::validation(
+                        "More serial numbers were given than units taken out",
+                    ));
+                }
+                retry_conflicts(|| async {
+                    let mut tx = db.begin().await?;
+                    let adjusted = apply_stock_delta(
+                        &mut tx,
+                        id,
+                        Some(&batch.key),
+                        delta,
+                        StockMovementType::ManualAdjustment,
+                        None,
+                        body.reason.clone(),
+                    )
+                    .await?;
+                    for serial_number in &serials {
+                        product_serial::write_off_serial(
+                            &mut tx,
+                            &product.key,
+                            &batch.key,
+                            serial_number,
+                        )
+                        .await?;
+                    }
+                    if product.is_serialized && (serials.len() as i64) < -delta {
+                        require_unit_per_serial(&mut tx, &batch.key).await?;
+                    }
+                    tx.commit().await?;
+                    Ok(adjusted)
+                })
                 .await?
             }
             delta => {
@@ -65,23 +98,35 @@ pub(crate) async fn adjust_stock(
                     ));
                 };
                 let previous = product.stock_quantity;
-                super::super::stock_batch::create_batch(
+                product_serial::check_incoming_serials(
                     db,
-                    super::super::stock_batch::NewBatch {
-                        product_id: id,
-                        product_key: product.key.clone(),
-                        source: BatchSource::Adjustment,
-                        purchase_key: None,
-                        supplier_key: None,
-                        quantity: delta,
-                        unit_cost_cents,
-                        selling_price_cents,
-                        received_at: BsonDateTime::now(),
-                        movement_type: StockMovementType::ManualAdjustment,
-                        reference_id: None,
-                        note: body.reason,
-                    },
+                    &product.name,
+                    product.is_serialized,
+                    delta,
+                    &serials,
                 )
+                .await?;
+                let batch = super::super::stock_batch::NewBatch {
+                    product_id: id,
+                    product_key: product.key.clone(),
+                    source: BatchSource::Adjustment,
+                    purchase_key: None,
+                    supplier_key: None,
+                    quantity: delta,
+                    unit_cost_cents,
+                    selling_price_cents,
+                    received_at: BsonDateTime::now(),
+                    movement_type: StockMovementType::ManualAdjustment,
+                    reference_id: None,
+                    note: body.reason,
+                    serial_numbers: serials,
+                };
+                retry_conflicts(|| async {
+                    let mut tx = db.begin().await?;
+                    super::super::stock_batch::create_batch(&mut tx, batch.clone()).await?;
+                    tx.commit().await?;
+                    Ok(())
+                })
                 .await?;
                 let updated = repository::product::find_product_by_id(db, id)
                     .await?
@@ -105,6 +150,22 @@ pub(crate) async fn adjust_stock(
         })
     })
     .await
+}
+
+/// Refuses to leave a batch with more serial numbers in stock than units: some of the units just
+/// taken out were not named. Units that never had a serial can still be taken out unnamed.
+async fn require_unit_per_serial(unit: impl Into<Unit<'_>>, batch_key: &str) -> AppResult<()> {
+    let mut unit = unit.into();
+    let batch = repository::stock_batch::find_batch_by_key(&mut unit, batch_key)
+        .await?
+        .ok_or_else(|| super::super::stock_batch::batch_not_found(batch_key))?;
+    let tracked = repository::product_serial::count_in_stock_serials(&mut unit, batch_key).await?;
+    if tracked > batch.remaining_quantity {
+        return Err(AppError::validation(
+            "Name the serial number of each unit taken out",
+        ));
+    }
+    Ok(())
 }
 
 /// Applies a signed `delta` to one batch of a product and to the product's
@@ -284,9 +345,7 @@ pub(crate) async fn list_stock_movements(
         filter.insert("movement_type", mtype_str);
     }
 
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(20).clamp(1, 500);
-    let skip = (page - 1) * limit;
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 500);
 
     let (documents, total) =
         repository::stock::list_stock_movements_paginated(db, filter, skip, limit as i64).await?;

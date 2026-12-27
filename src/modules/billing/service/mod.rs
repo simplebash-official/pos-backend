@@ -18,4 +18,5 @@ pub use billing_service::get_invoice;
 pub(crate) use billing_service::get_session_billing_summary;
 pub(crate) use billing_service::hydrate_sync_documents;
 pub use billing_service::list_invoices;
+pub(crate) use billing_service::open_credit_bills;
 pub(crate) use billing_service::session_repayments;

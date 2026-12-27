@@ -3,7 +3,7 @@ use super::stored_shape_probe::{Fault, repair_document};
 use crate::core::error::{AppError, AppResult};
 use futures_util::TryStreamExt;
 use mongodb::Database;
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::{Bson, DateTime, Document, doc};
 use std::collections::BTreeMap;
 
 /// Whether `scan` only reports or also writes the missing fields.
@@ -96,7 +96,17 @@ pub async fn scan(db: &Database, mode: Mode) -> AppResult<ShapeReport> {
         };
         while let Some(mut document) = cursor.try_next().await.map_err(AppError::from)? {
             shape.scanned += 1;
-            if (stored.check)(&document).is_ok() {
+            let mut set = Document::new();
+            // Sync used to save the time a quotation became a sale as text, which does not load.
+            if stored.name == "quotations"
+                && let Ok(text) = document.get_str("fulfilled_at")
+                && let Ok(at) = DateTime::parse_rfc3339_str(text)
+            {
+                document.insert("fulfilled_at", at);
+                set.insert("fulfilled_at", at);
+                *shape.missing.entry("fulfilled_at".into()).or_insert(0) += 1;
+            }
+            if set.is_empty() && (stored.check)(&document).is_ok() {
                 continue;
             }
             let id: Bson = document.get("_id").cloned().unwrap_or(Bson::Null);
@@ -108,7 +118,6 @@ pub async fn scan(db: &Database, mode: Mode) -> AppResult<ShapeReport> {
                         *shape.missing.entry(field).or_insert(0) += 1;
                     }
                     if mode == Mode::Apply {
-                        let mut set = Document::new();
                         for (path, value) in repair.set {
                             set.insert(path, value);
                         }
@@ -128,7 +137,36 @@ pub async fn scan(db: &Database, mode: Mode) -> AppResult<ShapeReport> {
         }
         report.collections.push(shape);
     }
+    report
+        .collections
+        .push(scan_quotation_changes(db, mode).await?);
     Ok(report)
+}
+
+/// Quotation changes waiting for devices carry a whole copy of the quotation. The ones stored
+/// before quotations counted their reopenings lack that count, and a device refuses them.
+async fn scan_quotation_changes(db: &Database, mode: Mode) -> AppResult<CollectionShape> {
+    let changes = db.collection::<Document>("sync_changes");
+    let quotations = doc! { "resource": "quotations", "op": "upsert" };
+    let mut lacking = quotations.clone();
+    lacking.insert("payload.reopenedCount", doc! { "$exists": false });
+    let mut shape = CollectionShape {
+        name: "sync_changes",
+        scanned: changes.count_documents(quotations).await?,
+        incomplete: changes.count_documents(lacking.clone()).await?,
+        ..CollectionShape::default()
+    };
+    if shape.incomplete > 0 {
+        shape
+            .missing
+            .insert("reopenedCount".to_string(), shape.incomplete);
+        if mode == Mode::Apply {
+            changes
+                .update_many(lacking, doc! { "$set": { "payload.reopenedCount": 0_i64 } })
+                .await?;
+        }
+    }
+    Ok(shape)
 }
 
 fn describe(fault: &Fault) -> String {

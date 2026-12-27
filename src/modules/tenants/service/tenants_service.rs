@@ -78,13 +78,8 @@ pub async fn document_selections(db: &Db, tenant_id: &str) -> AppResult<Vec<(Str
     .await
 }
 
-/// Runs `work` inside the shop's tenant scope; 404 `TENANT_NOT_FOUND` for a
-/// shop that is not in the directory.
-pub(super) async fn in_shop<T, F: std::future::Future<Output = AppResult<T>>>(
-    db: &Db,
-    tenant_id: &str,
-    work: F,
-) -> AppResult<T> {
+/// The shop's directory entry; 404 `TENANT_NOT_FOUND` for a shop that is not in the directory.
+pub(crate) async fn find_shop(db: &Db, tenant_id: &str) -> AppResult<TenantDocument> {
     repository::find_tenant_by_key(db, tenant_id)
         .await?
         .ok_or_else(|| {
@@ -92,7 +87,17 @@ pub(super) async fn in_shop<T, F: std::future::Future<Output = AppResult<T>>>(
                 format!("No shop with id '{tenant_id}'"),
                 codes::TENANT_NOT_FOUND,
             )
-        })?;
+        })
+}
+
+/// Runs `work` inside the shop's tenant scope; 404 `TENANT_NOT_FOUND` for a
+/// shop that is not in the directory.
+pub(crate) async fn in_shop<T, F: std::future::Future<Output = AppResult<T>>>(
+    db: &Db,
+    tenant_id: &str,
+    work: F,
+) -> AppResult<T> {
+    find_shop(db, tenant_id).await?;
     with_tenant(Tenant::id(tenant_id)?, work).await
 }
 
@@ -166,8 +171,9 @@ pub struct ProvisionOwner {
 
 /// Registers a shop the identity service just created and, when `owner` is given,
 /// its first Admin login. Idempotent so identity (or an operator) can safely
-/// replay it: the same tenant id + shop code only refreshes the shop name, a shop code already
-/// owned by a *different* tenant is a 409, and an existing Admin is left alone.
+/// replay it: the same tenant id + shop code changes nothing about the shop, a shop code already
+/// owned by a *different* tenant is a 409, and an existing Admin keeps their password. `name` is
+/// the shop's first name only; after that the shop renames itself in its own settings.
 pub async fn provision_shop(
     db: &Db,
     tenant_id: &str,
@@ -186,14 +192,10 @@ pub async fn provision_shop(
         users::service::validate_owner_login(&owner.name, &owner.username, &owner.password_hash)?;
     }
 
-    let tenant_created = match repository::find_tenant_by_shop_code(db, &shop_code).await? {
-        Some(existing) if existing.key == tenant_id => {
-            // A replay is also how identity pushes a renamed shop.
-            if existing.name != name.trim() {
-                repository::update_tenant_name(db, tenant_id, name.trim()).await?;
-            }
-            false
-        }
+    let existing = repository::find_tenant_by_shop_code(db, &shop_code).await?;
+    let tenant_created = existing.is_none();
+    let shop_name = match existing {
+        Some(existing) if existing.key == tenant_id => existing.name,
         Some(_) => {
             return Err(AppError::conflict(
                 codes::SHOP_CODE_ALREADY_EXISTS,
@@ -210,14 +212,15 @@ pub async fn provision_shop(
                     "This tenant is already registered under a different shop code",
                 ));
             }
-            create_tenant_with_key(db, tenant_id.to_string(), &shop_code, name).await?;
-            true
+            create_tenant_with_key(db, tenant_id.to_string(), &shop_code, name)
+                .await?
+                .name
         }
     };
 
     // Every shop starts with its shop profile, drawer rules, and built-in cash categories
     // (idempotent on a replay).
-    ensure_tenant_data(db, tenant_id, name).await?;
+    ensure_tenant_data(db, tenant_id, &shop_name).await?;
 
     let admin_created = match owner {
         None => false,
@@ -260,11 +263,20 @@ pub async fn ensure_tenant_data(db: &Db, tenant_id: &str, shop_name: &str) -> Ap
 
 /// Ensures every tenant registered in the platform directory has its required starting data
 /// (`shop_profiles`, built-in `cash_categories`, and `cash_settings`) initialized inside its own
-/// tenant scope. Idempotent; returns the number of directory tenants checked.
+/// tenant scope, and that the directory shows the name the shop gave itself in its settings.
+/// Idempotent; returns the number of directory tenants checked.
 pub async fn ensure_existing_tenants_data(db: &Db) -> AppResult<usize> {
     let tenants = repository::list_all_tenants(db).await?;
     for tenant in &tenants {
         ensure_tenant_data(db, &tenant.key, &tenant.name).await?;
+        let profile = with_tenant(
+            Tenant::id(&tenant.key)?,
+            settings::service::get_shop_profile(db),
+        )
+        .await?;
+        if profile.trading_name != tenant.name {
+            repository::update_tenant_name(db, &tenant.key, &profile.trading_name).await?;
+        }
     }
     Ok(tenants.len())
 }

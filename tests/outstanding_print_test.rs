@@ -114,6 +114,7 @@ fn numbers(outstanding: &Value) -> Vec<Value> {
 #[tokio::test]
 async fn a_bill_lists_the_customers_other_unpaid_bills_once_the_shop_asks() {
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
     let customer = common::register_customer(&app, "Nimal Perera", "0771234567").await;
     let other_customer = common::register_customer(&app, "Kasun Silva", "0777654321").await;
     let (first, first_number) = sell_on_credit(&app, &customer, 5_000).await;
@@ -211,6 +212,7 @@ async fn a_bill_lists_the_customers_other_unpaid_bills_once_the_shop_asks() {
 #[tokio::test]
 async fn a_walk_ins_bill_prints_no_unpaid_bills() {
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
     let customer = common::register_customer(&app, "Nimal Perera", "0771234567").await;
     sell_on_credit(&app, &customer, 5_000).await;
     print_unpaid_bills(&app, true).await;

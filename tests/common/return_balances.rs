@@ -28,6 +28,7 @@ pub struct CreditBill {
 #[allow(dead_code)]
 impl<'a> ReturnBalances<'a> {
     pub async fn new(router: &'a Router, token: &'a str) -> Self {
+        super::open_shift_as(router, token).await;
         let customer = json!({ "name": "Nimal Perera", "primaryPhone": "0771234567" });
         let created = send(router, token, "POST", "/api/customers", Some(customer)).await;
         Self {

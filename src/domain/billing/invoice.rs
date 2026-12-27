@@ -2,6 +2,7 @@
 
 use super::billed_job_item::BilledJobItem;
 use super::payment::SplitPayment;
+use crate::core::utils::shop_today;
 use crate::domain::inventory::{BatchAllocation, allocated_cost_cents};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -42,7 +43,7 @@ pub fn compute_is_overdue(status: InvoiceStatus, due_date: Option<&str>) -> bool
         return false;
     };
     match NaiveDate::parse_from_str(due_date, "%Y-%m-%d") {
-        Ok(due) => due < Utc::now().date_naive(),
+        Ok(due) => due < shop_today(),
         Err(_) => false,
     }
 }

@@ -32,6 +32,7 @@ async fn queued_credit_notes(pool: &SqlitePool) -> i64 {
 #[tokio::test]
 async fn sqlite_startup_gives_old_credit_notes_their_customer() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let customer = json!({ "name": "Jane Doe", "primaryPhone": "0771234567" });
     let customer_key = create(&ctx, &token, "/api/customers", customer).await;

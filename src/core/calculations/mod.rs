@@ -13,4 +13,5 @@ mod tests;
 
 pub use core_calculations::compute_order_discount;
 pub use core_calculations::compute_sale_totals;
+pub(crate) use core_calculations::validate_order_discount;
 pub use core_calculations::validate_split_payments;

@@ -76,10 +76,10 @@ async fn a_web_edit_reaches_the_device_that_last_wrote_the_row() {
     let admin = admin_token(&app, tid);
     let (status, body) = call(
         &app.router,
-        "PATCH",
+        "PUT",
         &format!("/api/customers/{}", text(&customer, "/id")),
         Some(&admin),
-        Some(json!({ "name": "Edited On The Web" })),
+        Some(json!({ "name": "Edited On The Web", "primaryPhone": customer["primaryPhone"] })),
     )
     .await;
     assert!(status.is_success(), "customer edit: {status} {body}");

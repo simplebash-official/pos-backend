@@ -167,7 +167,7 @@ pub fn compute(
     let already_paid = context.map_or(0, |c| c.payments.iter().map(|(_, cents)| cents).sum());
     let (refund_cash, balance_reduction) = refund_amounts(net, already_paid, no_receipt);
     let refund_legs = match context {
-        Some(c) => default_refund_legs(refund_cash, c.payments, &c.invoice.payment_method),
+        Some(c) => default_refund_legs(refund_cash, c.payments),
         None => Vec::new(),
     };
     Ok(CalcCreditNoteReply {

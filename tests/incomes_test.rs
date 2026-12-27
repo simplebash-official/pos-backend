@@ -148,15 +148,12 @@ async fn scenario(app: &common::TestApp) {
             .starts_with("pye_other_"),
         "the typed name is saved for next time"
     );
-    let key = income["key"]
-        .as_str()
-        .expect("the value is a string")
-        .to_string();
-    let (status, body) = send(app, "GET", &format!("/api/incomes/{key}"), None, &manager).await;
+    let key = income["key"].clone();
+    let (status, body) = send(app, "GET", "/api/incomes?source=ledger", None, &manager).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["amountCents"], 450_000);
-    let (status, _) = send(app, "GET", "/api/incomes/inc_nope", None, &manager).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    let listed = body["data"]["incomes"].as_array().expect("a list");
+    let saved = listed.iter().find(|row| row["key"] == key);
+    assert_eq!(saved.expect("the income is listed")["amountCents"], 450_000);
 
     // What cannot be entered.
     let good = || json!({ "itemDescription": "Test income", "incomeDate": today(), "categoryKey": scrap, "amountCents": 100, "receivedInto": "online" });

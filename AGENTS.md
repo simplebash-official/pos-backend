@@ -13,13 +13,12 @@ The Rust/Axum API backend for **simplebash-pos**, a point-of-sale system for a r
 - `cargo test` — run all tests. `tests/sqlite_integration_test.rs`, `tests/seeding_test.rs`, `tests/openapi_test.rs`, and `tests/response_format_test.rs` run without live MongoDB; Mongo-specific integration tests require a reachable MongoDB instance.
 - `cargo test --test scenarios_test health_route_returns_success_format` — run a single integration test by name
 - `cargo fmt` / `cargo fmt --check` — format / verify formatting
-- `cargo run --bin seed_all` — runs all seeds in dependency order (`admin`, `providers`, `suppliers`, `customers`, `inventory`, `api_key`) across SQLite or MongoDB
+- `cargo run --bin seed_all` — runs all seeds in dependency order (`admin`, `providers`, `suppliers`, `customers`, `inventory`) across SQLite or MongoDB
 - `cargo run --bin seed_admin` — create-if-missing bootstrap of the first Admin account (`admin@pos.com` / `admin@1234`, name: `"System Admin"`). Optional overrides via `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`/`SEED_ADMIN_NAME` env vars.
 - `cargo run --bin seed_providers` — upserts default category/subcategory reference data into the `categories`/`subcategories` tables/collections (see `default_categories` in `src/bin/seed_providers.rs`)
 - `cargo run --bin seed_suppliers` — upserts sample repair/retail suppliers into the `suppliers` table/collection (see `sample_suppliers` in `src/bin/seed_suppliers.rs`)
 - `cargo run --bin seed_customers` — upserts 20 realistic retail/repair/corporate/print customer profiles into the `customers` table/collection (see `sample_customers` in `src/bin/seed_customers.rs`)
 - `cargo run --bin seed_inventory` — seeds products, stock movements, and serial numbers into the database
-- `cargo run --bin seed_api_key` — generates and inserts a random API key into the `api_keys` table/collection
 - `make check` (defined in the root `Makefile`) — runs `cargo fmt --check`, then `cargo clippy --all-targets --all-features -- -D warnings`, then the `pos-calc-wasm` browser build check, then `cargo test` against a throwaway MongoDB in Docker, in that order, stopping at the first failure; `make ci` is currently just an alias for `make check` (same steps, intended as the CI entrypoint)
 
 **After every change**, run the related tests and static checks, and fix anything they report before considering the work done. `make check` is the full gate: run it once before a push, not after every task.
@@ -158,12 +157,8 @@ Within those rules, only reach for a pipeline where it's a *real* win:
   `subcategories`), both in `modules/inventory/repository/`. Also reach for `$facet` when one
   endpoint needs several independent aggregates (counts, grouped-and-paginated sub-results) in one
   round trip instead of issuing them as separate queries — see
-  `repository::product::aggregate_overview`, which computes the Inventory & Stock overview page's
-  dashboard metrics, per-category counts, and per-subcategory paginated product pages in a single
-  `$facet` pipeline (replacing what used to be a query issued once per subcategory in a loop).
-  `billing::repository::aggregate_stats`, `repairs::repository::aggregate_stats` and
-  `print_jobs::repository::aggregate_stats` are the same pattern applied to a plain dashboard-KPI
-  endpoint (no pagination/hierarchy involved) — see **Dashboard stats endpoints** below.
+  `billing::repository::aggregate_stats`, which computes a dashboard-KPI endpoint in one pipeline —
+  see **Dashboard stats endpoints** below.
 - **Don't** wrap a trivial single-document `find_one` (`find_product_by_id`,
   `find_supplier_by_key`, `find_category_by_name`, etc.) in `aggregate([{ "$match": ... }])` —
   that's pipeline ceremony for something `find_one` already does in one line.
@@ -180,8 +175,8 @@ Within those rules, only reach for a pipeline where it's a *real* win:
 
 A screen's top-of-page KPI strip (e.g. the frontend's Sales & Invoices History, Repair Jobs, Print
 Jobs screens) is always computed server-side, never left for the frontend to derive from its Dexie
-mirror — `GET /billing/invoices/stats`, `GET /repairs/stats`, `GET /print-jobs/stats` are the
-precedent, alongside `GET /inventory/overview`. Each follows the same shape: a `<Module>Stats` DTO
+mirror — `GET /billing/invoices/stats`, `GET /jobs/stats` and `GET /inventory/stats` are the
+precedent. Each follows the same shape: a `<Module>Stats` DTO
 in `domain/<module>.rs`, a `repository::aggregate_stats` `$facet` pipeline computing every branch
 in one round trip, a thin `service::get_<module>_stats` wrapping it, and a `CurrentUser`-only
 handler at a static `/stats` path registered in its own `routes!()` call (so it doesn't collide
@@ -208,26 +203,6 @@ appropriate when an inequality can't hide a real bug (see that test for the cont
 mirror rather than this API. `modules::sync` is what keeps that mirror current, and several rules
 here exist for its benefit rather than any HTTP caller's.
 
-**The one rule that matters: `/sync/changes` items must be byte-identical to what the REST read
-endpoints return.** The client merges the delta feed and the REST snapshot feed into the *same*
-local table, so a row that arrives one way must be indistinguishable from the same row arriving
-the other way. Serializing the raw Mongo `Document` breaks this — it produces snake_case fields,
-`{"$oid"}`/`{"$date"}` wrappers, and omits everything the service layer resolves at read time
-(a product's `category`/`subcategory` names; a category's `subcategories`, which live in their own
-collection). Each module therefore exposes a `pub(crate) hydrate_sync_documents` that deserializes
-into its `*Document` model and runs the existing `into_*` conversion; `sync::service::hydrate`
-dispatches to them. `tests/sync_test.rs::sync_changes_items_match_the_rest_dto_shape` is the guard.
-
-- **Cursors** (`modules::sync::cursor`) are URL-safe unpadded base64 of `millis|key`. URL-safe is
-  not cosmetic: cursors travel in a query string, and standard base64's `+` is decoded as a space
-  by every form-urlencoded parser, which silently corrupts roughly half of all cursors. Standard
-  base64 is still accepted on decode so cursors minted before the switch keep working. Anything
-  older than `TOMBSTONE_RETENTION_DAYS` is rejected with `CURSOR_INVALID`, since a delta from
-  before the retention window would miss deletions.
-- **Paging is oldest-first** (`updated_at`, then `key`), which is what makes the cursor resumable.
-  It also means `next_cursor` after a one-row read is the *oldest* row, not the newest — so
-  `/sync/status` exposes the newest cursor per resource separately. A client adopts that after
-  taking a snapshot; deriving one from `/sync/changes` would replay the whole collection.
 - **Soft delete only.** A hard-deleted row cannot appear in a delta, so the client would never
   learn it was removed and would resurrect it on the next push. Cursored reads deliberately
   include tombstoned rows (they become the `deleted` key list); cursorless snapshot reads exclude

@@ -16,3 +16,4 @@ pub(crate) use service_analytics::get_analytics_sales_patterns;
 pub(crate) use service_analytics::get_analytics_summary;
 pub(crate) use service_analytics::get_analytics_timeseries;
 pub(crate) use service_analytics::get_analytics_top_customers;
+pub(crate) use service_analytics::resolve_granularity;

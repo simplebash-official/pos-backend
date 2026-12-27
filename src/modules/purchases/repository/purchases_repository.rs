@@ -92,37 +92,6 @@ pub(crate) async fn insert_purchase(
     }
 }
 
-#[allow(dead_code)]
-pub(crate) async fn list_purchases_by_product(
-    db: &Db,
-    product_key: &str,
-) -> AppResult<Vec<PurchaseDocument>> {
-    match db {
-        Db::Mongo(db) => {
-            let mut cursor = purchases(db)
-                .find(doc! { "product_key": product_key })
-                .sort(doc! { "date": -1 })
-                .await?;
-
-            let mut items = Vec::new();
-            while let Some(document) = cursor.try_next().await? {
-                items.push(document);
-            }
-            Ok(items)
-        }
-        Db::Sqlite(pool) => {
-            let rows = sqlx::query(
-                "SELECT * FROM purchases WHERE product_key = ? AND deleted_at IS NULL ORDER BY date DESC",
-            )
-            .bind(product_key)
-            .fetch_all(pool)
-            .await?;
-
-            rows.iter().map(row_to_purchase_doc).collect()
-        }
-    }
-}
-
 /// Every live line of the given receipts, oldest first, so a receipt's lines read in the order
 /// they were entered.
 pub(crate) async fn list_purchases_by_receipts(

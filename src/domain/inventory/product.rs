@@ -88,23 +88,12 @@ pub struct CreateProductRequest {
     pub service_price_cents: Option<i64>,
 }
 
-/// Body for `DELETE /products` (batch delete). Any id that fails to parse
-/// as an `ObjectId` is silently dropped rather than rejecting the whole
-/// request — see `service::product::delete_products`.
+/// Body for `DELETE /products` (batch delete).
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteProductsRequest {
     /// List of product IDs or keys to delete.
     pub product_ids: Vec<String>,
-}
-
-/// Response for the batch-delete endpoint — count only, since the caller
-/// already knows which ids it asked to delete.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DeleteProductsResponse {
-    /// Number of products successfully deleted.
-    pub deleted_count: u64,
 }
 
 /// Units a product is created with when they are not a supplier purchase.

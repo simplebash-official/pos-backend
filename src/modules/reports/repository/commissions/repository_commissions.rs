@@ -4,6 +4,7 @@ use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::core::calculations::{commission_cents, job_profit_cents};
 use crate::core::error::{AppError, AppResult};
 use crate::domain::reports::EmployeePerformanceEntry;
+use crate::modules::reports::repository::sales::get_i64_flexible;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
@@ -37,21 +38,16 @@ fn accumulate(
         .map(str::to_string)
         .unwrap_or_else(|| unassigned_sentinel.to_string());
 
-    let JobMoney {
-        revenue_cents: revenue,
-        cost_cents: material_cost,
-    } = job_money(doc)?;
-    let profit = job_profit_cents(revenue, material_cost);
-
-    let split_type = doc.get_str("split_type").ok();
-    let split_val = doc
-        .get_f64("split_value")
-        .ok()
-        .or_else(|| doc.get_i64("split_value").ok().map(|v| v as f64))
-        .or_else(|| doc.get_i32("split_value").ok().map(|v| v as f64))
-        .unwrap_or(0.0);
-
-    let earned = commission_cents(profit, split_type, split_val);
+    let JobCommission {
+        money:
+            JobMoney {
+                revenue_cents: revenue,
+                cost_cents: material_cost,
+            },
+        profit_cents: profit,
+        earned_cents: earned,
+        ..
+    } = job_commission(doc)?;
     let net_contribution = (profit - earned).max(0);
 
     let is_unassigned = bucket_key == unassigned_sentinel;
@@ -105,7 +101,7 @@ pub(crate) async fn aggregate_employee_commissions(
         Db::Mongo(db) => {
             let mut repair_match = doc! {
                 "deleted_at": null,
-                "status": { "$in": ["completed", "delivered", "ready_for_pickup"] },
+                "status": EARNING_STATUS,
                 "created_at": {
                     "$gte": BsonDateTime::from_chrono(start),
                     "$lt": BsonDateTime::from_chrono(end),
@@ -128,7 +124,7 @@ pub(crate) async fn aggregate_employee_commissions(
 
             let mut print_match = doc! {
                 "deleted_at": null,
-                "status": { "$in": ["completed", "delivered", "ready_for_pickup"] },
+                "status": EARNING_STATUS,
                 "created_at": {
                     "$gte": BsonDateTime::from_chrono(start),
                     "$lt": BsonDateTime::from_chrono(end),
@@ -159,7 +155,7 @@ pub(crate) async fn aggregate_employee_commissions(
             };
 
             let repair_query = format!(
-                "SELECT * FROM repairs WHERE deleted_at IS NULL AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ?{employee_clause}"
+                "SELECT * FROM repairs WHERE deleted_at IS NULL AND status = '{EARNING_STATUS}' AND created_at >= ? AND created_at < ?{employee_clause}"
             );
             let mut repair_select = sqlx::query(&repair_query).bind(&start_iso).bind(&end_iso);
             if let Some(key) = filter_employee_key {
@@ -178,7 +174,7 @@ pub(crate) async fn aggregate_employee_commissions(
             }
 
             let print_query = format!(
-                "SELECT * FROM print_jobs WHERE deleted_at IS NULL AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ?{employee_clause}"
+                "SELECT * FROM print_jobs WHERE deleted_at IS NULL AND status = '{EARNING_STATUS}' AND created_at >= ? AND created_at < ?{employee_clause}"
             );
             let mut print_select = sqlx::query(&print_query).bind(&start_iso).bind(&end_iso);
             if let Some(key) = filter_employee_key {
@@ -217,18 +213,44 @@ pub(crate) fn job_money(doc: &Document) -> AppResult<JobMoney> {
     })
 }
 
-/// The numeric field `key` of an aggregation row as an integer; a missing or non-numeric
-/// field is an error, not zero.
-pub(crate) fn get_i64_flexible(doc: &Document, key: &str) -> AppResult<i64> {
-    match doc.get(key) {
-        Some(Bson::Int64(v)) => Ok(*v),
-        Some(Bson::Int32(v)) => Ok(i64::from(*v)),
-        Some(Bson::Double(v)) => Ok(*v as i64),
-        _ => Err(AppError::internal(format!(
-            "aggregation row has no numeric `{key}`"
-        ))),
-    }
+/// A job's money and the part of its profit its technician or printer earns.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct JobCommission {
+    pub money: JobMoney,
+    pub profit_cents: i64,
+    /// Absent on a job nobody earns a share of.
+    pub split_type: Option<String>,
+    pub split_value: f64,
+    pub earned_cents: i64,
 }
+
+/// The commission on a repair or print job from its raw row.
+pub(crate) fn job_commission(doc: &Document) -> AppResult<JobCommission> {
+    let money = job_money(doc)?;
+    let profit_cents = job_profit_cents(money.revenue_cents, money.cost_cents);
+    let split_type = doc.get_str("split_type").ok().map(str::to_string);
+    let split_value = match doc.get("split_value") {
+        None | Some(Bson::Null) => 0.0,
+        Some(Bson::Double(value)) => *value,
+        Some(Bson::Int64(value)) => *value as f64,
+        Some(Bson::Int32(value)) => f64::from(*value),
+        Some(other) => {
+            return Err(AppError::internal(format!(
+                "a job is stored with the split value `{other}`"
+            )));
+        }
+    };
+    Ok(JobCommission {
+        money,
+        profit_cents,
+        earned_cents: commission_cents(profit_cents, split_type.as_deref(), split_value),
+        split_type,
+        split_value,
+    })
+}
+
+/// A job earns its commission once it is handed over.
+pub(crate) const EARNING_STATUS: &str = "delivered";
 
 pub(crate) const UNASSIGNED_PRINTER: &str = "__unassigned_printer__";
 

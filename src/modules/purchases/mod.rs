@@ -6,9 +6,7 @@
 //! persistence (see `modules::inventory` for the reference pattern this
 //! mirrors).
 
-pub mod charges;
 pub(crate) mod model;
-pub mod pricing;
 mod repository;
 pub mod routes;
 pub mod service;

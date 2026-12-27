@@ -285,6 +285,7 @@ pub(crate) fn barcode(width: f64) -> Value {
 }
 
 pub(crate) async fn scenario(app: &common::TestApp) {
+    crate::common::open_shift(&app.router, &app.config).await;
     let shop = Shop::new(app).await;
 
     // ---- designs: starters first, then CRUD with unique names ----------------

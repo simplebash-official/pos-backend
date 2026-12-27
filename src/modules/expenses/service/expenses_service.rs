@@ -4,7 +4,8 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::logging::domain::tracked;
-use crate::core::utils::shop_day;
+use crate::core::utils::{calculate_pagination, clean_text, parse_day};
+use crate::core::utils::{shop_day, shop_today};
 use crate::domain::cash_categories::{ReportGroup, normalize_name};
 use crate::domain::expenses::{
     CreateExpensePaymentRequest, CreateExpenseRequest, ExpenseDetail, ExpenseListQuery,
@@ -13,7 +14,6 @@ use crate::domain::expenses::{
 };
 use crate::domain::purchase_receipts::PaymentKind;
 use crate::domain::recurring_expenses::PeriodPayment;
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::domain::sessions::CashMovementType;
 use crate::modules::cash_categories::model::CashCategoryDocument;
 use crate::modules::cash_categories::service::ResolvedCategory;
@@ -21,8 +21,7 @@ use crate::modules::expenses::model::{ExpenseDocument, ExpensePaymentDocument};
 use crate::modules::expenses::repository;
 use crate::modules::purchases::service::settlement;
 use crate::modules::sessions::model::CashMovementDocument;
-use crate::modules::{cash_categories, payees, sequences, sessions};
-use chrono::{NaiveDate, Utc};
+use crate::modules::{cash_categories, payees, recurring_expenses, sequences, sessions};
 use mongodb::bson::DateTime as BsonDateTime;
 use std::collections::HashMap;
 
@@ -70,6 +69,25 @@ pub async fn add_payment(
                 "This is more than is still owed on the bill.",
             ));
         }
+        let categories = cash_categories::service::resolve_categories(
+            db,
+            std::slice::from_ref(&expense.category_key),
+        )
+        .await?;
+        let category = &categories[&expense.category_key];
+        if category.movement_type == CashMovementType::RentAndBills && !body.confirm_duplicate {
+            recurring_expenses::service::refuse_paid_month(
+                db,
+                recurring_expenses::service::MonthPayment {
+                    category_key: &category.key,
+                    category_name: &category.name,
+                    payee_key: expense.payee_key.as_deref(),
+                    month: &expense.expense_date[..7],
+                    own_number: Some(&expense.expense_number),
+                },
+            )
+            .await?;
+        }
         let now = BsonDateTime::now();
         repository::insert_payment(
             db,
@@ -80,8 +98,8 @@ pub async fn add_payment(
                 amount_cents: body.amount_cents,
                 paid_from: body.paid_from,
                 paid_on: body.paid_on.trim().to_string(),
-                reference_no: clean("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
-                note: clean("The note", body.note.as_deref(), TEXT_MAX)?,
+                reference_no: clean_text("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
+                note: clean_text("The note", body.note.as_deref(), TEXT_MAX)?,
                 recorded_by_user_id,
                 recorded_by_name_snapshot: recorded_by_name,
                 version: 1,
@@ -190,18 +208,6 @@ pub(super) async fn all_rows(
     Ok(rows)
 }
 
-pub(super) fn clean(label: &str, value: Option<&str>, max: usize) -> AppResult<Option<String>> {
-    let Some(text) = value.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(None);
-    };
-    if text.chars().count() > max {
-        return Err(AppError::validation(format!(
-            "{label} can have up to {max} letters."
-        )));
-    }
-    Ok(Some(text.to_string()))
-}
-
 /// The month (`YYYY-MM`) a cost counts towards: the period a drawer payment names, else its own date.
 pub(crate) fn counted_month(row: &ExpenseRow) -> &str {
     &row.period_start.as_deref().unwrap_or(&row.date)[..7]
@@ -217,7 +223,7 @@ pub(crate) fn item_description_for(
     category: &CashCategoryDocument,
     value: Option<&str>,
 ) -> AppResult<Option<String>> {
-    let text = clean("What it was spent on", value, ITEM_DESCRIPTION_MAX)?;
+    let text = clean_text("What it was spent on", value, ITEM_DESCRIPTION_MAX)?;
     let explained_by_supplier = category.movement_type == CashMovementType::SupplierPayment
         || category.report_group == ReportGroup::Purchases;
     if text.is_none() && !explained_by_supplier {
@@ -466,8 +472,7 @@ pub async fn list_expenses(db: &Db, query: ExpenseListQuery) -> AppResult<Expens
         .map(normalize_name)
         .filter(|s| !s.is_empty());
 
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(50).min(200);
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 50, 200);
 
     let rows: Vec<ExpenseRow> = all_rows(db, query.from.as_deref(), query.to.as_deref())
         .await?
@@ -508,19 +513,17 @@ pub async fn list_expenses(db: &Db, query: ExpenseListQuery) -> AppResult<Expens
         .collect();
 
     let total = rows.len() as u64;
-    let start = ((page - 1) * limit) as usize;
     Ok(ExpenseListResponse {
-        expenses: rows.into_iter().skip(start).take(limit as usize).collect(),
+        expenses: rows
+            .into_iter()
+            .skip(skip as usize)
+            .take(limit as usize)
+            .collect(),
         total,
         page,
         limit,
         total_pages: total.div_ceil(limit),
     })
-}
-
-pub(super) fn parse_day(label: &str, value: &str) -> AppResult<NaiveDate> {
-    NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
-        .map_err(|_| AppError::validation(format!("Please pick a valid {label}.")))
 }
 
 /// What is already recorded for a category (and payee, when given) in one month, from the ledger and
@@ -548,11 +551,11 @@ pub(crate) async fn period_payments(
         .collect())
 }
 
-const NAME_MAX: usize = 60;
+pub(super) const NAME_MAX: usize = 60;
 
 /// The due date of a bill, checked. A bill that is not owed anything has none.
 pub(super) fn checked_due_date(due_date: Option<&str>, owed: bool) -> AppResult<Option<String>> {
-    let due_date = clean("The due date", due_date, 10)?;
+    let due_date = clean_text("The due date", due_date, 10)?;
     if let Some(due) = &due_date {
         if !owed {
             return Err(AppError::validation(
@@ -562,27 +565,6 @@ pub(super) fn checked_due_date(due_date: Option<&str>, owed: bool) -> AppResult<
         parse_day("due date", due)?;
     }
     Ok(due_date)
-}
-
-/// Who a cost was paid to: a saved payee by key, else a typed name (saved to the payee list), else
-/// nobody.
-pub(super) async fn resolve_payee(
-    db: &Db,
-    payee_key: Option<&str>,
-    payee_name: Option<&str>,
-) -> AppResult<(Option<String>, Option<String>)> {
-    let typed = clean("The name", payee_name, NAME_MAX)?;
-    match (payee_key, typed) {
-        (Some(key), _) => {
-            let resolved = payees::service::resolve_payee(db, key).await?;
-            Ok((Some(key.to_string()), Some(resolved.name)))
-        }
-        (None, Some(name)) => {
-            let saved = payees::service::ensure_other_payee(db, &name).await?;
-            Ok((Some(saved.key), Some(saved.name)))
-        }
-        (None, None) => Ok((None, None)),
-    }
 }
 
 /// The error for a change made on a copy that is no longer the stored one.
@@ -623,30 +605,35 @@ pub(crate) async fn prepare_expense(
                 "Please enter an amount greater than zero.",
             ));
         }
-        parse_day("expense date", &body.expense_date)?;
+        let expense_date = parse_day("expense date", &body.expense_date)?;
         let due_date =
             checked_due_date(body.due_date.as_deref(), body.paid_from == PaidFrom::Unpaid)?;
         let category =
             cash_categories::service::category_for_expense(db, &body.category_key).await?;
 
-        let (payee_key, payee_name) =
-            resolve_payee(db, body.payee_key.as_deref(), body.payee_name.as_deref()).await?;
-
-        let reservation = sequences::service::reserve_sequence(
+        let typed_payee = clean_text("The name", body.payee_name.as_deref(), NAME_MAX)?;
+        let paid_to = payees::service::paid_to(
             db,
-            "expense".to_string(),
-            ReserveSequenceRequest {
-                block_size: Some(1),
-                device_id,
-            },
+            category.movement_type,
+            body.payee_key.as_deref(),
+            typed_payee,
         )
         .await?;
-        let expense_number = format!(
-            "{}{:0width$}",
-            reservation.prefix,
-            reservation.start,
-            width = reservation.padding
-        );
+        if category.movement_type == CashMovementType::RentAndBills && !body.confirm_duplicate {
+            recurring_expenses::service::refuse_paid_month(
+                db,
+                recurring_expenses::service::MonthPayment {
+                    category_key: &category.key,
+                    category_name: &category.name,
+                    payee_key: paid_to.key.as_deref(),
+                    month: &expense_date.format("%Y-%m").to_string(),
+                    own_number: None,
+                },
+            )
+            .await?;
+        }
+
+        let expense_number = sequences::service::next_number(db, "expense", device_id).await?;
 
         let now = BsonDateTime::now();
         let expense = ExpenseDocument {
@@ -655,17 +642,17 @@ pub(crate) async fn prepare_expense(
             expense_number,
             expense_date: body.expense_date.trim().to_string(),
             category_key: category.key,
-            item_description: clean(
+            item_description: clean_text(
                 "What it was spent on",
                 body.item_description.as_deref(),
                 ITEM_DESCRIPTION_MAX,
             )?,
-            payee_key,
-            payee_name,
+            payee_key: paid_to.key,
+            payee_name: paid_to.name,
             amount_cents: body.amount_cents,
             due_date,
-            reference_no: clean("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
-            note: clean("The note", body.note.as_deref(), TEXT_MAX)?,
+            reference_no: clean_text("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
+            note: clean_text("The note", body.note.as_deref(), TEXT_MAX)?,
             recorded_by_user_id: recorded_by_user_id.clone(),
             recorded_by_name_snapshot: recorded_by_name.clone(),
             version: 1,
@@ -704,7 +691,7 @@ pub(crate) async fn prepare_expense(
 }
 
 /// A validated expense, and the payment that settles it when it is paid in full on entry.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct PreparedExpense {
     pub(super) expense: ExpenseDocument,
     pub(super) payment: Option<ExpensePaymentDocument>,
@@ -736,7 +723,7 @@ pub(crate) async fn rows_between(db: &Db, from: &str, to: &str) -> AppResult<Vec
 pub(super) const TEXT_MAX: usize = 200;
 
 pub(super) fn today() -> String {
-    shop_day(Utc::now()).format("%Y-%m-%d").to_string()
+    shop_today().to_string()
 }
 
 /// Every cost with something still to pay, whenever it was dated, for the payables report.

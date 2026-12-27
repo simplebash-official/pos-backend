@@ -8,6 +8,7 @@ use crate::domain::imports::{
     ImportBatch, ImportBatchListQuery, ImportBatchListResponse, ProcessImportRequest,
 };
 use crate::domain::inventory::PaginationMeta;
+use crate::domain::users::Role;
 use crate::modules::imports::model::{ImportBatchDocument, ImportRowErrorDocument};
 use crate::modules::imports::repository;
 use crate::modules::imports::service::handlers::inventory::process_inventory_import;
@@ -87,6 +88,15 @@ pub(crate) async fn process_import(
             }
         }
 
+        let options = body.options.unwrap_or_default();
+        // Categories are the Admin's to add, here as on the category routes.
+        if options.auto_create_categories && user.role != Some(Role::Admin) {
+            return Err(AppError::forbidden_with_code(
+                "Only an admin can create categories during an import",
+                codes::ADMIN_REQUIRED,
+            ));
+        }
+
         let batch_key = generate_id(prefixes::IMPORT_BATCH);
         let total_rows = body.rows.len() as u64;
         let now = mongodb::bson::DateTime::now();
@@ -111,8 +121,6 @@ pub(crate) async fn process_import(
         };
 
         let inserted_doc = repository::batch::insert_batch(db, initial_doc).await?;
-
-        let options = body.options.unwrap_or_default();
 
         // 2. Dispatch to target handler
         let (successful_count, failed_count, errors) = match target.as_str() {

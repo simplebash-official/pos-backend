@@ -67,13 +67,12 @@ The invariants below apply everywhere and are easy to violate, so they stay resi
 - `cargo run` — run the server (equivalent to `cargo run --bin simplebash_pos_backend`; required explicitly if disambiguating from the seed binaries). Runs the seeders on startup when `AUTO_SEED=true`.
 - `cargo test` — run all tests. `tests/sqlite_integration_test.rs`, `tests/seeding_test.rs`, `tests/openapi_test.rs`, and `tests/response_format_test.rs` run without live MongoDB; Mongo-specific integration tests require a reachable MongoDB instance.
 - `cargo test --test scenarios_test health_route_returns_success_format` — run a single integration test by name
-- `cargo run --bin seed_all` — runs all seeds in dependency order (`admin`, `providers`, `cash_categories`, `suppliers`, `customers`, `inventory`, `api_key`) across SQLite or MongoDB
+- `cargo run --bin seed_all` — runs all seeds in dependency order (`admin`, `providers`, `cash_categories`, `suppliers`, `customers`, `inventory`) across SQLite or MongoDB
 - `cargo run --bin seed_admin` — create-if-missing bootstrap of the first Admin account (username `admin`; the name and password come from the required `SEED_ADMIN_NAME` / `SEED_ADMIN_PASSWORD`, which the config refuses when they are the old documented default).
 - `cargo run --bin seed_providers` — upserts default category/subcategory reference data into the `categories`/`subcategories` tables/collections
 - `cargo run --bin seed_suppliers` — upserts sample repair/retail suppliers into the `suppliers` table/collection
 - `cargo run --bin seed_customers` — upserts 20 realistic retail/repair/corporate/print customer profiles into the `customers` table/collection
 - `cargo run --bin seed_inventory` — seeds products, stock movements, and serial numbers into the database
-- `cargo run --bin seed_api_key` — generates and inserts a random API key into the `api_keys` table/collection
 - `cargo run --bin migrate_credit_note_customers [-- --dry-run]` — one-time MongoDB copy of each invoice's customer onto credit notes saved without one; run it after deploying and after raising the minimum desktop version. Idempotent. SQLite migrates itself at startup.
 - `cargo run --bin repair_return_balances [-- --dry-run]` — one-time MongoDB correction of bill statuses and customer balances saved before returns counted towards them (see **What a customer owes** in `src/CLAUDE.md`); prints each customer's old and new figures. Run it after deploying. Idempotent. SQLite repairs itself at startup and after a restore.
 - `cargo run --bin migrate_cash_movements [-- --dry-run]` — one-time MongoDB migration of old cash movements to typed movements with categories (also seeds every shop's built-in cash categories). Idempotent; run it before deploying the typed-movement backend to an environment with existing data. SQLite migrates itself at startup.
@@ -168,18 +167,18 @@ Rules:
    - Seeding utilities (`seed_all`, `seed_admin`, `seed_inventory`, etc.) execute seamlessly across both engines.
 3. **High-Performance Analytics Engine (`src/modules/reports/`)**:
    - Time-series bucketing with empty-bucket pruning and local timezone offset adjustments.
-   - Active cache invalidation via `state.reports_engine.invalidate_active()`.
+   - Cache invalidation on every write via `state.reports_engine.invalidate_all()`.
 4. **Returns & Credit Notes Flow (`src/modules/credit_notes/`)**:
    - Returns are tracked as distinct credit note documents with explicit allocations against invoices, preserving immutable sales ledger history.
 5. **System Setup & Initial Installation Module (`src/modules/system/`)**:
    - `system_installations` SQLite table tracks `installation_id`, `installed_at`, `app_version`, `platform`, `setup_completed`, `setup_completed_at`, and `sample_data_loaded`.
    - `GET /api/system/setup-status`: Public endpoint returning whether the system has been initialized.
-   - `POST /api/system/setup`: Public bootstrap endpoint that initializes the database, creates the primary administrator (username `admin`, with the password the caller supplies), seeds API keys, and conditionally populates sample demo data (categories, products, suppliers, customers) if `load_sample_data: true`. If `load_sample_data: false`, leaves all 25 tables completely empty. Issues a JWT token for immediate auto-login.
+   - `POST /api/system/setup`: Public bootstrap endpoint that initializes the database, creates the primary administrator (username `admin`, with the password the caller supplies, kept exactly as typed and held to the same strength rule as any other), seeds API keys, and conditionally populates sample demo data (categories, products, suppliers, customers) if `load_sample_data: true`. If `load_sample_data: false`, leaves all 25 tables completely empty. Issues a JWT token for immediate auto-login and records that sign-in in the login history.
    - `GET /api/system/installation`: Admin-guarded endpoint to inspect workstation installation metadata.
 
 ### Future Implementation Rules
 - **New Tables & Dynamic Discovery**: When adding a new table, define it in `src/clients/sqlite_schema.sql` and add it to `src/bin/reset_db.rs`. The backup module dynamically queries `sqlite_master` (excluding `idempotency_keys` and `_sqlx_migrations`), so new tables are automatically backed up without altering backup repository code.
-- **Report Cache Invalidation**: Any operation that performs mass mutation or restores historical sales data must call `state.reports_engine.invalidate_active()` to clear live dashboard caches.
+- **Report Cache Invalidation**: Any operation that performs mass mutation or restores historical sales data must call `state.reports_engine.invalidate_all()` to clear the shop's cached reports.
 - **Route Registration Invariants**:
   - Every route must use `routes!()` with OpenAPI `#[utoipa::path]` annotations.
   - Every new route must be mirrored in `postman/backend.postman_collection.json`.

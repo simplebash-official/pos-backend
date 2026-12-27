@@ -28,6 +28,7 @@ pub struct Shop<'app> {
 
 impl<'app> Shop<'app> {
     pub async fn new(app: &'app common::TestApp) -> Shop<'app> {
+        common::open_shift(&app.router, &app.config).await;
         let admin = common::mint_token(
             &app.config,
             Some(Role::Admin),
@@ -95,6 +96,7 @@ impl<'app> Shop<'app> {
             .header(CONTENT_TYPE, "application/json")
             .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
             .expect("the request is well formed");
+        let request = crate::common::on_loaded_job(&self.app.router, request).await;
         let response = self
             .app
             .router

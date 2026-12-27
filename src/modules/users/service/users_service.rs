@@ -246,13 +246,11 @@ pub(super) fn ensure_manageable(caller_role: Role, target_role: Role) -> AppResu
 /// never lets an Admin edit an Admin account. Nothing else may reach this function.
 pub(crate) async fn link_employee(db: &Db, user_id: ObjectId, employee_key: &str) -> AppResult<()> {
     crate::core::logging::domain::tracked("users.employee_linked", async move {
-        repository::update_user(
-            db,
-            user_id,
-            doc! { "employee_key": employee_key, "updated_at": BsonDateTime::now() },
-        )
-        .await?
-        .ok_or_else(|| AppError::not_found_with_code("User not found", codes::USER_NOT_FOUND))?;
+        repository::update_user(db, user_id, doc! { "employee_key": employee_key })
+            .await?
+            .ok_or_else(|| {
+                AppError::not_found_with_code("User not found", codes::USER_NOT_FOUND)
+            })?;
         // Re-delivers the employee with its `login` filled in on the next sync.
         employees::service::touch_by_key(db, employee_key).await
     })
@@ -462,6 +460,13 @@ pub(crate) async fn list_users(
     Ok(UsersResponse { users })
 }
 
+/// Every account of the shop, the Admin included, for the operator console. No role hierarchy
+/// applies: the console is not a user of the shop.
+pub(crate) async fn list_shop_users(db: &Db) -> AppResult<Vec<User>> {
+    let documents = repository::list_users(db, Document::new()).await?;
+    Ok(documents.into_iter().map(UserDocument::into_user).collect())
+}
+
 /// The roles a caller of `caller_role` may create/view/edit/delete through
 /// this module's endpoints: Admin manages Manager and Staff; Manager
 /// manages Staff only. An Admin account is never manageable through this
@@ -501,19 +506,7 @@ pub async fn reset_admin_credentials(db: &Db, password: &str) -> AppResult<User>
     })?;
     let admin_id = admin.id.expect("persisted user document must have an id");
 
-    let set_doc = doc! {
-        "password_hash": hash_password(password)?,
-        "updated_at": BsonDateTime::now(),
-    };
-
-    let updated = repository::update_user(db, admin_id, set_doc)
-        .await?
-        .ok_or_else(|| AppError::not_found_with_code("User not found", codes::USER_NOT_FOUND))?;
-
-    let user = updated.into_user();
-    // Existing tokens for this account must be re-checked on their next use.
-    crate::core::middleware::auth::invalidate_account_status(&user.id);
-    Ok(user)
+    update_admin_password_and_bump_version(db, admin_id, &hash_password(password)?).await
 }
 
 /// Updates the Admin account's password hash and increments version atomically.
@@ -526,6 +519,7 @@ pub async fn update_admin_password_and_bump_version(
         .await?
         .ok_or_else(|| AppError::not_found_with_code("User not found", codes::USER_NOT_FOUND))?;
     let user = updated.into_user();
+    // Existing tokens for this account must be re-checked on their next use.
     crate::core::middleware::auth::invalidate_account_status(&user.id);
     Ok(user)
 }
@@ -551,12 +545,7 @@ pub async fn set_user_pin(db: &Db, user_id_or_key: &str, pin: &str) -> AppResult
 
     let hashed = hash_password(pin)?;
     let oid = user_doc.id.expect("persisted user must have id");
-    repository::update_user(
-        db,
-        oid,
-        doc! { "pin_hash": hashed, "updated_at": BsonDateTime::now() },
-    )
-    .await?;
+    repository::update_user(db, oid, doc! { "pin_hash": hashed }).await?;
     Ok(())
 }
 
@@ -609,13 +598,9 @@ pub(crate) async fn update_own_preferences(
     let preferences_doc = mongodb::bson::serialize_to_document(&merged)
         .map_err(|e| AppError::internal(format!("failed to encode preferences: {e}")))?;
 
-    let updated = repository::update_user(
-        db,
-        id,
-        doc! { "preferences": preferences_doc, "updated_at": BsonDateTime::now() },
-    )
-    .await?
-    .ok_or_else(|| AppError::not_found_with_code("User not found", codes::USER_NOT_FOUND))?;
+    let updated = repository::update_user(db, id, doc! { "preferences": preferences_doc })
+        .await?
+        .ok_or_else(|| AppError::not_found_with_code("User not found", codes::USER_NOT_FOUND))?;
     Ok(updated.into_user())
 }
 
@@ -679,7 +664,6 @@ pub(crate) async fn update_user(
         let mut set_doc = doc! {
             "name": &name,
             "username": &username,
-            "updated_at": BsonDateTime::now(),
         };
         if let Some(password) = body.password {
             validate_password_strength(&password)?;

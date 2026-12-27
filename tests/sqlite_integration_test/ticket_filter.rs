@@ -8,6 +8,7 @@ use crate::helpers::{admin_token, send_authed, setup_sqlite_app};
 #[tokio::test]
 async fn sqlite_lists_invoices_by_the_ticket_they_billed() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
 
     let (status, customer) = send_authed(

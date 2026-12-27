@@ -35,7 +35,10 @@ pub(crate) async fn later_payments(
                 "deleted_at": null,
             };
             let taken: Vec<_> = payments(db).find(filter).await?.try_collect().await?;
-            let invoice_keys: Vec<&str> = taken.iter().map(|p| p.invoice_key.as_str()).collect();
+            let invoice_keys: Vec<&str> = taken
+                .iter()
+                .filter_map(|p| p.invoice_key.as_deref())
+                .collect();
             let billed: Vec<_> = invoices(db)
                 .find(doc! { "key": { "$in": invoice_keys } })
                 .await?
@@ -48,8 +51,9 @@ pub(crate) async fn later_payments(
             Ok(taken
                 .into_iter()
                 .filter(|p| {
-                    billed_at
-                        .get(&p.invoice_key)
+                    p.invoice_key
+                        .as_ref()
+                        .and_then(|key| billed_at.get(key))
                         .is_some_and(|created_at| p.recorded_at > *created_at)
                 })
                 .filter_map(|p| {

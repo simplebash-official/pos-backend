@@ -9,6 +9,5 @@
 //! `model`/`repository` stay private so nothing outside this tree — not even
 //! `inventory` — can reach past `service` into persistence.
 
-mod model;
 mod repository;
 pub mod service;

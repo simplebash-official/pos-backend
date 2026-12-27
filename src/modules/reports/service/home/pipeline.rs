@@ -1,10 +1,9 @@
 //! `GET /reports/home/pipeline`: open jobs by stage, the most urgent ones, and turnaround.
 
-use super::job_board::{
-    self, Job, PRINT_STAGES, REPAIR_STAGES, open_job_row, shop_today, stage_board,
-};
+use super::job_board::{self, Job, PRINT_STAGES, REPAIR_STAGES, open_job_row, stage_board};
 use crate::clients::db::Db;
 use crate::core::error::AppResult;
+use crate::core::utils::shop_today;
 use crate::domain::reports::{HomeJobKind, HomePipelineResponse};
 use chrono::{Duration, NaiveDate, Utc};
 

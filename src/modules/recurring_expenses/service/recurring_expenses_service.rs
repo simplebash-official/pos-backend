@@ -2,7 +2,7 @@ use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
-use crate::core::utils::shop_day;
+use crate::core::utils::{clean_text, money, shop_day, shop_today};
 use crate::domain::cash_categories::{PayeeListQuery, recurring_expense_key};
 use crate::domain::expenses::PaidFrom;
 use crate::domain::recurring_expenses::{
@@ -13,7 +13,7 @@ use crate::domain::sessions::CashMovementType;
 use crate::modules::recurring_expenses::model::RecurringExpenseDocument;
 use crate::modules::recurring_expenses::repository;
 use crate::modules::{cash_categories, expenses, payees};
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate};
 use mongodb::bson::DateTime as BsonDateTime;
 use std::collections::HashMap;
 
@@ -64,18 +64,6 @@ pub(super) fn check_schedule(
 
 const NOTE_MAX: usize = 200;
 
-pub(super) fn clean_note(value: Option<&str>) -> AppResult<Option<String>> {
-    let Some(text) = value.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(None);
-    };
-    if text.chars().count() > NOTE_MAX {
-        return Err(AppError::validation(format!(
-            "The note can have up to {NOTE_MAX} letters."
-        )));
-    }
-    Ok(Some(text.to_string()))
-}
-
 /// Adds a regular bill. The category must count as a business cost; one bill per category and payee.
 pub async fn create_template(
     db: &Db,
@@ -96,7 +84,8 @@ pub async fn create_template(
             body.payee_key.as_deref(),
         )?;
         if let Some(payee_key) = &body.payee_key {
-            payees::service::resolve_payee(db, payee_key).await?;
+            // One that could not be paid for this kind of cost could never be recorded as paid.
+            payees::service::paid_to(db, category.movement_type, Some(payee_key), None).await?;
         }
         let key = recurring_expense_key(&category.key, body.payee_key.as_deref());
         if repository::find_by_key(db, &key).await?.is_some() {
@@ -120,7 +109,7 @@ pub async fn create_template(
                 due_day: body.due_day,
                 remind_days_before: body.remind_days_before,
                 paid_from: body.paid_from,
-                note: clean_note(body.note.as_deref())?,
+                note: clean_text("The note", body.note.as_deref(), NOTE_MAX)?,
                 active: true,
                 version: 1,
                 created_at: now,
@@ -228,7 +217,7 @@ pub async fn list_bills(
         .filter(|d| include_inactive || d.active)
         .collect();
     let templates = dtos(db, &docs).await?;
-    let today = shop_day(Utc::now());
+    let today = shop_today();
     let this_month = today.with_day(1).expect("day 1 exists");
 
     let mut bills = Vec::with_capacity(templates.len());
@@ -295,21 +284,29 @@ pub(super) fn parse_month(period: &str) -> AppResult<NaiveDate> {
 
 /// What is already recorded for a category and payee in a month, for the "already paid" warning.
 pub async fn period_status(db: &Db, query: PeriodStatusQuery) -> AppResult<PeriodStatus> {
+    status_without(db, query, None).await
+}
+
+/// The month's status, with what is paid on the expense numbered `own_number` left out: a bill paid
+/// in parts is not another payment.
+async fn status_without(
+    db: &Db,
+    query: PeriodStatusQuery,
+    own_number: Option<&str>,
+) -> AppResult<PeriodStatus> {
     let month = parse_month(&query.period)?;
     let period = month_string(month);
-    let payments = expenses::service::period_payments(
+    let mut payments = expenses::service::period_payments(
         db,
         &query.category_key,
         query.payee_key.as_deref(),
         &period,
     )
     .await?;
+    payments.retain(|payment| Some(payment.number.as_str()) != own_number);
     let paid_cents: i64 = payments.iter().map(|p| p.amount_cents).sum();
-    let template_key = recurring_expense_key(&query.category_key, query.payee_key.as_deref());
-    let expected_cents = repository::find_by_key(db, &template_key)
-        .await?
-        .filter(|t| t.active)
-        .map(|t| t.amount_cents);
+    let expected_cents =
+        expected_cents(db, &query.category_key, query.payee_key.as_deref()).await?;
     Ok(PeriodStatus {
         period,
         paid_cents,
@@ -320,6 +317,64 @@ pub async fn period_status(db: &Db, query: PeriodStatusQuery) -> AppResult<Perio
         },
         payments,
     })
+}
+
+/// What the shop's regular bill for this category and payee usually comes to: the one naming the
+/// payee, else the one kept for the category as a whole.
+async fn expected_cents(
+    db: &Db,
+    category_key: &str,
+    payee_key: Option<&str>,
+) -> AppResult<Option<i64>> {
+    let bills = repository::list_all(db).await?;
+    let usual = |payee: Option<&str>| {
+        let key = recurring_expense_key(category_key, payee);
+        bills
+            .iter()
+            .find(|bill| bill.active && bill.key == key)
+            .map(|bill| bill.amount_cents)
+    };
+    Ok(usual(payee_key).or_else(|| usual(None)))
+}
+
+/// A rent or bill payment about to be recorded, as the "already paid" question needs it.
+#[derive(Debug)]
+pub(crate) struct MonthPayment<'a> {
+    pub category_key: &'a str,
+    pub category_name: &'a str,
+    pub payee_key: Option<&'a str>,
+    /// `YYYY-MM`.
+    pub month: &'a str,
+    /// The saved expense being paid or changed.
+    pub own_number: Option<&'a str>,
+}
+
+/// Refuses (409 `PERIOD_ALREADY_PAID`) a rent or bill payment for a month that is already paid,
+/// from the drawer or an account, so it is asked about and not silently doubled.
+pub(crate) async fn refuse_paid_month(db: &Db, payment: MonthPayment<'_>) -> AppResult<()> {
+    let status = status_without(
+        db,
+        PeriodStatusQuery {
+            category_key: payment.category_key.to_string(),
+            payee_key: payment.payee_key.map(str::to_string),
+            period: payment.month.to_string(),
+        },
+        payment.own_number,
+    )
+    .await?;
+    let Some(last) = status.payments.last().filter(|_| status.already_paid) else {
+        return Ok(());
+    };
+    Err(AppError::conflict(
+        codes::PERIOD_ALREADY_PAID,
+        format!(
+            "{} for {} already has {} recorded (last on {}). Confirm if this is another payment.",
+            payment.category_name,
+            payment.month,
+            money(status.paid_cents),
+            last.date
+        ),
+    ))
 }
 
 pub(super) fn previous_month(first_day: NaiveDate) -> NaiveDate {
@@ -390,7 +445,7 @@ pub async fn update_template(
             doc.item_description = expenses::service::item_description_for(&category, Some(text))?;
         }
         if let Some(note) = &body.note {
-            doc.note = clean_note(Some(note))?;
+            doc.note = clean_text("The note", Some(note), NOTE_MAX)?;
         }
         if let Some(active) = body.active {
             doc.active = active;

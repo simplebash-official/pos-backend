@@ -61,6 +61,7 @@ async fn stored(app: &common::TestApp) -> Vec<(String, String)> {
 #[tokio::test]
 async fn an_older_print_is_drawn_again_and_stays_the_original() {
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
     let (status, bytes) = call(
         &app,
         "/api/billing/sales",
@@ -167,6 +168,7 @@ async fn print(app: &common::TestApp, invoice: &str, document: &str) -> String {
 #[tokio::test]
 async fn a_reprint_shows_the_bill_as_it_stands_now() {
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
     let invoice = sell_on_credit(&app).await;
     for document in [
         "a4-invoice?design=current",
@@ -220,6 +222,7 @@ async fn a_reprint_shows_the_bill_as_it_stands_now() {
 #[tokio::test]
 async fn a_voided_bill_reprints_as_voided() {
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
     let invoice = sell_on_credit(&app).await;
     let first = print(&app, &invoice, "a4-invoice?design=current").await;
     ok(

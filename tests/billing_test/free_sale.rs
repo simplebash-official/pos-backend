@@ -32,6 +32,7 @@ async fn sell(app: &common::TestApp, payload: Value) -> (StatusCode, Value) {
 #[tokio::test]
 async fn a_free_sale_takes_stock_and_records_no_payment() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let (product_id, product_key, price) = seed_product(&app).await;
 
     let mut payload = base_sale_payload();
@@ -68,6 +69,7 @@ async fn a_free_sale_takes_stock_and_records_no_payment() {
 #[tokio::test]
 async fn a_free_sale_refuses_anything_that_takes_money() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let cases = [
         ("card", json!({ "paymentMethod": "card" })),
         ("online", json!({ "paymentMethod": "online" })),
@@ -100,6 +102,7 @@ async fn a_free_sale_refuses_anything_that_takes_money() {
 #[tokio::test]
 async fn a_price_below_zero_or_a_discount_over_the_line_is_refused() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let mut over_discounted = charge(1000);
     over_discounted["discountCents"] = json!(1001);
     let cases = [

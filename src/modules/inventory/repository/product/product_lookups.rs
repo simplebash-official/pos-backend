@@ -177,15 +177,20 @@ pub(crate) async fn find_product_by_id(
     }
 }
 
-pub(crate) async fn find_product_by_key(db: &Db, key: &str) -> AppResult<Option<ProductDocument>> {
-    match db {
-        Db::Mongo(db) => Ok(products(db)
-            .find_one(doc! { "key": key, "deleted_at": { "$exists": false } })
-            .await?),
-        Db::Sqlite(pool) => {
+pub(crate) async fn find_product_by_key(
+    unit: impl Into<Unit<'_>>,
+    key: &str,
+) -> AppResult<Option<ProductDocument>> {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => Ok(crate::in_session!(
+            products(db).find_one(doc! { "key": key, "deleted_at": { "$exists": false } }),
+            session
+        )?),
+        Backend::Sqlite(mut conn) => {
             let row = sqlx::query("SELECT * FROM products WHERE key = ? AND deleted_at IS NULL")
                 .bind(key)
-                .fetch_optional(pool)
+                .fetch_optional(&mut *conn)
                 .await?;
 
             row.map(|r| row_to_product_doc(&r)).transpose()
@@ -205,41 +210,6 @@ pub(crate) async fn find_product_by_sku(db: &Db, sku: &str) -> AppResult<Option<
                 .await?;
 
             row.map(|r| row_to_product_doc(&r)).transpose()
-        }
-    }
-}
-
-pub(crate) async fn find_products_by_ids(
-    db: &Db,
-    ids: &[ObjectId],
-) -> AppResult<Vec<ProductDocument>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    match db {
-        Db::Mongo(db) => {
-            let mut cursor = products(db)
-                .find(doc! { "_id": { "$in": ids }, "deleted_at": { "$exists": false } })
-                .await?;
-
-            let mut items = Vec::new();
-            while let Some(document) = cursor.try_next().await? {
-                items.push(document);
-            }
-            Ok(items)
-        }
-        Db::Sqlite(pool) => {
-            let placeholders: Vec<_> = ids.iter().map(|_| "?").collect();
-            let query_str = format!(
-                "SELECT * FROM products WHERE id IN ({}) AND deleted_at IS NULL",
-                placeholders.join(",")
-            );
-            let mut q = sqlx::query(&query_str);
-            for id in ids {
-                q = q.bind(id.to_hex());
-            }
-            let rows = q.fetch_all(pool).await?;
-            rows.iter().map(row_to_product_doc).collect()
         }
     }
 }

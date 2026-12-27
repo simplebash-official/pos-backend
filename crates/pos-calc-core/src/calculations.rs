@@ -440,31 +440,26 @@ pub fn refund_amounts(
     }
 }
 
-/// Where the refund cash goes by default: in proportion to the invoice's original payment legs when
-/// it was paid in more than one, otherwise one leg by the fallback method. Nothing to refund, no legs.
+/// Where the refund cash goes: back the way it was paid, in proportion when the invoice was paid in
+/// more than one way. Nothing to refund, no legs.
 #[must_use]
 pub fn default_refund_legs(
     refund_cash_cents: i64,
     invoice_legs: &[(String, i64)],
-    fallback_method: &str,
 ) -> Vec<(String, i64)> {
-    if refund_cash_cents == 0 {
+    if refund_cash_cents <= 0 {
         return Vec::new();
     }
-    let positive: Vec<&(String, i64)> = invoice_legs
+    let (methods, weights): (Vec<&String>, Vec<i64>) = invoice_legs
         .iter()
         .filter(|(_, amount)| *amount > 0)
-        .collect();
-    if positive.len() > 1 {
-        let weights: Vec<i64> = positive.iter().map(|(_, amount)| *amount).collect();
-        positive
-            .iter()
-            .zip(proportional_split(refund_cash_cents, &weights))
-            .map(|((method, _), amount)| (method.clone(), amount))
-            .collect()
-    } else {
-        vec![(fallback_method.to_string(), refund_cash_cents)]
-    }
+        .map(|(method, amount)| (method, *amount))
+        .unzip();
+    methods
+        .into_iter()
+        .cloned()
+        .zip(proportional_split(refund_cash_cents, &weights))
+        .collect()
 }
 
 #[cfg(test)]
@@ -587,15 +582,17 @@ mod tests {
             ("cash".to_string(), -50),
         ];
         assert_eq!(
-            default_refund_legs(100, &legs, "cash"),
+            default_refund_legs(100, &legs),
             vec![("cash".to_string(), 60), ("card".to_string(), 40)]
         );
         let single = vec![("card".to_string(), 900)];
         assert_eq!(
-            default_refund_legs(100, &single, "card"),
+            default_refund_legs(100, &single),
             vec![("card".to_string(), 100)]
         );
-        assert!(default_refund_legs(0, &legs, "cash").is_empty());
+        assert!(default_refund_legs(0, &legs).is_empty());
+        // A customer who pays more for an exchange chooses how; the bill's payments do not say.
+        assert!(default_refund_legs(-100, &legs).is_empty());
     }
 
     #[test]

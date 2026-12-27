@@ -95,8 +95,15 @@ pub struct WarrantyClaimDocument {
 }
 
 impl WarrantyClaimDocument {
+    /// How many units this claim is for. A claim saved before claims carried a quantity is for one.
+    #[must_use]
+    pub fn units(&self) -> i64 {
+        self.quantity.unwrap_or(1)
+    }
+
     /// The API shape, with its age and supplier lateness worked out for `today` (shop-local).
     pub fn into_claim(self, today: NaiveDate) -> AppResult<WarrantyClaim> {
+        let quantity = self.units();
         let received_on = stored_day("received_on", &self.received_on)?;
         let supplier_overdue = match &self.supplier {
             Some(SupplierClaim {
@@ -138,7 +145,7 @@ impl WarrantyClaimDocument {
             warranty_number: self.warranty_number,
             item_name: self.item_name,
             serial_number: self.serial_number,
-            quantity: self.quantity.unwrap_or(1),
+            quantity,
             product_key: self.product_key,
             invoice_key: self.invoice_key,
             invoice_number: self.invoice_number,

@@ -176,7 +176,7 @@ mod tests {
         PaymentRecord {
             id: key.into(),
             key: key.into(),
-            invoice_key: "inv_1".into(),
+            invoice_key: Some("inv_1".into()),
             amount_cents: cents,
             payment_method: if advance.is_some() { "advance" } else { "cash" }.into(),
             notes: None,

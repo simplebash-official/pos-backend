@@ -282,7 +282,7 @@ async fn shop_profile_drawer_session_and_movement_sync_derived_sqlite_and_late_m
             "customer": { "customerKey": cust_key },
             "staff": { "cashierName": "A" },
             "items": [{ "productKey": prod_key, "sellingPriceCents": 1000, "quantity": 4, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": true, "amountReceivedCents": 1000, "dueDate": "2099-01-01" },
+            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": true, "amountReceivedCents": 1000, "depositMethod": "cash", "dueDate": "2099-01-01" },
             "shopProfileSnapshot": { "tradingName": "Shared SQLite Shop" }
         })),
     )
@@ -769,4 +769,176 @@ async fn seeded_shop_profile_tiebreak_counts_as_duplicate_not_conflict() {
     let open_conflicts = b.sync("GET", "/api/sync/conflicts", None).await;
     assert_eq!(open_conflicts, json!([]));
     assert_same_data(&a, &b).await;
+}
+
+/// Two devices that both know a credit sale, the first with its shift open. Gives back the sale's
+/// product, customer and shift keys.
+async fn two_devices_with_a_shift() -> (Device, Device, String, String, String) {
+    let (a, b) = (Device::new().await, Device::new().await);
+    a.sync(
+        "POST",
+        "/api/sync/enable",
+        Some(json!({ "deviceId": "dev_a00001" })),
+    )
+    .await;
+    b.sync(
+        "POST",
+        "/api/sync/enable",
+        Some(json!({ "deviceId": "dev_b00001" })),
+    )
+    .await;
+    for dev in [&a, &b] {
+        ensure_shop_profile(&dev.app.db_handle, Some("Two Devices Shop"))
+            .await
+            .expect("shop profile initializes");
+    }
+    let opened = a
+        .api(
+            "POST",
+            "/api/sessions/open",
+            Some(json!({ "terminalId": "term_a", "openingFloatCents": 1000 })),
+        )
+        .await;
+    let session = opened["data"]["key"].as_str().expect("key").to_string();
+    let category = a
+        .api(
+            "POST",
+            "/api/inventory/categories",
+            Some(json!({ "name": "Goods", "icon": "box", "color": "blue", "subcategories": ["Items"] })),
+        )
+        .await;
+    let product = a
+        .api(
+            "POST",
+            "/api/inventory/products",
+            Some(json!({
+                "name": "Item", "categoryKey": category["data"]["key"],
+                "subcategoryKey": category["data"]["subcategories"][0]["key"],
+                "warranty": { "coverage": { "kind": "none" } }, "minStockThreshold": 1,
+                "openingStock": { "quantity": 50, "unitCostCents": 400, "sellingPriceCents": 1000 }
+            })),
+        )
+        .await;
+    let customer = a
+        .api(
+            "POST",
+            "/api/customers",
+            Some(json!({ "name": "Two Devices", "primaryPhone": "0771234567" })),
+        )
+        .await;
+    let key = |value: &Value| value["data"]["key"].as_str().expect("key").to_string();
+    (a, b, key(&product), key(&customer), session)
+}
+
+/// Sends everything `from` has not sent yet to `to`; what `to` refuses is counted in the answer.
+async fn hand_over(from: &Device, to: &Device) -> Value {
+    let changes = as_pulled(&from.drain_outbox().await);
+    ack_outbox(from).await;
+    to.sync(
+        "POST",
+        "/api/sync/apply",
+        Some(json!({ "mode": "incremental", "changes": changes })),
+    )
+    .await
+}
+
+async fn sell(dev: &Device, product: &str, customer: &str, payment: Value) -> String {
+    let sold = dev
+        .api(
+            "POST",
+            "/api/billing/sales",
+            Some(json!({
+                "customer": { "customerKey": customer },
+                "staff": { "cashierName": "A" },
+                "items": [{ "productKey": product, "sellingPriceCents": 1000, "quantity": 2, "discountCents": 0, "sourceType": "retail" }],
+                "payment": payment,
+                "shopProfileSnapshot": { "tradingName": "Two Devices Shop" }
+            })),
+        )
+        .await;
+    sold["data"]["invoice"]["key"]
+        .as_str()
+        .expect("key")
+        .to_string()
+}
+
+/// Both devices void the same cash bill while offline. The money goes back once.
+#[tokio::test]
+async fn a_bill_voided_on_two_devices_gives_its_money_back_once() {
+    let (a, b, product, customer, _) = two_devices_with_a_shift().await;
+    let paid = json!({ "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 2000 });
+    let bill = sell(&a, &product, &customer, paid).await;
+    hand_over(&a, &b).await;
+
+    for dev in [&a, &b] {
+        dev.api(
+            "POST",
+            &format!("/api/billing/invoices/{bill}/void"),
+            Some(json!({ "reason": "Entered by mistake" })),
+        )
+        .await;
+    }
+    hand_over(&a, &b).await;
+
+    let payments = table_rows(b.pool(), "payments").await;
+    assert_eq!(
+        payments.len(),
+        2,
+        "the payment and one reversal: {payments:?}"
+    );
+    let held: i64 = payments
+        .iter()
+        .map(|p| p["amount_cents"].as_i64().expect("an amount"))
+        .sum();
+    assert_eq!(held, 0, "{payments:?}");
+    let drawer = &table_rows(b.pool(), "drawer_state").await[0];
+    assert_eq!(
+        drawer["current_balance_cents"], 1000,
+        "only the float is left"
+    );
+}
+
+/// A bill paid after its shift closed changes the bill, and leaves the closed shift's figures as
+/// they were counted.
+#[tokio::test]
+async fn a_later_payment_does_not_recalculate_the_closed_shift_of_its_bill() {
+    let (a, b, product, customer, session) = two_devices_with_a_shift().await;
+    let owed = json!({ "paymentMethod": "credit", "advances": [], "isCredit": true, "dueDate": "2099-01-01" });
+    let bill = sell(&a, &product, &customer, owed).await;
+    a.api(
+        "POST",
+        &format!("/api/sessions/{session}/close"),
+        Some(json!({ "countedCashCents": 1000, "closingFloatCents": 1000, "cashDropToSafeCents": 0 })),
+    )
+    .await;
+    hand_over(&a, &b).await;
+    // Stands for figures an earlier version counted another way.
+    sqlx::query("UPDATE register_sessions SET total_credit_sales_cents = 12345 WHERE key = ?")
+        .bind(&session)
+        .execute(b.pool())
+        .await
+        .expect("the shift is changed");
+
+    a.api(
+        "POST",
+        "/api/sessions/open",
+        Some(json!({ "terminalId": "term_a", "openingFloatCents": 1000 })),
+    )
+    .await;
+    a.api(
+        "POST",
+        &format!("/api/billing/invoices/{bill}/payments"),
+        Some(json!({ "amountCents": 2000, "paymentMethod": "card" })),
+    )
+    .await;
+    hand_over(&a, &b).await;
+
+    let row = table_rows(b.pool(), "invoices").await;
+    assert_eq!(row[0]["status"], "paid", "the payment arrived");
+    let sessions = table_rows(b.pool(), "register_sessions").await;
+    let closed = sessions
+        .iter()
+        .find(|s| s["key"] == session.as_str())
+        .expect("the closed shift");
+    assert_eq!(closed["total_credit_sales_cents"], 12345, "{closed}");
 }

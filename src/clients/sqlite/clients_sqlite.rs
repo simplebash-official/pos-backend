@@ -138,6 +138,8 @@ pub async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     crate::modules::billing::migration::migrate_sqlite(pool).await?;
     crate::modules::billing::migration::migrate_credit_note_customers_sqlite(pool).await?;
     crate::modules::billing::migration::migrate_job_cost_history_sqlite(pool).await?;
+    // After the warranties migration, which reads the old status.
+    crate::modules::inventory::migration::migrate_sqlite(pool).await?;
     // Sync v2 device bookkeeping: the single state row and the capture
     // triggers. Both are inert until sync is enabled (`capture_enabled = 1`).
     super::super::sync_capture::ensure_state(pool)
@@ -364,6 +366,57 @@ pub async fn migrate_cash_movements(pool: &SqlitePool) -> Result<(), sqlx::Error
     );
     tx.execute(insert.as_str()).await?;
     tx.execute("DROP TABLE cash_movements_old").await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Lets a payment have no invoice: a refund with no receipt pays money out for no bill. SQLite
+/// cannot drop a `NOT NULL`, so the table is built again. Runs on the first pass, once the older
+/// migrations have added every column; `SCHEMA_SQL` puts the indexes back and `install_triggers`
+/// the sync triggers, which are dropped here so the copy is not uploaded.
+pub async fn migrate_payments_without_invoice(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    let must_have_invoice: Option<bool> = sqlx::query_scalar(
+        "SELECT \"notnull\" FROM pragma_table_info('payments') WHERE name = 'invoice_key'",
+    )
+    .fetch_optional(pool)
+    .await?;
+    if must_have_invoice != Some(true) {
+        return Ok(());
+    }
+    tracing::info!("Migrating payments so a refund with no receipt can be one");
+
+    const COLUMNS: &str = "key, id, invoice_key, amount_cents, payment_method, notes, \
+         session_key, recorded_by_user_id, recorded_by_name_snapshot, recorded_at, version, \
+         created_at, updated_at, deleted_at, updated_by_device, advance_key";
+    let mut tx = pool.begin().await?;
+    let triggers: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync\\_%' ESCAPE '\\'",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for trigger in triggers {
+        tx.execute(format!("DROP TRIGGER IF EXISTS \"{trigger}\"").as_str())
+            .await?;
+    }
+    tx.execute("ALTER TABLE payments RENAME TO payments_old")
+        .await?;
+    tx.execute(
+        "CREATE TABLE payments (
+            key TEXT PRIMARY KEY, id TEXT NOT NULL, invoice_key TEXT,
+            amount_cents INTEGER NOT NULL, payment_method TEXT NOT NULL, notes TEXT,
+            session_key TEXT, recorded_by_user_id TEXT NOT NULL,
+            recorded_by_name_snapshot TEXT NOT NULL, recorded_at TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL, deleted_at TEXT, updated_by_device TEXT, advance_key TEXT
+        )",
+    )
+    .await?;
+    tx.execute(
+        format!("INSERT INTO payments ({COLUMNS}) SELECT {COLUMNS} FROM payments_old").as_str(),
+    )
+    .await?;
+    // The old table takes its indexes with it.
+    tx.execute("DROP TABLE payments_old").await?;
     tx.commit().await?;
     Ok(())
 }

@@ -35,6 +35,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -95,7 +96,7 @@ fn text(value: &Value) -> String {
     value.as_str().expect("the value is a string").to_string()
 }
 
-/// A user of `role` with `pin`, and a token for them.
+/// A user of `role` with `pin` and an open shift, and a token for them.
 async fn user_with_pin(
     app: &common::TestApp,
     admin: &str,
@@ -125,6 +126,7 @@ async fn user_with_pin(
         &token,
     )
     .await;
+    common::open_shift_as(&app.router, &token).await;
     token
 }
 
@@ -199,10 +201,12 @@ async fn backdate_claim(
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     simplebash_pos_backend::seeds::admin::seed_admin(&app.db_handle, &app.config.seed_admin)
         .await
         .expect("the admin is seeded");
     let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
     let manager = user_with_pin(app, &admin, "mgr", (Role::Manager, "manager"), MANAGER_PIN).await;
     let staff = user_with_pin(app, &admin, "kamal", (Role::Staff, "staff"), "2468").await;
     let today = shop_day(Utc::now());

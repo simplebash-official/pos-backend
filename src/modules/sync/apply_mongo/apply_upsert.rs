@@ -8,12 +8,14 @@ use super::sync_apply_mongo::required_i64;
 use super::sync_apply_mongo::stored_origin;
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
+use crate::core::tenancy;
 
 use crate::domain::sync_v2::{ChangeRecord, ConflictKind, DerivedScope, NewConflict};
 use crate::modules::sync::cloud_store::coll;
 use crate::modules::sync::mongo_codec;
 
 use crate::modules::sync::resources::ResourceSpec;
+use crate::modules::tenants::repository as tenants_repository;
 
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{Bson, Document, doc};
@@ -216,7 +218,23 @@ pub(crate) async fn apply_upsert(
     {
         conflicts.push(conflict);
     }
+    // A shop renamed on a linked desktop is renamed in the directory too, as the settings screen
+    // does. A profile that was never filled in has no name to give.
+    if spec.name == "shopProfiles"
+        && let Some(tenant_id) = tenancy::current_tenant_id()
+        && let Some(name) = payload.get("tradingName").and_then(Value::as_str)
+        && !name.is_empty()
+    {
+        tenants_repository::update_tenant_name(db, &tenant_id, name).await?;
+    }
     note_scope(spec, Some(payload), &record.key, &document, scope);
+    // A shift counts a bill as it was made; paying, returning or voiding it later moves the shift
+    // through its own payment row, so `apply_lifecycle` leaves the shift alone.
+    if spec.name == "invoices"
+        && let Some(session) = payload.get("sessionKey").and_then(Value::as_str)
+    {
+        scope.session_keys.insert(session.to_string());
+    }
     Ok(WriteOutcome::Written)
 }
 
@@ -338,13 +356,17 @@ async fn extra_admin_conflict(
 }
 
 /// Serial double-sale rule: an existing SOLD serial receiving a different
-/// invoice's sale keeps the earlier sale (returned conflict, no write).
+/// invoice's sale is reported, and never changes which write lands. A unit that came back on a
+/// credit note between the two sales was rightly sold twice.
 fn serial_double_sale(existing: &ExistingRow, payload: &Value, key: &str) -> Option<NewConflict> {
     let existing_invoice = existing.doc.get_str("invoice_key").ok()?;
     let incoming_invoice = payload.get("invoiceKey").and_then(Value::as_str)?;
     let both_sold = existing.doc.get_str("status").ok() == Some("sold")
         && payload.get("status").and_then(Value::as_str) == Some("sold");
-    if !both_sold || existing_invoice == incoming_invoice {
+    let returned_on = payload.get("creditNoteKey").and_then(Value::as_str);
+    let came_back =
+        returned_on.is_some() && returned_on != existing.doc.get_str("credit_note_key").ok();
+    if !both_sold || existing_invoice == incoming_invoice || came_back {
         return None;
     }
     Some(NewConflict {

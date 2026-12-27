@@ -50,10 +50,9 @@ pub(crate) async fn current_seq(db: &Db) -> AppResult<i64> {
 
 pub(crate) const DEVICES: &str = "sync_device_state";
 
-/// Whether the device is registered for the tenant and not revoked. A device
-/// seen for the first time is registered on the spot (token issuance already
-/// authenticated it), so `Ok(true)` also covers "new".
-pub(crate) async fn ensure_device_active(db: &Db, device_id: &str) -> AppResult<bool> {
+/// Refuses a device the shop revoked. A device seen for the first time is
+/// registered on the spot (token issuance already authenticated it).
+pub(crate) async fn ensure_device_active(db: &Db, device_id: &str) -> AppResult<()> {
     // A plain read on the hot path (every pull); the upsert below only runs
     // the first time a device shows up.
     if let Some(known) = coll(db, DEVICES)?
@@ -65,7 +64,7 @@ pub(crate) async fn ensure_device_active(db: &Db, device_id: &str) -> AppResult<
                 "device {device_id} has no readable `revoked` flag: {e}"
             ))
         })?;
-        return Ok(!revoked);
+        return refuse_revoked(revoked);
     }
     let state = coll(db, DEVICES)?
         .find_one_and_update(
@@ -85,7 +84,17 @@ pub(crate) async fn ensure_device_active(db: &Db, device_id: &str) -> AppResult<
     let revoked = state.get_bool("revoked").map_err(|e| {
         AppError::internal(format!("device {device_id} has no `revoked` flag: {e}"))
     })?;
-    Ok(!revoked)
+    refuse_revoked(revoked)
+}
+
+fn refuse_revoked(revoked: bool) -> AppResult<()> {
+    if revoked {
+        return Err(AppError::forbidden_with_code(
+            "This device has been revoked",
+            "DEVICE_REVOKED",
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a device whose registered app is older than

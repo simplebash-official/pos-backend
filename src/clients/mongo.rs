@@ -1,7 +1,10 @@
-//! MongoDB connection with bounded retries.
+//! MongoDB connection with bounded retries, and reading a `$facet` result.
 
+use mongodb::bson::Document;
 use mongodb::options::{ClientOptions, ResolverConfig};
 use mongodb::{Client, Database};
+
+use crate::core::error::{AppError, AppResult};
 
 /// Connects to MongoDB and returns the `db_name` database, retrying a few times with a growing pause.
 pub async fn connect(uri: &str, db_name: &str) -> mongodb::error::Result<Database> {
@@ -57,4 +60,25 @@ pub async fn connect(uri: &str, db_name: &str) -> mongodb::error::Result<Databas
     }
 
     Err(last_err.expect("connect failed after retries"))
+}
+
+/// A scalar `i64` pushed by a `$group` facet branch (`[{ "_id": null, field: N }]`). An empty
+/// branch means nothing matched, so zero; a missing branch or non-integer field is an error.
+pub(crate) fn i64_from_facet_branch(
+    result: &Document,
+    branch: &str,
+    field: &str,
+) -> AppResult<i64> {
+    let rows = result
+        .get_array(branch)
+        .map_err(|err| AppError::internal(format!("facet branch `{branch}` is missing: {err}")))?;
+    let Some(first) = rows.first() else {
+        return Ok(0);
+    };
+    let doc = first.as_document().ok_or_else(|| {
+        AppError::internal(format!("facet branch `{branch}` row is not a document"))
+    })?;
+    doc.get_i64(field)
+        .or_else(|_| doc.get_i32(field).map(i64::from))
+        .map_err(|err| AppError::internal(format!("facet field `{field}` is invalid: {err}")))
 }

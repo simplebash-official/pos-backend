@@ -10,4 +10,6 @@
 
 mod auth_routes;
 
+pub(crate) use auth_routes::extract_ip_address;
+pub(crate) use auth_routes::extract_user_agent;
 pub use auth_routes::router;

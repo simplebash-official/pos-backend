@@ -5,6 +5,7 @@ use super::service_pulse::PulseInput;
 use crate::domain::employees::Employee;
 use crate::domain::inventory::Product;
 
+use crate::domain::print_jobs::PrintJob;
 use crate::domain::quotations::Quotation;
 use crate::domain::repairs::Repair;
 
@@ -98,7 +99,51 @@ fn a_technician_is_busy_from_two_jobs_and_overloaded_at_five() {
     let full = compute(&input(&repairs, &employees));
     assert_eq!(full.technicians[0].status, "overloaded");
     assert_eq!(full.technicians[0].capacity_percent, 100);
-    assert_eq!(full.technicians[0].completed_today_count, 1);
+    assert_eq!(
+        full.technicians[0].completed_today_count, 0,
+        "not handed back"
+    );
+}
+
+fn print_job(id: &str, status: &str, printer: &str, created: &str) -> PrintJob {
+    from(json!({
+        "id": id, "key": id, "ticketNumber": format!("PRT-{id}"), "customerKey": "cus_asha",
+        "customerName": "Asha", "customerPhone": "0771234567", "jobType": "general",
+        "quantity": 1, "kind": { "kind": "standard" }, "items": [], "frames": [], "priceCents": 0, "costCents": 0,
+        "isOverdue": false, "status": status, "assignedEmployeeId": printer,
+        "createdAt": created, "updatedAt": created, "version": 1
+    }))
+}
+
+/// The same people and the same day as the mobile Home screen: a job counts on the day it is
+/// handed back, whenever it came in, and a print job counts for the person who prints it.
+#[test]
+fn a_job_is_completed_on_the_day_it_is_handed_back() {
+    let monday = "2026-10-23T06:00:00Z";
+    let employees = [employee("t1", "technician"), employee("p1", "printer")];
+    let mut handed_back = repair("a", "delivered", Some("t1"), monday, 1_000);
+    handed_back.delivered_at = Some(NOW.parse().expect("a time"));
+    let mut earlier = repair("b", "delivered", Some("t1"), NOW, 1_000);
+    earlier.delivered_at = Some(monday.parse().expect("a time"));
+    let repairs = [handed_back, earlier];
+    let mut printed = print_job("c", "delivered", "p1", monday);
+    printed.delivered_at = Some(NOW.parse().expect("a time"));
+    let print_jobs = [printed, print_job("d", "in_repair", "p1", monday)];
+
+    let mut inp = input(&repairs, &employees);
+    inp.print_jobs = &print_jobs;
+    let pulse = compute(&inp);
+    let people: Vec<(i64, i64)> = pulse
+        .technicians
+        .iter()
+        .map(|person| (person.active_jobs_count, person.completed_today_count))
+        .collect();
+    assert_eq!(people, [(0, 1), (1, 1)]);
+    let delivered = pulse.print_pipeline.last().expect("a last stage");
+    assert_eq!(
+        (delivered.stage.as_str(), delivered.count),
+        ("delivered", 1)
+    );
 }
 
 #[test]

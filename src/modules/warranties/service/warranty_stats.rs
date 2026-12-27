@@ -3,13 +3,13 @@
 
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{shop_day, shop_midnight};
+use crate::core::utils::{shop_midnight, shop_today};
 use crate::domain::reports::{ReminderEntry, ReminderKind};
 use crate::domain::warranties::{CLAIM_SLOW_AFTER_DAYS, ClaimStatus, WarrantyStats};
 use crate::modules::warranties::model::{WarrantyClaimDocument, stored_day};
 use crate::modules::warranties::repository::{self, ClaimFilter};
 use crate::modules::{print_jobs, repairs};
-use chrono::{Datelike, Duration, Months, NaiveDate, Utc};
+use chrono::{Datelike, Duration, Months, NaiveDate};
 use pos_calc_core::warranty;
 
 /// Every status a claim can be in before it is resolved.
@@ -78,7 +78,7 @@ async fn open_claims(db: &Db) -> AppResult<Vec<WarrantyClaimDocument>> {
 
 /// The warranty desk at a glance, for the shop-local today.
 pub(crate) async fn stats(db: &Db) -> AppResult<WarrantyStats> {
-    let today = shop_day(Utc::now());
+    let today = shop_today();
     let until = warranty::expiring_soon_until(today);
     let counts = repository::count_in_force(
         db,
@@ -116,7 +116,7 @@ pub(crate) async fn stats(db: &Db) -> AppResult<WarrantyStats> {
 /// One attention-list row per late claim: overdue by the days past its due day, critical after
 /// another week.
 pub(crate) async fn late_claim_reminders(db: &Db) -> AppResult<Vec<ReminderEntry>> {
-    let today = shop_day(Utc::now());
+    let today = shop_today();
     let mut reminders = Vec::new();
     for claim in open_claims(db).await? {
         let Some(late) = lateness(&claim, today)? else {

@@ -69,11 +69,6 @@ pub const INVENTORY_READ: &str = "inventory:read";
 /// Product create/update/delete and stock adjustment. Granted to Admin and
 /// Manager only, so a Staff token can read the catalog but never mutate it.
 pub const INVENTORY_WRITE: &str = "inventory:write";
-/// Reserved for a future finer-grained split of inventory administration.
-/// Deliberately unenforced: category/subcategory management is gated by
-/// `AdminUser` directly (see `modules::inventory::routes`), matching the
-/// `suppliers`/`supplier_products`/`purchases` note below.
-pub const INVENTORY_ADMIN: &str = "inventory:admin";
 /// Customer create/update/delete. Reads require only a valid token, since
 /// all three roles hold this permission anyway.
 pub const CUSTOMERS_WRITE: &str = "customers:write";

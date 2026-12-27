@@ -36,6 +36,7 @@ fn cash(received_cents: i64) -> Value {
 #[tokio::test]
 async fn cash_that_does_not_cover_the_bill_is_refused_and_nothing_is_saved() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     for received in [0, 999] {
         let (status, body) = sell(&ctx, cash(received)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{received}: {body}");
@@ -58,6 +59,7 @@ async fn cash_that_does_not_cover_the_bill_is_refused_and_nothing_is_saved() {
 #[tokio::test]
 async fn enough_cash_is_accepted_and_gives_the_change() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     for (received, change) in [(1000, 0), (1500, 500)] {
         let (status, body) = sell(&ctx, cash(received)).await;
         assert_eq!(status, StatusCode::OK, "{received}: {body}");
@@ -68,6 +70,7 @@ async fn enough_cash_is_accepted_and_gives_the_change() {
 #[tokio::test]
 async fn a_caller_that_names_no_cash_amount_still_sells() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let payment = json!({ "paymentMethod": "cash", "advances": [], "isCredit": false });
     let (status, body) = sell(&ctx, payment).await;
     assert_eq!(status, StatusCode::OK, "{body}");

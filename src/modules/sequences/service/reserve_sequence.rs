@@ -5,6 +5,7 @@ use crate::core::id::generate_id;
 use crate::domain::sequences::{ReserveSequenceRequest, SequenceReservationResponse};
 use crate::modules::sequences::model::SequenceBlockDocument;
 use crate::modules::sequences::repository;
+use crate::modules::sequences::series::{Series, series};
 use chrono::{Duration, Utc};
 
 /// Reserves the sequence.
@@ -43,35 +44,16 @@ pub async fn reserve_sequence(
             return finish_reservation(db, name, String::new(), 0, start, end, req.device_id).await;
         }
 
-        let (prefix, padding, counter_name) = match name.to_lowercase().as_str() {
-            "invoice" | "invoices" => ("INV-", 6, name.as_str()),
-            "creditnote" | "creditnotes" | "credit_note" | "credit_notes" => {
-                ("CN-", 6, name.as_str())
-            }
-            "repair" | "repairs" => ("REP-", 6, name.as_str()),
-            "printjob" | "printjobs" | "print_job" | "print_jobs" => ("PRN-", 6, "printjob"),
-            "purchase" | "purchases" => ("PUR-", 6, name.as_str()),
-            "order" | "orders" => ("ORD-", 6, name.as_str()),
-            "session" | "sessions" | "register_session" | "register_sessions" => {
-                ("SES-", 6, "session")
-            }
-            "cash_movement" | "cash_movements" | "cashmovement" | "cashmovements" => {
-                ("CSH-", 6, "cash_movement")
-            }
-            "expense" | "expenses" => ("EXP-", 6, name.as_str()),
-            "income" | "incomes" => ("INC-", 6, name.as_str()),
-            "warranty" => ("WTY-", 6, name.as_str()),
-            "warranty_claim" => ("WCL-", 6, name.as_str()),
-            "advance" | "advances" => ("ADV-", 6, name.as_str()),
-            // Four digits: quotations are rarer than invoices. No year in the
-            // number — the counter is one running sequence.
-            "quotation" | "quotations" => ("QUO-", 4, name.as_str()),
-            _ => {
-                return Err(AppError::validation_with_code(
-                    format!("Unknown sequence name: {name}"),
-                    codes::SEQUENCE_NOT_FOUND,
-                ));
-            }
+        let Some(Series {
+            counter,
+            prefix,
+            padding,
+        }) = series(&name)
+        else {
+            return Err(AppError::validation_with_code(
+                format!("Unknown sequence name: {name}"),
+                codes::SEQUENCE_NOT_FOUND,
+            ));
         };
 
         // A linked desktop device takes single document numbers from the
@@ -94,7 +76,7 @@ pub async fn reserve_sequence(
         }
 
         let (start, end) =
-            repository::reserve_block(db, counter_name, prefix, padding, block_size).await?;
+            repository::reserve_block(db, counter, prefix, padding, block_size).await?;
 
         finish_reservation(
             db,

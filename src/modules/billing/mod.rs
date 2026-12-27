@@ -4,8 +4,8 @@
 //! same shape as `modules::customers`/`modules::suppliers`.
 //!
 //! `service::sale::complete_sale` is the one place a sale is created; it
-//! also calls into `repairs::service::mark_delivered`,
-//! `print_jobs::service::mark_delivered`, `customers::service::
+//! also calls into `repairs::service::mark_billed`,
+//! `print_jobs::service::mark_billed`, `customers::service::
 //! apply_financial_delta`, and `inventory::service::stock::
 //! apply_stock_delta` — see that function's doc comment (D4 in the
 //! migration plan) for why none of those sub-steps can fail the whole

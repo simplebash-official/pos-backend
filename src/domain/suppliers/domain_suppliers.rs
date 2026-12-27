@@ -40,23 +40,11 @@ pub struct CreateSupplierRequest {
     pub notes: Option<String>,
 }
 
-/// Body for `DELETE /suppliers/batch`. Ids that fail to delete (invalid
-/// `ObjectId`, or blocked by the `SUPPLIER_HAS_PURCHASES` guard) are
-/// silently skipped rather than failing the whole request — see
-/// `service::delete_suppliers`.
+/// Body for `DELETE /suppliers/batch`.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct DeleteSuppliersRequest {
     /// List of supplier Mongo hex IDs to delete.
     pub ids: Vec<String>,
-}
-
-/// Response for the batch-delete endpoint — count only, since the caller
-/// already knows which ids it asked to delete.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DeleteSuppliersResponse {
-    /// Number of suppliers successfully deleted.
-    pub deleted_count: u64,
 }
 
 /// A supplier as returned to API clients. `id` (the Mongo `ObjectId` as a

@@ -773,14 +773,6 @@ async fn one_time_charges_get_their_own_stream_and_every_report_adds_up() {
         }
     };
 
-    let dashboard = get("/api/reports/dashboard?from=2021-07-10&to=2021-07-10").await;
-    assert_eq!(dashboard["totalRevenueCents"], 4700);
-    assert_eq!(dashboard["totalDiscountsCents"], 400);
-    assert_eq!(dashboard["retailRevenueCents"], 1000);
-    assert_eq!(dashboard["repairRevenueCents"], 2500);
-    assert_eq!(dashboard["printRevenueCents"], 600);
-    assert_eq!(dashboard["chargeRevenueCents"], 1000);
-
     let daily = get("/api/reports/daily-sales?date=2021-07-10").await;
     assert_eq!(daily["totalSalesCents"], 4700);
     assert_eq!(daily["totalChargeRevenueCents"], 1000);
@@ -804,6 +796,11 @@ async fn one_time_charges_get_their_own_stream_and_every_report_adds_up() {
     let summary =
         get("/api/reports/analytics/summary?preset=custom&from=2021-07-10&to=2021-07-10").await;
     let current = &summary["current"];
+    assert_eq!(current["totalRevenueCents"], 4700);
+    assert_eq!(current["discountCents"], 400);
+    assert_eq!(current["retailRevenueCents"], 1000);
+    assert_eq!(current["repairRevenueCents"], 2500);
+    assert_eq!(current["printRevenueCents"], 600);
     assert_eq!(current["chargeRevenueCents"], 1000);
     assert_eq!(
         current["retailCogsCents"], 600,
@@ -836,8 +833,4 @@ async fn one_time_charges_get_their_own_stream_and_every_report_adds_up() {
     assert_eq!(series["totals"]["revenueCents"], 4700);
     // 4700 billed less the costs 600 + 1500 + 200.
     assert_eq!(series["totals"]["grossProfitCents"], 2400);
-
-    let month = get("/api/reports/monthly-profit?month=2021-07").await;
-    assert_eq!(month["chargeRevenueCents"], 1000);
-    assert_eq!(month["totalRevenueCents"], 4700);
 }

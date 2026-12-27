@@ -2,6 +2,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Helper to build standardized cache keys.
 #[must_use]
@@ -40,6 +41,8 @@ pub struct CachedValue {
 /// An in-memory cache of report results with a lifetime and invalidation tags per entry.
 pub struct ReportsCache {
     pub(super) entries: RwLock<HashMap<String, CacheEntry>>,
+    /// Counts the clearings; changes only while `entries` is locked for writing.
+    clearings: AtomicU64,
 }
 
 impl ReportsCache {
@@ -48,6 +51,7 @@ impl ReportsCache {
     pub fn new() -> Self {
         Self {
             entries: RwLock::new(HashMap::new()),
+            clearings: AtomicU64::new(0),
         }
     }
 
@@ -68,8 +72,14 @@ impl ReportsCache {
         None
     }
 
-    /// Store a computed value in the cache with a specified TTL and invalidation tags.
-    pub fn set(&self, key: String, value: Value, ttl: Duration, tags: Vec<String>) {
+    /// How often the cache has been cleared. Read before computing a value and given to `set`.
+    pub fn clearings(&self) -> u64 {
+        self.clearings.load(Ordering::SeqCst)
+    }
+
+    /// Store a computed value in the cache with a specified TTL and invalidation tags. A value
+    /// computed before the last clearing (`clearings`) may be out of date and is not kept.
+    pub fn set(&self, key: String, value: Value, ttl: Duration, tags: Vec<String>, clearings: u64) {
         let now = Utc::now();
         let entry = CacheEntry {
             value,
@@ -78,7 +88,9 @@ impl ReportsCache {
             tags,
         };
 
-        if let Ok(mut write) = self.entries.write() {
+        if let Ok(mut write) = self.entries.write()
+            && self.clearings() == clearings
+        {
             // Prune expired entries periodically if map grows large (> 2,000 keys)
             if write.len() > 2_000 {
                 write.retain(|_, v| v.expires_at > now);
@@ -87,10 +99,11 @@ impl ReportsCache {
         }
     }
 
-    /// Invalidate all entries tagged with a specific tag (e.g. "active", "invoices", "repairs").
+    /// Invalidate all entries tagged with a specific tag (e.g. "sales").
     pub fn invalidate_tag(&self, target_tag: &str) -> usize {
         let mut count = 0;
         if let Ok(mut write) = self.entries.write() {
+            self.clearings.fetch_add(1, Ordering::SeqCst);
             write.retain(|_, v| {
                 if v.tags.iter().any(|t| t == target_tag) {
                     count += 1;
@@ -103,11 +116,12 @@ impl ReportsCache {
         count
     }
 
-    /// Invalidate entries carrying ALL of `required` tags (e.g. `active` plus a
+    /// Invalidate entries carrying ALL of `required` tags (e.g. `sales` plus a
     /// tenant tag, so one tenant's write never evicts another tenant's cache).
     pub fn invalidate_matching(&self, required: &[&str]) -> usize {
         let mut count = 0;
         if let Ok(mut write) = self.entries.write() {
+            self.clearings.fetch_add(1, Ordering::SeqCst);
             write.retain(|_, v| {
                 if required.iter().all(|r| v.tags.iter().any(|t| t == r)) {
                     count += 1;
@@ -123,6 +137,7 @@ impl ReportsCache {
     /// Invalidate all cached entries.
     pub fn invalidate_all(&self) -> usize {
         if let Ok(mut write) = self.entries.write() {
+            self.clearings.fetch_add(1, Ordering::SeqCst);
             let count = write.len();
             write.clear();
             count

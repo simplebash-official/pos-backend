@@ -2,7 +2,7 @@
 
 use axum::http::StatusCode;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 
 use serde_json::{Value, json};
 use simplebash_pos_backend::core::constants::roles;
@@ -26,7 +26,7 @@ fn full_access_token(config: &simplebash_pos_backend::core::config::Config) -> S
 
 /// `days` from today, formatted YYYY-MM-DD.
 fn date_offset(days: i64) -> String {
-    (Utc::now().date_naive() + Duration::days(days))
+    (simplebash_pos_backend::core::utils::shop_today() + Duration::days(days))
         .format("%Y-%m-%d")
         .to_string()
 }
@@ -72,7 +72,7 @@ async fn seed_credit_sale(
             "payment": {
                 "paymentMethod": "credit",
                 "advances": [], "isCredit": true,
-                "amountReceivedCents": deposit_cents,
+                "amountReceivedCents": deposit_cents, "depositMethod": "cash",
                 "dueDate": due_date,
             },
             "shopProfileSnapshot": { "tradingName": "Reminder Shop" },
@@ -400,6 +400,7 @@ async fn reminders_supports_pagination_with_page_and_limit() {
 #[tokio::test]
 async fn reminders_exclude_paid_and_delivered_records() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = full_access_token(&app.config);
     let customer_key = seed_reminder_customer(&app, &token, "400004").await;
     let invoice_key =

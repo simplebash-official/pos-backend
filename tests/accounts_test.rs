@@ -166,13 +166,14 @@ async fn scenario(app: &common::TestApp) {
     .await;
     assert_eq!(status, StatusCode::OK);
 
+    let company = common::save_vendor(&app.router, &manager, "Utility Co").await;
     // Bank: an expense and an income, a deposit from the drawer and a withdrawal back to it.
     let (status, body) = send(
         app,
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "payeeKey": company,
             "amountCents": 120_000, "paidFrom": "bank"
         })),
         &manager,
@@ -245,7 +246,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"),
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"), "payeeKey": company,
             "amountCents": 20_000, "paidFrom": "card"
         })),
         &manager,
@@ -259,8 +260,8 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
-            "amountCents": 7_000, "paidFrom": "cash"
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "payeeKey": company,
+            "amountCents": 7_000, "paidFrom": "cash", "confirmDuplicate": true
         })),
         &manager,
     )

@@ -69,8 +69,9 @@ pub struct PaymentRecord {
     pub id: String,
     /// Unique business key of the payment (e.g. pay_...).
     pub key: String,
-    /// Key of the invoice this payment was credited towards.
-    pub invoice_key: String,
+    /// Key of the invoice this payment was credited towards; a refund with no receipt has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invoice_key: Option<String>,
     /// Payment amount in cents. Negative for a credit-note cash refund.
     pub amount_cents: i64,
     /// Payment method used ("cash", "card", "online").
@@ -98,6 +99,10 @@ pub struct PaymentRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub advance_key: Option<String>,
 }
+
+/// The ways real money changes hands on a bill. `credit`, `split` and `advance` describe how a
+/// bill was settled, never a payment.
+pub const MONEY_METHODS: [&str; 3] = ["cash", "card", "online"];
 
 /// Request body for recording an additional payment against an existing invoice.
 #[derive(Debug, Clone, Deserialize, ToSchema)]

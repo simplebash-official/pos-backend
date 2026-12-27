@@ -11,6 +11,7 @@ use simplebash_pos_backend::domain::cash_categories::category_key;
 use simplebash_pos_backend::domain::sessions::CashMovementType;
 use simplebash_pos_backend::modules::cash_categories;
 
+use crate::common;
 use crate::helpers::{SqliteTestContext, admin_token, create, send_authed, setup_sqlite_app};
 
 /// A fresh shop with the system categories every cost is filed under.
@@ -45,6 +46,7 @@ async fn cash_expenses_are_paid_without_moving_any_account() {
     let ctx = shop().await;
     let token = admin_token(&ctx.config);
     let electricity = category_key(CashMovementType::RentAndBills, "Electricity");
+    let power = common::save_vendor(&ctx.router, &token, "CEB").await;
 
     for kind in ["bank", "card", "online"] {
         let (status, body) = send_authed(
@@ -66,6 +68,7 @@ async fn cash_expenses_are_paid_without_moving_any_account() {
         "/api/expenses",
         json!({
             "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity,
+            "payeeKey": power, "confirmDuplicate": true,
             "amountCents": 450_000, "paidFrom": "cash"
         }),
     )
@@ -88,6 +91,7 @@ async fn cash_expenses_are_paid_without_moving_any_account() {
         "/api/expenses",
         json!({
             "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity,
+            "payeeKey": power, "confirmDuplicate": true,
             "amountCents": 100_000, "paidFrom": "unpaid"
         }),
     )
@@ -98,7 +102,7 @@ async fn cash_expenses_are_paid_without_moving_any_account() {
         .expect("the key is a string")
         .to_string();
     let payments = format!("/api/expenses/{bill}/payments");
-    let pay = |amount: i64, from: &str| json!({ "amountCents": amount, "paidFrom": from, "paidOn": today() });
+    let pay = |amount: i64, from: &str| json!({ "amountCents": amount, "paidFrom": from, "paidOn": today(), "confirmDuplicate": true });
     let (status, body) = post(&ctx, &token, &payments, pay(40_000, "cash")).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["data"]["expense"]["status"], "part_paid");
@@ -120,6 +124,7 @@ async fn cash_expenses_are_paid_without_moving_any_account() {
         "/api/expenses",
         json!({
             "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity,
+            "payeeKey": power, "confirmDuplicate": true,
             "amountCents": 100, "paidFrom": "drawer"
         }),
     )

@@ -5,6 +5,7 @@ mod recurring_expenses_service;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use recurring_expenses_service::MonthPayment;
 #[cfg(test)]
 use recurring_expenses_service::check_payee;
 #[cfg(test)]
@@ -20,6 +21,7 @@ use recurring_expenses_service::parse_month;
 pub use recurring_expenses_service::period_status;
 #[cfg(test)]
 use recurring_expenses_service::previous_month;
+pub(crate) use recurring_expenses_service::refuse_paid_month;
 #[cfg(test)]
 use recurring_expenses_service::status_for;
 pub use recurring_expenses_service::update_template;

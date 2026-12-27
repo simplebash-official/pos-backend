@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Days, NaiveDate, Utc};
+use chrono::{Days, NaiveDate};
 
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{shop_day, shop_midnight};
+use crate::core::utils::{shop_midnight, shop_today};
 use crate::domain::reports::{DashboardDayResponse, DaySales};
 use crate::modules::reports::repository;
 use crate::modules::settings;
@@ -27,7 +27,7 @@ const HISTORY_DAYS: u64 = 28;
 const TREND_DAYS: u64 = 7;
 
 pub(crate) async fn get_dashboard_day(db: &Db) -> AppResult<DashboardDayResponse> {
-    let today = shop_day(Utc::now());
+    let today = shop_today();
     let first = days_before(today, HISTORY_DAYS);
     let after_today = today
         .checked_add_days(Days::new(1))

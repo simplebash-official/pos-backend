@@ -4,6 +4,7 @@
 //! (business rules) -> routes (HTTP). `repository`/`service` are private so
 //! nothing outside this module tree can reach past `routes`.
 
+pub mod migration;
 pub mod model;
 mod repository;
 pub mod routes;

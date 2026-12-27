@@ -8,6 +8,7 @@ use crate::domain::system::{
     SetupStatusResponse, SetupSystemRequest, SetupSystemResponse, SystemInstallation,
 };
 use crate::domain::users::Role;
+use crate::modules::auth::routes::{extract_ip_address, extract_user_agent};
 use crate::modules::system::service;
 use crate::modules::users::service as users_service;
 use axum::Json;
@@ -158,7 +159,14 @@ pub(super) async fn perform_setup(
         ));
     }
 
-    let result = service::perform_setup(&state.db, &state.config, body).await?;
+    let result = service::perform_setup(
+        &state.db,
+        &state.config,
+        body,
+        extract_ip_address(&headers),
+        extract_user_agent(&headers),
+    )
+    .await?;
     Ok(Json(ApiResponse::success(
         result,
         "System setup completed successfully",

@@ -1,33 +1,17 @@
 use crate::clients::db::Db;
-use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::core::error::AppResult;
-use crate::modules::barcode::model::BarcodeCounterDocument;
-use mongodb::bson::doc;
-use mongodb::options::ReturnDocument;
+use crate::modules::sequences::bump_counter;
+use mongodb::bson::Document;
 
-pub(super) fn barcode_counters(db: &TenantDatabase) -> ScopedCollection<BarcodeCounterDocument> {
-    db.collection("barcode_counters")
-}
+/// The Mongo collection of the counters: one document per namespace (e.g. "product").
+const BARCODE_COUNTERS: &str = "barcode_counters";
 
 /// Atomically increments and returns the next sequence number for
-/// `namespace`, creating the counter starting at 1 if it doesn't exist yet
-/// — the same `$inc` + `upsert` pattern as `inventory::repository::sku_counter::next_sequence`,
-/// safe under concurrent generation requests without a uniqueness-retry loop.
+/// `namespace`, creating the counter starting at 1 if it doesn't exist yet.
 pub(crate) async fn next_sequence(db: &Db, namespace: &str) -> AppResult<i64> {
     match db {
         Db::Mongo(db) => {
-            let updated = barcode_counters(db)
-                .find_one_and_update(
-                    doc! { "_id": crate::modules::sequences::counter_id(db, namespace) },
-                    doc! { "$inc": { "seq": 1i64 } },
-                )
-                .upsert(true)
-                .return_document(ReturnDocument::After)
-                .await?;
-
-            Ok(updated
-                .expect("upsert guarantees find_one_and_update returns a document")
-                .seq)
+            bump_counter(db, BARCODE_COUNTERS, namespace, "seq", 1, Document::new()).await
         }
         Db::Sqlite(pool) => {
             let row: (i64,) = sqlx::query_as(
@@ -59,18 +43,15 @@ pub(crate) async fn reserve_block(
 ) -> AppResult<(i64, i64)> {
     match db {
         Db::Mongo(db) => {
-            let updated = barcode_counters(db)
-                .find_one_and_update(
-                    doc! { "_id": crate::modules::sequences::counter_id(db, namespace) },
-                    doc! { "$inc": { "seq": block_size } },
-                )
-                .upsert(true)
-                .return_document(ReturnDocument::After)
-                .await?;
-
-            let seq = updated
-                .expect("upsert guarantees find_one_and_update returns a document")
-                .seq;
+            let seq = bump_counter(
+                db,
+                BARCODE_COUNTERS,
+                namespace,
+                "seq",
+                block_size,
+                Document::new(),
+            )
+            .await?;
             Ok((seq - block_size + 1, seq))
         }
         Db::Sqlite(pool) => {

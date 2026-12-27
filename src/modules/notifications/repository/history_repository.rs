@@ -2,6 +2,7 @@ use super::notifications_repository::{READS, notification_from_row, notification
 use crate::clients::db::Db;
 use crate::clients::sqlite::bson_to_iso;
 use crate::core::error::{AppError, AppResult};
+use crate::core::utils::build_bson_regex;
 use crate::domain::notifications::{
     HistoryCursor, NotificationCategory, NotificationFilter, ReadState,
 };
@@ -231,10 +232,10 @@ fn mongo_selection(viewer: Viewer<'_>, selection: Selection<'_>) -> Vec<Document
         conditions.push(doc! { "created_at": { "$lt": BsonDateTime::from_chrono(to) } });
     }
     if let Some(search) = &filter.search {
-        let pattern = regex::escape(search);
+        let pattern = build_bson_regex(search);
         conditions.push(doc! { "$or": [
-            { "title": { "$regex": &pattern, "$options": "i" } },
-            { "body": { "$regex": &pattern, "$options": "i" } },
+            { "title": &pattern },
+            { "body": &pattern },
         ] });
     }
     if let Some(after) = selection.after {

@@ -1,5 +1,6 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
+use crate::core::utils::calculate_pagination;
 use crate::core::utils::shop_day;
 use crate::domain::inventory::PaginationMeta;
 use crate::domain::purchases::{
@@ -7,9 +8,10 @@ use crate::domain::purchases::{
 };
 use crate::modules::inventory::service::product as inventory_product;
 use crate::modules::purchases::model::PurchaseDocument;
-use crate::modules::purchases::{charges, repository};
+use crate::modules::purchases::repository;
 use crate::modules::suppliers::service as supplier_service;
 use mongodb::bson::doc;
+use pos_calc_core::receipt::charges;
 use std::collections::HashMap;
 
 /// What was bought from a supplier, as `(YYYY-MM-DD, cents)` per entry: each purchase line's
@@ -43,6 +45,27 @@ pub(crate) async fn count_purchases_for_supplier(db: &Db, supplier_key: &str) ->
     repository::count_purchases_for_supplier(db, supplier_key).await
 }
 
+/// The suppliers of `keys` as purchases show them, by key.
+pub(crate) async fn supplier_summaries(
+    db: &Db,
+    keys: &[String],
+) -> AppResult<HashMap<String, SupplierSummary>> {
+    let suppliers = supplier_service::get_suppliers_by_keys(db, keys).await?;
+    Ok(suppliers
+        .into_iter()
+        .map(|supplier| {
+            let summary = SupplierSummary {
+                id: supplier.id,
+                key: supplier.key.clone(),
+                name: supplier.name,
+                contact_person: supplier.contact_person,
+                primary_phone: supplier.primary_phone,
+            };
+            (supplier.key, summary)
+        })
+        .collect())
+}
+
 /// Attaches the live supplier and product summaries to purchase lines, with the same two batch
 /// lookups for every caller (list, receipt, sync), so a line carries the same display data
 /// however it is delivered. A reference that no longer resolves is left off, never faked.
@@ -63,23 +86,7 @@ pub(crate) async fn enrich_purchases(
         .map(|document| document.product_key.clone())
         .collect();
 
-    let suppliers_by_key: HashMap<String, SupplierSummary> =
-        supplier_service::get_suppliers_by_keys(db, &supplier_keys)
-            .await?
-            .into_iter()
-            .map(|supplier| {
-                (
-                    supplier.key.clone(),
-                    SupplierSummary {
-                        id: supplier.id,
-                        key: supplier.key,
-                        name: supplier.name,
-                        contact_person: supplier.contact_person,
-                        primary_phone: supplier.primary_phone,
-                    },
-                )
-            })
-            .collect();
+    let suppliers_by_key = supplier_summaries(db, &supplier_keys).await?;
     let products_by_key: HashMap<String, ProductSummary> =
         inventory_product::get_products_by_keys(db, &product_keys)
             .await?
@@ -138,9 +145,7 @@ pub async fn list_purchases(db: &Db, query: PurchaseListQuery) -> AppResult<Purc
         filter.insert("product_key", product_key);
     }
 
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(20).clamp(1, 500);
-    let skip = (page - 1) * limit;
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 500);
 
     let (documents, total) =
         repository::list_purchases_paginated(db, filter, skip, limit as i64).await?;

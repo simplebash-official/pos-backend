@@ -63,6 +63,7 @@ fn rows_net(rows: &Value) -> i64 {
 #[tokio::test]
 async fn an_itemised_repair_bills_one_line_with_a_row_per_service() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let customer = customer(&ctx, &token).await;
     let key = create(
@@ -155,6 +156,7 @@ async fn an_itemised_repair_bills_one_line_with_a_row_per_service() {
 #[tokio::test]
 async fn an_itemised_print_job_is_named_by_its_work_and_keeps_quantities() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let customer = customer(&ctx, &token).await;
     let key = create(
@@ -190,6 +192,7 @@ async fn an_itemised_print_job_is_named_by_its_work_and_keeps_quantities() {
 #[tokio::test]
 async fn a_one_line_job_carries_no_rows() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let customer = customer(&ctx, &token).await;
     let key = create(

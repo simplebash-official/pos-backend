@@ -8,7 +8,7 @@ use crate::core::constants::prefixes;
 use crate::core::error::AppError;
 use crate::core::error::AppResult;
 use crate::core::id::generate_id;
-use crate::domain::sequences::ReserveSequenceRequest;
+use crate::core::utils::calculate_pagination;
 use crate::domain::sessions::ActiveSessionsSummaryResponse;
 use crate::domain::sessions::CashMovement;
 use crate::domain::sessions::CashMovementType;
@@ -310,22 +310,7 @@ pub async fn convert_variance(
             )
         })?;
 
-    let reservation = sequences::service::reserve_sequence(
-        db,
-        "cash_movement".to_string(),
-        ReserveSequenceRequest {
-            block_size: Some(1),
-            device_id,
-        },
-    )
-    .await?;
-
-    let movement_number = format!(
-        "{}{:0width$}",
-        reservation.prefix,
-        reservation.start,
-        width = reservation.padding
-    );
+    let movement_number = sequences::service::next_number(db, "cash_movement", device_id).await?;
 
     let now = BsonDateTime::now();
     let movement_doc = CashMovementDocument {
@@ -380,6 +365,11 @@ pub async fn convert_variance(
                 "Register session was modified concurrently; please retry",
             )
         })?;
+    // A closed shift already left its counted float in the drawer; one still being counted has not.
+    if session.status == SessionStatus::Closing {
+        let drawer_key = active_drawer_key(&mut tx, Some(&session), &session.cashier_id).await?;
+        drawer::update_drawer_balance(&mut tx, &drawer_key, -shortage_amount).await?;
+    }
     tx.commit().await?;
 
     Ok(movement::to_movements(db, vec![inserted]).await?.remove(0))
@@ -406,33 +396,24 @@ pub async fn get_active_sessions_summary(db: &Db) -> AppResult<ActiveSessionsSum
     })
 }
 
-/// Returns the active session for `cashier_id` (`ShiftMode::Personal`) or the shop (`ShiftMode::SharedShop`).
-pub async fn get_active_session_for_cashier(
-    db: &Db,
-    cashier_id: &str,
-) -> AppResult<Option<RegisterSession>> {
-    let session = resolve_active_session(db, cashier_id).await?;
-    match session {
-        Some(session) => Ok(Some(present(db, session).await?)),
-        None => Ok(None),
-    }
-}
-
 /// Returns the session.
 pub async fn get_session(db: &Db, key: &str) -> AppResult<RegisterSession> {
-    let session = sessions::find_session_by_id_or_key(db, key)
+    present(db, find_session(db, key).await?).await
+}
+
+/// The stored shift with this key or id; 404 `SESSION_NOT_FOUND` when there is none.
+pub(crate) async fn find_session(db: &Db, key: &str) -> AppResult<RegisterSessionDocument> {
+    sessions::find_session_by_id_or_key(db, key)
         .await?
         .ok_or_else(|| {
             AppError::not_found_with_code("Register session not found", codes::SESSION_NOT_FOUND)
-        })?;
-    present(db, session).await
+        })
 }
 
 /// Lists the sessions.
 pub async fn list_sessions(db: &Db, query: SessionListQuery) -> AppResult<SessionListResponse> {
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(20).min(100);
-    let (docs, total) = sessions::list_sessions(db, &query).await?;
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 100);
+    let (docs, total) = sessions::list_sessions(db, &query, skip, limit).await?;
     let total_pages = total.div_ceil(limit);
 
     let sessions = present_all(db, docs).await?;
@@ -511,22 +492,7 @@ pub async fn open_session(
         approved_by_name = Some(approver.name);
     }
 
-    let reservation = sequences::service::reserve_sequence(
-        db,
-        "session".to_string(),
-        ReserveSequenceRequest {
-            block_size: Some(1),
-            device_id,
-        },
-    )
-    .await?;
-
-    let session_number = format!(
-        "{}{:0width$}",
-        reservation.prefix,
-        reservation.start,
-        width = reservation.padding
-    );
+    let session_number = sequences::service::next_number(db, "session", device_id).await?;
 
     let now = BsonDateTime::now();
     let session_doc = RegisterSessionDocument {

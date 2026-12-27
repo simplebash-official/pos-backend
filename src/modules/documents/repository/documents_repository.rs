@@ -2,6 +2,7 @@ use crate::clients::db::Db;
 use crate::clients::sqlite::{generate_id_hex, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::core::error::AppResult;
+use crate::core::utils::regex_escape;
 use crate::modules::documents::model::GeneratedDocumentDocument;
 use futures_util::TryStreamExt;
 use mongodb::bson::doc;
@@ -78,20 +79,6 @@ pub(crate) async fn list_by_entity_and_variant(
         .map(row_to_document)
         .collect(),
     }
-}
-
-/// Escapes regex metacharacters (the keys are `[a-z0-9-]`, but a regex built
-/// from data is never left unescaped).
-fn regex_escape(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                vec![c]
-            } else {
-                vec!['\\', c]
-            }
-        })
-        .collect()
 }
 
 pub(super) fn generated_documents(

@@ -2,7 +2,7 @@
 //! drawer together.
 
 use crate::clients::db::Db;
-use crate::clients::uow::Tx;
+use crate::clients::uow::{Tx, retry_conflicts};
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
@@ -11,10 +11,11 @@ use crate::domain::advances::{
     ReceiveAdvanceRequest, balance_of,
 };
 use crate::domain::customers::Customer;
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::modules::advances::model::AdvanceDocument;
 use crate::modules::advances::repository;
-use crate::modules::{customers, print_jobs, repairs, sequences, sessions};
+use crate::modules::sessions::model::SessionLedger;
+use crate::modules::sessions::service::till::{self, Till};
+use crate::modules::{customers, print_jobs, repairs, sequences};
 use mongodb::bson::DateTime as BsonDateTime;
 
 const MAX_NOTE_LEN: usize = 200;
@@ -32,7 +33,7 @@ pub(crate) struct Receiver {
 }
 
 /// The method-specific fields after checking, so the insert never re-reads the raw request.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Details {
     card_last4: Option<String>,
     reference: Option<String>,
@@ -40,7 +41,7 @@ struct Details {
 }
 
 /// An advance that passed every check and has its number, ready to be written.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct PreparedAdvance {
     customer_key: String,
     customer_name: String,
@@ -48,9 +49,8 @@ pub(crate) struct PreparedAdvance {
     payment_method: AdvanceMethod,
     details: Details,
     number: String,
-    session_key: Option<String>,
-    /// The drawer the money goes into; set only for cash.
-    drawer_key: Option<String>,
+    /// The shift and drawer the money goes on; none for an online payment between shifts.
+    till: Option<Till>,
     received_by_user_id: String,
     received_by_name: String,
 }
@@ -86,9 +86,13 @@ pub(crate) async fn receive_advance(
         )
         .await?;
 
-        let mut tx = db.begin().await?;
-        let advance = write_advance(&mut tx, prepared, job).await?;
-        tx.commit().await?;
+        let advance = retry_conflicts(|| async {
+            let mut tx = db.begin().await?;
+            let advance = write_advance(&mut tx, prepared.clone(), job.clone()).await?;
+            tx.commit().await?;
+            Ok(advance)
+        })
+        .await?;
         Ok::<_, AppError>(advance)
     })
     .await
@@ -107,21 +111,14 @@ async fn prepare_advance(
         return Err(AppError::validation("The amount must be more than zero"));
     }
     let details = check_details(payment)?;
-    let session =
-        sessions::service::resolve_writable_session(db, session_key, &receiver.user_id).await?;
-    if session.is_none() && payment.payment_method != AdvanceMethod::Online {
-        return Err(AppError::conflict(
-            codes::NO_ACTIVE_SESSION,
-            "Open a register shift before taking cash or a card payment",
-        ));
-    }
-    let drawer_key = match (&session, payment.payment_method) {
-        (Some(shift), AdvanceMethod::Cash) => {
-            Some(sessions::service::active_drawer_key(db, Some(shift), &receiver.user_id).await?)
-        }
-        _ => None,
-    };
-    let number = next_number(db, receiver.device_id).await?;
+    let till = till::open_till(
+        db,
+        session_key,
+        &receiver.user_id,
+        payment.payment_method != AdvanceMethod::Online,
+    )
+    .await?;
+    let number = sequences::service::next_number(db, "advance", receiver.device_id).await?;
     Ok(PreparedAdvance {
         customer_key: customer.key.clone(),
         customer_name: customer.name.clone(),
@@ -129,8 +126,7 @@ async fn prepare_advance(
         payment_method: payment.payment_method,
         details,
         number,
-        session_key: session.map(|shift| shift.key),
-        drawer_key,
+        till,
         received_by_user_id: receiver.user_id,
         received_by_name: receiver.name,
     })
@@ -157,7 +153,7 @@ pub(crate) async fn write_advance(
         card_last4: prepared.details.card_last4,
         reference: prepared.details.reference,
         note: prepared.details.note,
-        session_key: prepared.session_key.clone(),
+        session_key: prepared.till.as_ref().map(|till| till.session_key.clone()),
         received_by_user_id: prepared.received_by_user_id,
         received_by_name_snapshot: prepared.received_by_name,
         received_at: now,
@@ -168,20 +164,10 @@ pub(crate) async fn write_advance(
     };
 
     let inserted = repository::insert_advance(&mut *tx, document).await?;
-    if let (Some(shift_key), Some(drawer_key)) = (&prepared.session_key, &prepared.drawer_key) {
-        sessions::repository::sessions::increment_session_advances(
-            &mut *tx,
-            shift_key,
-            inserted.amount_cents,
-            0,
-        )
-        .await?;
-        sessions::repository::drawer::update_drawer_balance(
-            &mut *tx,
-            drawer_key,
-            inserted.amount_cents,
-        )
-        .await?;
+    if let Some(till) = &prepared.till {
+        let mut ledger = SessionLedger::default();
+        ledger.record_advance(inserted.payment_method.as_str(), inserted.amount_cents);
+        till.book(tx, &ledger).await?;
     }
 
     let balance = balance_of(inserted.amount_cents, 0, &[]);
@@ -291,23 +277,4 @@ async fn open_job(db: &Db, kind: AdvanceJobKind, key: &str) -> AppResult<Advance
         key: key.to_owned(),
         ticket_number,
     })
-}
-
-/// The next advance number (`ADV-000001`).
-async fn next_number(db: &Db, device_id: Option<String>) -> AppResult<String> {
-    let reservation = sequences::service::reserve_sequence(
-        db,
-        "advance".to_string(),
-        ReserveSequenceRequest {
-            block_size: Some(1),
-            device_id,
-        },
-    )
-    .await?;
-    Ok(format!(
-        "{}{:0width$}",
-        reservation.prefix,
-        reservation.start,
-        width = reservation.padding
-    ))
 }

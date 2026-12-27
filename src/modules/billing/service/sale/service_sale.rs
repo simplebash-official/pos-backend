@@ -1,4 +1,5 @@
 use crate::clients::db::Db;
+use crate::clients::uow::retry_conflicts;
 use crate::core::calculations;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
@@ -7,8 +8,12 @@ use crate::domain::billing::{
 };
 use crate::domain::inventory::{Product, StockMovementType};
 use crate::domain::print_jobs::PrintJobType;
+use crate::modules::billing::model::PaymentDocument;
 use crate::modules::billing::repository;
-use crate::modules::{customers, inventory, print_jobs, repairs, warranties};
+use crate::modules::billing::service::payments::{
+    invoice_changed, reversal_of, save_payment, till_to_reverse,
+};
+use crate::modules::{customers, inventory, print_jobs, quotations, repairs, warranties};
 use mongodb::bson::{DateTime as BsonDateTime, doc};
 use std::collections::HashMap;
 
@@ -52,11 +57,9 @@ pub async fn close_invoice(db: &Db, id_or_key: &str, closed_by: String) -> AppRe
             "updated_at": BsonDateTime::now(),
         };
 
-        let updated = repository::update_invoice_status(db, object_id, set_doc)
+        let updated = repository::update_invoice_status(db, object_id, existing.version, set_doc)
             .await?
-            .ok_or_else(|| {
-                AppError::not_found_with_code("Invoice not found", codes::INVOICE_NOT_FOUND)
-            })?;
+            .ok_or_else(invoice_changed)?;
 
         Ok(updated.into_invoice())
     })
@@ -207,12 +210,12 @@ pub(crate) async fn resolve_sale_item(
             Some(ticket_key) => {
                 let ticket = repairs::service::get_repair(db, ticket_key).await?;
                 if ticket.kind.is_rework() {
-                    return Err(AppError::validation_with_code(
+                    return Err(AppError::conflict(
+                        codes::REPAIR_IS_REWORK,
                         format!(
                             "Repair ticket {} is a free warranty rework; hand it back from the repair screen instead of billing it",
                             ticket.ticket_number
                         ),
-                        codes::REPAIR_IS_REWORK,
                     ));
                 }
                 if let Some(invoice_number) = &ticket.billed_invoice_number {
@@ -523,7 +526,8 @@ pub(crate) async fn resolve_sale_items(
 /// zero-impact "Cancelled" status in this codebase. A repair or print job on
 /// the invoice can be billed again: its billing mark is removed, a handed-back
 /// job is ready for pickup again, and the parts the invoice took return to
-/// stock. Refuses to run at all if any payment beyond the original sale-time
+/// stock. The money the customer paid is handed back out of the shift and the
+/// drawer, so cash needs an open shift. Refuses to run at all if any payment beyond the original sale-time
 /// one has been recorded (reversing partial credit repayments is out of scope
 /// for this version).
 pub async fn void_invoice(
@@ -575,8 +579,8 @@ pub async fn void_invoice(
         // The advances the bill used are one payment row each, and a bill they paid in full has
         // no other payment. Voiding gives those advances back (they are counted from bills that
         // are not voided) and pays no cash out for them.
-        let advance_rows = repository::list_payments_for_invoice(db, &existing.key)
-            .await?
+        let payments = repository::list_payments_for_invoice(db, &existing.key).await?;
+        let advance_rows = payments
             .iter()
             .filter(|payment| payment.advance_key.is_some())
             .count();
@@ -593,17 +597,53 @@ pub async fn void_invoice(
             } else {
                 1
             };
-        let payment_count = repository::count_payments_for_invoice(db, &existing.key).await?;
-        if payment_count as usize > expected_payment_count {
+        if payments.len() > expected_payment_count {
             return Err(AppError::conflict(
                 codes::INVOICE_HAS_PAYMENTS_CANNOT_VOID,
                 "This invoice has payments recorded beyond the original sale and cannot be voided automatically",
             ));
         }
 
-        let object_id = existing
-            .id
-            .expect("persisted invoice document must have an _id");
+        // The customer gets back what they paid, the way they paid it. Money from an advance goes
+        // back to the advance instead.
+        let paid: Vec<PaymentDocument> = payments
+            .into_iter()
+            .filter(|payment| payment.advance_key.is_none())
+            .collect();
+        let till = till_to_reverse(db, &paid, &voided_by).await?;
+        let now = BsonDateTime::now();
+        let updated = retry_conflicts(|| async {
+let mut tx = db.begin().await?;
+        let updated = repository::update_invoice_status(
+            &mut tx,
+            existing
+                .id
+                .expect("persisted invoice document must have an _id"),
+            existing.version,
+            doc! {
+                "status": InvoiceStatus::Voided.as_str(),
+                "voided_at": now,
+                "voided_by": &voided_by,
+                "voided_reason": &body.reason,
+                "updated_at": now,
+            },
+        )
+        .await?
+        .ok_or_else(invoice_changed)?;
+        for payment in &paid {
+            let reversal = reversal_of(
+                payment,
+                till.as_ref(),
+                format!("Void of invoice {}", existing.invoice_number),
+                &voided_by,
+                &voided_by_name,
+            );
+            save_payment(&mut tx, till.as_ref(), reversal).await?;
+        }
+tx.commit().await?;
+Ok(updated)
+})
+.await?;
         let mut warnings: Vec<String> = Vec::new();
 
         for item in &existing.items {
@@ -677,8 +717,15 @@ pub async fn void_invoice(
             .any(|item| matches!(item.source_type.as_str(), "repair" | "print"))
             && let Err(err) = inventory::service::job_parts::return_job_parts(
                 db,
-                &existing.key,
-                &existing.invoice_number,
+                inventory::service::job_parts::PartsReturn {
+                    reference: &existing.key,
+                    taken_as: &[
+                        StockMovementType::RepairPartConsumption,
+                        StockMovementType::PrintPartConsumption,
+                    ],
+                    returned_as: StockMovementType::InvoiceVoidReversal,
+                    note: &format!("Void of invoice {}", existing.invoice_number),
+                },
             )
             .await
         {
@@ -702,12 +749,16 @@ pub async fn void_invoice(
             warnings.push(format!("The invoice's warranties could not be cancelled: {err}"));
         }
 
+        if let Err(err) = quotations::service::reopen_for_voided_sale(db, &existing.key).await {
+            warnings.push(format!(
+                "The quotation this sale was made from could not be opened again: {err}"
+            ));
+        }
+
         if let Some(customer_key) = &existing.customer_key {
             // Only the amount that actually landed on the customer's account
             // (total minus any checkout deposit) was ever added to their owed
-            // balance, so only that much is reversed. The deposit payment row
-            // itself is left in place (same as a voided cash sale keeps its
-            // sale-time payment row).
+            // balance, so only that much is reversed.
             let balance_delta = if existing.is_credit {
                 -(existing.total_cents
                     - existing.advance_cents
@@ -726,20 +777,6 @@ pub async fn void_invoice(
                 warnings.push(format!("Customer financials could not be reversed: {err}"));
             }
         }
-
-        let set_doc = doc! {
-            "status": InvoiceStatus::Voided.as_str(),
-            "voided_at": BsonDateTime::now(),
-            "voided_by": &voided_by,
-            "voided_reason": &body.reason,
-            "updated_at": BsonDateTime::now(),
-        };
-
-        let updated = repository::update_invoice_status(db, object_id, set_doc)
-            .await?
-            .ok_or_else(|| {
-                AppError::not_found_with_code("Invoice not found", codes::INVOICE_NOT_FOUND)
-            })?;
 
         Ok((updated.into_invoice(), warnings))
     })

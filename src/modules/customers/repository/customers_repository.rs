@@ -1,4 +1,5 @@
 use crate::clients::db::Db;
+use crate::clients::mongo::i64_from_facet_branch;
 use crate::clients::sqlite::search_regex;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
@@ -72,23 +73,6 @@ pub(crate) async fn adjust_customer_financials(
             Ok(Some(cust))
         }
     }
-}
-
-/// A scalar `i64` pushed by a `$group` facet branch (`[{ "_id": null, field: N }]`). An empty
-/// branch means nothing matched, so zero; a missing branch or non-integer field is an error.
-fn i64_from_facet_branch(result: &Document, branch: &str, field: &str) -> AppResult<i64> {
-    let rows = result
-        .get_array(branch)
-        .map_err(|err| AppError::internal(format!("facet branch `{branch}` is missing: {err}")))?;
-    let Some(first) = rows.first() else {
-        return Ok(0);
-    };
-    let doc = first.as_document().ok_or_else(|| {
-        AppError::internal(format!("facet branch `{branch}` row is not a document"))
-    })?;
-    doc.get_i64(field)
-        .or_else(|_| doc.get_i32(field).map(i64::from))
-        .map_err(|err| AppError::internal(format!("facet field `{field}` is invalid: {err}")))
 }
 
 pub(crate) async fn aggregate_stats(db: &Db) -> AppResult<StatsAggregateResult> {
@@ -347,43 +331,6 @@ pub(crate) async fn find_customer_by_key(
             .fetch_optional(pool)
             .await?;
             row.map(CustomerSqliteRow::into_document).transpose()
-        }
-    }
-}
-
-#[allow(dead_code)]
-pub(crate) async fn find_customers_by_keys(
-    db: &Db,
-    keys: &[String],
-) -> AppResult<Vec<CustomerDocument>> {
-    if keys.is_empty() {
-        return Ok(Vec::new());
-    }
-    match db {
-        Db::Mongo(db) => {
-            let mut cursor = customers(db)
-                .find(doc! { "key": { "$in": keys }, "deleted_at": { "$exists": false } })
-                .await?;
-
-            let mut items = Vec::new();
-            while let Some(document) = cursor.try_next().await? {
-                items.push(document);
-            }
-            Ok(items)
-        }
-        Db::Sqlite(pool) => {
-            let placeholders = keys.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-            let sql = format!(
-                "SELECT * FROM customers WHERE key IN ({placeholders}) AND deleted_at IS NULL"
-            );
-            let mut query = sqlx::query_as::<_, CustomerSqliteRow>(&sql);
-            for key in keys {
-                query = query.bind(key);
-            }
-            let rows = query.fetch_all(pool).await?;
-            rows.into_iter()
-                .map(CustomerSqliteRow::into_document)
-                .collect::<AppResult<Vec<_>>>()
         }
     }
 }

@@ -3,7 +3,7 @@ use crate::core::error::{AppError, AppResult};
 use crate::domain::system::SystemInstallation;
 use chrono::Utc;
 use mongodb::bson::{Document, doc};
-use sqlx::Row;
+use sqlx::{Row, SqliteConnection};
 
 /// Marks the installation setup as completed with the chosen sample data flag.
 pub(crate) async fn complete_installation(
@@ -77,31 +77,39 @@ pub(crate) async fn count_users(db: &Db) -> AppResult<i64> {
     }
 }
 
+/// Adds the installation row of this computer's own database.
+pub(crate) async fn insert_installation(
+    conn: &mut SqliteConnection,
+    record: &SystemInstallation,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO system_installations \
+         (key, id, installation_id, app_version, platform, installed_at, setup_completed, setup_completed_at, sample_data_loaded, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )
+    .bind(&record.key)
+    .bind(&record.id)
+    .bind(&record.installation_id)
+    .bind(&record.app_version)
+    .bind(&record.platform)
+    .bind(&record.installed_at)
+    .bind(if record.setup_completed { 1i64 } else { 0i64 })
+    .bind(&record.setup_completed_at)
+    .bind(if record.sample_data_loaded { 1i64 } else { 0i64 })
+    .bind(&record.created_at)
+    .bind(&record.updated_at)
+    .execute(conn)
+    .await
+    .map_err(|e| AppError::internal(format!("Failed to record system installation: {e}")))?;
+    Ok(())
+}
+
 /// Creates a new system installation record.
 pub(crate) async fn create_installation(db: &Db, record: &SystemInstallation) -> AppResult<()> {
     match db {
         Db::Sqlite(pool) => {
-            sqlx::query(
-                "INSERT INTO system_installations \
-                 (key, id, installation_id, app_version, platform, installed_at, setup_completed, setup_completed_at, sample_data_loaded, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            )
-            .bind(&record.key)
-            .bind(&record.id)
-            .bind(&record.installation_id)
-            .bind(&record.app_version)
-            .bind(&record.platform)
-            .bind(&record.installed_at)
-            .bind(if record.setup_completed { 1i64 } else { 0i64 })
-            .bind(&record.setup_completed_at)
-            .bind(if record.sample_data_loaded { 1i64 } else { 0i64 })
-            .bind(&record.created_at)
-            .bind(&record.updated_at)
-            .execute(pool)
-            .await
-            .map_err(|e| AppError::internal(format!("Failed to record system installation: {e}")))?;
-
-            Ok(())
+            let mut conn = pool.acquire().await?;
+            insert_installation(&mut conn, record).await
         }
         Db::Mongo(mongo) => {
             let collection = mongo.collection::<Document>("system_installations");

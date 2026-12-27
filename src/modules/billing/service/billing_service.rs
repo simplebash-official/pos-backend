@@ -1,10 +1,12 @@
 use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today_range};
+use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today, shop_today_range};
 use crate::domain::billing::{BillingStats, Invoice, InvoiceListQuery, InvoiceListResponse};
-use crate::modules::billing::model::InvoiceDocument;
+use crate::modules::billing::model::{InvoiceDocument, OpenCreditBill};
 use crate::modules::billing::repository;
+use crate::modules::billing::service::credit_notes::EXCHANGE_DIFFERENCE_PREFIX;
+use crate::modules::sessions::model::CREDIT_NOTE_REVERSAL_PREFIX;
 use mongodb::bson::{DateTime as BsonDateTime, Document, doc};
 
 /// Computes the 4 dashboard KPI cards for the Sales & Invoices History
@@ -12,6 +14,7 @@ use mongodb::bson::{DateTime as BsonDateTime, Document, doc};
 pub async fn get_billing_stats(db: &Db) -> AppResult<BillingStats> {
     let (today_start, today_end) = shop_today_range();
     let agg = repository::aggregate_stats(db, today_start, today_end).await?;
+    let owed = open_credit_bills(db).await?;
 
     let avg_basket_cents = if agg.today_invoice_count > 0 {
         (agg.today_sales_cents as f64 / agg.today_invoice_count as f64).round() as i64
@@ -22,9 +25,15 @@ pub async fn get_billing_stats(db: &Db) -> AppResult<BillingStats> {
     Ok(BillingStats {
         today_sales_cents: agg.today_sales_cents,
         today_invoice_count: agg.today_invoice_count,
-        outstanding_credit_cents: agg.outstanding_credit_cents,
+        outstanding_credit_cents: owed.iter().map(|bill| bill.balance_due_cents).sum(),
         avg_basket_cents,
     })
+}
+
+/// Every bill sold on credit that still has something to pay, newest first. The one source of
+/// what customers owe: every total, overdue, aging and reminder figure is folded from it.
+pub(crate) async fn open_credit_bills(db: &Db) -> AppResult<Vec<OpenCreditBill>> {
+    repository::list_open_credit_bills(db).await
 }
 
 /// Returns the invoice.
@@ -38,16 +47,18 @@ pub async fn get_invoice(db: &Db, id_or_key: &str) -> AppResult<Invoice> {
 }
 
 /// What each of these sessions took against bills already made. Sessions that took none are
-/// absent. Credit note rows are left out, as they are from the session's own sales counters.
+/// absent. Rows a credit note wrote are left out: paying more for an exchange is a new sale.
 pub(crate) async fn session_repayments(
     db: &Db,
     session_keys: &[String],
 ) -> AppResult<std::collections::HashMap<String, i64>> {
-    use crate::modules::sync::derived_session;
-
     let mut totals = std::collections::HashMap::new();
     for payment in repository::later_payments(db, session_keys).await? {
-        if !derived_session::is_credit_note_payment(payment.notes.as_deref()) {
+        let by_credit_note = payment.notes.as_deref().is_some_and(|notes| {
+            notes.starts_with(CREDIT_NOTE_REVERSAL_PREFIX)
+                || notes.starts_with(EXCHANGE_DIFFERENCE_PREFIX)
+        });
+        if !by_credit_note {
             *totals.entry(payment.session_key).or_insert(0) += payment.amount_cents;
         }
     }
@@ -127,7 +138,13 @@ pub async fn list_invoices(db: &Db, query: InvoiceListQuery) -> AppResult<Invoic
         and_clauses.push(doc! { "$or": or_clauses });
     }
     if let Some(status) = query.status.filter(|s| !s.trim().is_empty()) {
-        and_clauses.push(doc! { "status": status.trim() });
+        and_clauses.push(match status.trim() {
+            "overdue" => doc! {
+                "$or": [ { "status": "pending" }, { "status": "partially_paid" } ],
+                "due_date": { "$lt": shop_today().to_string() },
+            },
+            status => doc! { "status": status },
+        });
     }
     if let Some(customer_key) = query.customer_key.filter(|s| !s.trim().is_empty()) {
         and_clauses.push(doc! { "customer_key": customer_key.trim() });

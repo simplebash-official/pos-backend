@@ -309,7 +309,7 @@ pub(super) async fn return_to_customer(
         (status = 400, description = "The customer has no name or phone for a repair job", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
-        (status = 404, description = "Claim not found", body = ErrorResponse),
+        (status = 404, description = "Claim, warranty or original job not found", body = ErrorResponse),
         (status = 409, description = "Not allowed from where the claim is, changed by someone else meanwhile, or about print work", body = ErrorResponse),
     )
 )]

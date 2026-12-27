@@ -5,11 +5,11 @@ use crate::core::middleware::auth::{AdminUser, CurrentUser};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::core::utils::{module_status_response, parse_object_id as parse_mongo_id};
 use crate::domain::ModuleStatusResponse;
+use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::inventory::{
     AddSubcategoryRequest, CategoriesResponse, CategoryInfo, CreateCategoryRequest,
-    CreateProductRequest, DeleteProductsRequest, DeleteProductsResponse, InventoryMetrics,
-    InventoryOverviewQuery, InventoryOverviewResponse, LowStockResponse, Product, ProductListQuery,
-    ProductListResponse, ProductSerialListQuery, ProductSerialListResponse,
+    CreateProductRequest, DeleteProductsRequest, InventoryMetrics, LowStockResponse, Product,
+    ProductListQuery, ProductListResponse, ProductSerialListQuery, ProductSerialListResponse,
     RenameSubcategoryRequest, SerialLookup, StockAdjustmentRequest, StockAdjustmentResponse,
     StockBatch, StockBatchListResponse, StockMovementListQuery, StockMovementListResponse,
     StockMovementsResponse, SubcategoriesResponse, UpdateCategoryRequest, UpdateProductRequest,
@@ -121,19 +121,24 @@ pub(super) async fn create_category(
         (status = 201, description = "Product created", body = ApiResponse<Product>),
         (status = 400, description = "Validation error", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
-        (status = 403, description = "Permission denied", body = ErrorResponse),
+        (status = 403, description = "Permission denied, or supplier rows from someone who is not an Admin", body = ErrorResponse),
         (status = 409, description = "SKU already exists", body = ErrorResponse),
     )
 )]
 pub(super) async fn create_product(
     user: CurrentUser,
     State(state): State<AppState>,
+    device_id: crate::core::middleware::sync_headers::DeviceId,
     Json(body): Json<CreateProductRequest>,
 ) -> AppResult<(StatusCode, Json<ApiResponse<Product>>)> {
     user.require_permission(perm::INVENTORY_WRITE)?;
+    // Supplier rows become supplier links and receipts, which only an Admin may record.
+    if !body.suppliers.is_empty() {
+        user.require_admin()?;
+    }
     let product = product_for(
         &user,
-        service::product::create_product(&state.db, body).await?,
+        service::product::create_product(&state.db, body, device_id.0).await?,
     );
 
     Ok((
@@ -202,7 +207,7 @@ pub(super) async fn delete_product(
 #[utoipa::path(delete, path = "/products", tag = modules::INVENTORY, request_body = DeleteProductsRequest,
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Products deleted", body = ApiResponse<DeleteProductsResponse>),
+        (status = 200, description = "Products deleted", body = ApiResponse<BulkDeleteResponse>),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
     )
@@ -210,15 +215,13 @@ pub(super) async fn delete_product(
 pub(super) async fn delete_products(
     user: CurrentUser,
     State(state): State<AppState>,
+    device_id: crate::core::middleware::sync_headers::DeviceId,
     Json(body): Json<DeleteProductsRequest>,
-) -> AppResult<Json<ApiResponse<DeleteProductsResponse>>> {
+) -> AppResult<Json<ApiResponse<BulkDeleteResponse>>> {
     user.require_permission(perm::INVENTORY_WRITE)?;
-    let deleted_count = service::product::delete_products(&state.db, body.product_ids).await?;
-
-    Ok(Json(ApiResponse::success(
-        DeleteProductsResponse { deleted_count },
-        format!("{deleted_count} products deleted successfully"),
-    )))
+    let done = service::product::delete_products(&state.db, body.product_ids, device_id.0).await?;
+    let message = done.message("products");
+    Ok(Json(ApiResponse::success(done, message)))
 }
 
 #[utoipa::path(post, path = "/products/{id}/barcode", tag = modules::INVENTORY,
@@ -375,36 +378,6 @@ pub(super) async fn get_valid_categories(
     Ok(Json(ApiResponse::success(
         response,
         "Valid categories retrieved successfully",
-    )))
-}
-
-#[utoipa::path(get, path = "/overview", tag = modules::INVENTORY, params(InventoryOverviewQuery),
-    security(("bearerAuth" = [])),
-    responses(
-        (status = 200, description = "Get inventory overview with metrics, category hierarchy, subcategory data tables, search, and filtration", body = ApiResponse<InventoryOverviewResponse>),
-        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
-        (status = 403, description = "Permission denied", body = ErrorResponse),
-    )
-)]
-pub(super) async fn inventory_overview(
-    user: CurrentUser,
-    State(state): State<AppState>,
-    Query(query): Query<InventoryOverviewQuery>,
-) -> AppResult<Json<ApiResponse<InventoryOverviewResponse>>> {
-    user.require_permission(perm::INVENTORY_READ)?;
-    let mut response = service::overview::get_inventory_overview(&state.db, query).await?;
-    for category in &mut response.categories {
-        for subcategory in &mut category.subcategories {
-            subcategory.products = std::mem::take(&mut subcategory.products)
-                .into_iter()
-                .map(|product| product_for(&user, product))
-                .collect();
-        }
-    }
-
-    Ok(Json(ApiResponse::success(
-        response,
-        "Inventory overview retrieved successfully",
     )))
 }
 
@@ -688,7 +661,6 @@ pub fn router() -> OpenApiRouter<AppState> {
         // Module
         .routes(routes!(status))
         // Overview
-        .routes(routes!(inventory_overview))
         // Stats
         .routes(routes!(inventory_stats))
         // Products

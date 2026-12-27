@@ -235,6 +235,7 @@ async fn a_database_from_before_sync_gains_the_sync_columns_and_keeps_its_quotat
 async fn out_of_stock_quotation_creation_replenishment_and_fulfillment() {
     let ctx = setup().await;
     let tok = token(&ctx.config, Role::Admin);
+    common::open_shift_as(&ctx.router, &tok).await;
 
     // 1. Create Category and Subcategory
     let (_, cat) = call(

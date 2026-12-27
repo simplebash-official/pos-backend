@@ -207,7 +207,8 @@ pub(crate) fn batch_not_found(key: &str) -> AppError {
 /// its units arrive through `apply_stock_delta`, so the batch's remaining
 /// quantity, the product total and the ledger agree from the first write —
 /// the same shape every later move has, which is what lets sync rebuild the
-/// remaining quantity from movements alone.
+/// remaining quantity from movements alone. This is the only way units come in, so it is where a
+/// serialized product's units get their serials: one each, or nothing comes in.
 pub(crate) async fn create_batch(
     unit: impl Into<Unit<'_>>,
     batch: NewBatch,
@@ -217,6 +218,17 @@ pub(crate) async fn create_batch(
         return Err(AppError::validation("Quantity must be at least 1"));
     }
     validate_batch_prices(batch.unit_cost_cents, batch.selling_price_cents)?;
+    let product = repository::product::find_product_by_id(&mut unit, batch.product_id)
+        .await?
+        .ok_or_else(|| {
+            AppError::not_found_with_code("Product not found", codes::PRODUCT_NOT_FOUND)
+        })?;
+    super::super::product_serial::require_serial_per_unit(
+        &product.name,
+        product.is_serialized,
+        batch.quantity,
+        &batch.serial_numbers,
+    )?;
 
     let now = BsonDateTime::now();
     let inserted = repository::stock_batch::insert_batch(
@@ -250,6 +262,13 @@ pub(crate) async fn create_batch(
         batch.movement_type,
         batch.reference_id,
         batch.note,
+    )
+    .await?;
+    super::super::product_serial::create_serials(
+        &mut unit,
+        &product.key,
+        &inserted.key,
+        &batch.serial_numbers,
     )
     .await?;
 
@@ -330,7 +349,7 @@ pub(crate) async fn list_batches(db: &Db, product_key: &str) -> AppResult<StockB
 /// how sales, voids, returns and exchanges touch stock. Stops at the first
 /// failure and returns it; callers decide whether that fails the request.
 pub(crate) async fn move_allocations(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     product_key: &str,
     allocations: &[BatchAllocation],
     sign: i64,
@@ -338,7 +357,8 @@ pub(crate) async fn move_allocations(
     reference_id: &str,
     note: &str,
 ) -> AppResult<()> {
-    let product = repository::product::find_product_by_key(db, product_key)
+    let mut unit = unit.into();
+    let product = repository::product::find_product_by_key(&mut unit, product_key)
         .await?
         .ok_or_else(|| {
             AppError::not_found_with_code("Product not found", codes::PRODUCT_NOT_FOUND)
@@ -348,7 +368,7 @@ pub(crate) async fn move_allocations(
         .expect("persisted product document must have an id");
     for allocation in allocations {
         super::super::stock::apply_stock_delta(
-            db,
+            &mut unit,
             product_id,
             Some(&allocation.batch_key),
             sign * allocation.quantity,
@@ -401,7 +421,7 @@ pub(crate) async fn moved_allocations(
 }
 
 /// Everything needed to bring a new batch of units into stock.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct NewBatch {
     /// The product's `_id` (stock movements reference products by it).
     pub product_id: ObjectId,
@@ -417,6 +437,8 @@ pub(crate) struct NewBatch {
     pub movement_type: StockMovementType,
     pub reference_id: Option<String>,
     pub note: Option<String>,
+    /// The serial number of each unit; empty for a product that does not track them.
+    pub serial_numbers: Vec<String>,
 }
 
 /// The batch a no-receipt return at `selling_price_cents` goes back into:

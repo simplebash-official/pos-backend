@@ -13,12 +13,11 @@ use crate::domain::reports::{
     EmployeeCommissionsReportResponse, EngineFeedQuery, EngineFeedResponse,
     EngineInvalidateResponse, HomeActivityResponse, HomeMoversResponse, HomeOverviewQuery,
     HomeOverviewResponse, HomePipelineResponse, HomeTechniciansResponse, HomeUrgentQuery,
-    HomeUrgentResponse, HomeWarrantyResponse, InventoryValuationResponse, MonthlyProfitQuery,
-    MonthlyProfitReportResponse, OutstandingReceivablesQuery, OutstandingReceivablesResponse,
-    ReceivablesAgingQuery, ReceivablesAgingResponse, RefundAnalyticsResponse, RemindersQuery,
-    RemindersResponse, ReportDateRangeQuery, ReportsDashboardResponse, SalesByCategoryQuery,
-    SalesByCategoryResponse, SalesPatternsResponse, TimeSeriesResponse, TopCustomersQuery,
-    TopCustomersResponse, TopProductsQuery, TopProductsResponse,
+    HomeUrgentResponse, HomeWarrantyResponse, InventoryValuationResponse,
+    OutstandingReceivablesQuery, OutstandingReceivablesResponse, ReceivablesAgingQuery,
+    ReceivablesAgingResponse, RefundAnalyticsResponse, RemindersQuery, RemindersResponse,
+    SalesByCategoryQuery, SalesByCategoryResponse, SalesPatternsResponse, TimeSeriesResponse,
+    TopCustomersQuery, TopCustomersResponse, TopProductsQuery, TopProductsResponse,
 };
 use crate::modules::documents;
 use crate::modules::reports::service;
@@ -360,32 +359,6 @@ pub(super) async fn get_daily_sales(
 
 #[utoipa::path(
     get,
-    path = "/dashboard",
-    tag = modules::REPORTS,
-    params(ReportDateRangeQuery),
-    security(("bearerAuth" = [])),
-    responses(
-        (status = 200, description = "Reports & Profit Intelligence executive dashboard overview", body = ApiResponse<ReportsDashboardResponse>),
-        (status = 400, description = "Validation error", body = ErrorResponse),
-        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
-        (status = 403, description = "Permission denied", body = ErrorResponse),
-    )
-)]
-pub(super) async fn get_dashboard_overview(
-    user: CurrentUser,
-    State(state): State<AppState>,
-    Query(query): Query<ReportDateRangeQuery>,
-) -> AppResult<Json<ApiResponse<ReportsDashboardResponse>>> {
-    user.require_permission(perm::REPORTS_VIEW)?;
-    let response = service::get_dashboard_overview(&state.db, query).await?;
-    Ok(Json(ApiResponse::success(
-        response,
-        "Dashboard overview report retrieved successfully",
-    )))
-}
-
-#[utoipa::path(
-    get,
     path = "/dashboard-pulse",
     tag = modules::REPORTS,
     security(("bearerAuth" = [])),
@@ -539,32 +512,6 @@ pub(super) async fn get_inventory_valuation(
 
 #[utoipa::path(
     get,
-    path = "/monthly-profit",
-    tag = modules::REPORTS,
-    params(MonthlyProfitQuery),
-    security(("bearerAuth" = [])),
-    responses(
-        (status = 200, description = "Monthly profit report with revenue, COGS, commissions, and refunds", body = ApiResponse<MonthlyProfitReportResponse>),
-        (status = 400, description = "Validation error", body = ErrorResponse),
-        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
-        (status = 403, description = "Permission denied", body = ErrorResponse),
-    )
-)]
-pub(super) async fn get_monthly_profit(
-    user: CurrentUser,
-    State(state): State<AppState>,
-    Query(query): Query<MonthlyProfitQuery>,
-) -> AppResult<Json<ApiResponse<MonthlyProfitReportResponse>>> {
-    user.require_permission(perm::REPORTS_VIEW)?;
-    let response = service::get_monthly_profit_report(&state.db, query).await?;
-    Ok(Json(ApiResponse::success(
-        response,
-        "Monthly profit report retrieved successfully",
-    )))
-}
-
-#[utoipa::path(
-    get,
     path = "/outstanding",
     tag = modules::REPORTS,
     params(OutstandingReceivablesQuery),
@@ -674,10 +621,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_engine_feed))
         .routes(routes!(invalidate_engine_cache))
         // Executive overview & KPIs
-        .routes(routes!(get_dashboard_overview))
         // Sales & Profit intelligence
         .routes(routes!(get_daily_sales))
-        .routes(routes!(get_monthly_profit))
         // Receivables & Outstanding credit
         .routes(routes!(get_outstanding_receivables))
         .routes(routes!(get_reminders))

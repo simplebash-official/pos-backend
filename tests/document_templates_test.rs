@@ -495,6 +495,7 @@ async fn rows(app: &common::TestApp, invoice_key: &str) -> Vec<Document> {
 #[tokio::test]
 async fn printing_follows_the_shops_design_and_caches_each_design_separately() {
     let app = common::spawn_app_isolated().await;
+    common::open_shift(&app.router, &app.config).await;
     let cashier = token(&app, Role::Staff);
     let admin = token(&app, Role::Admin);
     let invoice = make_sale(&app, &cashier).await;
@@ -559,6 +560,7 @@ async fn printing_follows_the_shops_design_and_caches_each_design_separately() {
 #[tokio::test]
 async fn one_print_can_use_another_design_without_changing_the_shops_choice() {
     let app = common::spawn_app_isolated().await;
+    common::open_shift(&app.router, &app.config).await;
     let cashier = token(&app, Role::Staff);
     let invoice = make_sale(&app, &cashier).await;
 
@@ -618,6 +620,7 @@ async fn one_print_can_use_another_design_without_changing_the_shops_choice() {
 #[tokio::test]
 async fn a_design_that_is_no_longer_offered_blocks_printing_until_the_shop_chooses_again() {
     let app = common::spawn_app_isolated().await;
+    common::open_shift(&app.router, &app.config).await;
     let cashier = token(&app, Role::Staff);
     let admin = token(&app, Role::Admin);
     let invoice = make_sale(&app, &cashier).await;
@@ -670,6 +673,7 @@ async fn a_design_that_is_no_longer_offered_blocks_printing_until_the_shop_choos
 #[tokio::test]
 async fn the_document_endpoints_require_the_design_parameter() {
     let app = common::spawn_app_isolated().await;
+    common::open_shift(&app.router, &app.config).await;
     let cashier = token(&app, Role::Staff);
     let invoice = make_sale(&app, &cashier).await;
     let (status, _) = call(
@@ -700,6 +704,7 @@ async fn design_status(app: &common::TestApp, cashier: &str, invoice: &str, quer
 #[tokio::test]
 async fn reprinting_can_serve_the_original_design_or_the_current_one() {
     let app = common::spawn_app_isolated().await;
+    common::open_shift(&app.router, &app.config).await;
     let cashier = token(&app, Role::Staff);
     let admin = token(&app, Role::Admin);
     let invoice = make_sale(&app, &cashier).await;
@@ -773,6 +778,7 @@ async fn reprinting_can_serve_the_original_design_or_the_current_one() {
 #[tokio::test]
 async fn a_custom_design_prints_with_its_options_and_each_value_set_is_cached_apart() {
     let app = common::spawn_app_isolated().await;
+    common::open_shift(&app.router, &app.config).await;
     let cashier = token(&app, Role::Staff);
     let admin = token(&app, Role::Admin);
     let invoice = make_sale(&app, &cashier).await;

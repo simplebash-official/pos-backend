@@ -12,7 +12,6 @@ pub async fn seed_all(db: &Db, admin: &SeedAdminConfig) -> Result<SeedSummary, A
     let suppliers = super::suppliers::seed_suppliers(db).await?;
     let customers = super::customers::seed_customers(db).await?;
     let inventory = super::inventory::seed_inventory(db).await?;
-    let api_key = super::api_key::seed_api_key(db).await?;
 
     Ok(SeedSummary {
         admin: admin_result,
@@ -21,7 +20,6 @@ pub async fn seed_all(db: &Db, admin: &SeedAdminConfig) -> Result<SeedSummary, A
         suppliers,
         customers,
         inventory,
-        api_key,
     })
 }
 
@@ -34,5 +32,4 @@ pub struct SeedSummary {
     pub suppliers: super::suppliers::SupplierSeedResult,
     pub customers: super::customers::CustomerSeedResult,
     pub inventory: super::inventory::InventorySeedResult,
-    pub api_key: super::api_key::ApiKeySeedResult,
 }

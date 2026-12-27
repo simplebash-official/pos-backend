@@ -2,7 +2,8 @@ use super::warranty_issue::phone_tail;
 use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::shop_day;
+use crate::core::utils::calculate_pagination;
+use crate::core::utils::shop_today;
 use crate::domain::warranties::{
     Warranty, WarrantyDetail, WarrantyEvent, WarrantyGroup, WarrantyInvoiceLink, WarrantyListQuery,
     WarrantyListResponse, WarrantyListState, WarrantyLookupMatch, WarrantyLookupResponse,
@@ -11,7 +12,7 @@ use crate::domain::warranties::{
 use crate::modules::billing;
 use crate::modules::warranties::model::{WarrantyDocument, WarrantyEventDocument};
 use crate::modules::warranties::repository::{self, WarrantyFilter};
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use mongodb::bson::Document;
 use pos_calc_core::warranty;
 
@@ -23,7 +24,7 @@ const LIST_LIMIT_DEFAULT: u64 = 50;
 const LIST_LIMIT_MAX: u64 = 200;
 
 fn today() -> NaiveDate {
-    shop_day(Utc::now())
+    shop_today()
 }
 
 fn to_api(documents: Vec<WarrantyDocument>, today: NaiveDate) -> AppResult<Vec<Warranty>> {
@@ -145,12 +146,9 @@ pub(crate) async fn list(db: &Db, query: WarrantyListQuery) -> AppResult<Warrant
             ));
         }
     };
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query
-        .limit
-        .unwrap_or(LIST_LIMIT_DEFAULT)
-        .clamp(1, LIST_LIMIT_MAX);
-    let (items, total) = repository::list(db, &filter, (page - 1) * limit, limit).await?;
+    let (page, limit, skip) =
+        calculate_pagination(query.page, query.limit, LIST_LIMIT_DEFAULT, LIST_LIMIT_MAX);
+    let (items, total) = repository::list(db, &filter, skip, limit).await?;
     Ok(WarrantyListResponse {
         items: to_api(items, today)?,
         total,
@@ -202,8 +200,14 @@ async fn any_from_invoice(
 }
 
 /// Every warranty of an invoice that is not void, in line order (then by number), for the
-/// notes printed under its lines.
-pub(crate) async fn for_invoice_print(db: &Db, invoice_key: &str) -> AppResult<Vec<Warranty>> {
+/// notes printed under its lines. Goods given in exchange have no line on the bill to print
+/// under, so a warranty past the bill's `line_count` lines is left out.
+pub(crate) async fn for_invoice_print(
+    db: &Db,
+    invoice_key: &str,
+    line_count: usize,
+) -> AppResult<Vec<Warranty>> {
+    let line_count = i64::try_from(line_count).expect("an invoice has few lines");
     let filter = WarrantyFilter::InvoiceKey(invoice_key);
     let mut documents = Vec::new();
     loop {
@@ -216,7 +220,9 @@ pub(crate) async fn for_invoice_print(db: &Db, invoice_key: &str) -> AppResult<V
         }
     }
     let mut warranties = to_api(documents, today())?;
-    warranties.retain(|warranty| warranty.status != WarrantyStatus::Void);
+    warranties.retain(|warranty| {
+        warranty.status != WarrantyStatus::Void && warranty.line_index < line_count
+    });
     warranties.sort_by(|a, b| {
         a.line_index
             .cmp(&b.line_index)

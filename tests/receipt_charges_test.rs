@@ -600,7 +600,7 @@ async fn scenario(app: &common::TestApp) {
     );
 
     // ---- The supplier balance owes the goods and the charges the supplier billed, not the courier. ----
-    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let today = simplebash_pos_backend::core::utils::shop_today().to_string();
     let (status, set) = send(
         router,
         "PUT",
@@ -641,6 +641,77 @@ async fn scenario(app: &common::TestApp) {
         103_000,
         "the balance and the receipt agree on what is owed"
     );
+
+    one_charge_is_reversed_alone(&shop).await;
+}
+
+/// Reversing the payment of one charge leaves the goods payment and the other charges alone.
+async fn one_charge_is_reversed_alone(shop: &Shop<'_>) {
+    let (_, product_key) = shop.product("Reversal cable", false).await;
+    let lines = json!([{ "productKey": product_key, "quantity": 2, "lineTotalCents": 1_000,
+        "sellingPriceCents": 900 }]);
+    let goods = json!({
+        "source": "drawer", "amountCents": 1_000,
+        "categoryKey": category_key(CashMovementType::SupplierPayment, "Stock purchase (cash on delivery)"),
+        "terminalId": shop.terminal, "sessionKey": shop.session_key,
+    });
+
+    for source in ["drawer", "owner_pocket"] {
+        let start = shop.expected_cash().await;
+        // Two charges of the same amount, so an owner's-money pair cannot be told by amount alone.
+        let mut body = shop.receipt(
+            lines.clone(),
+            json!([shop.shipping_by_courier(300), shop.shipping_by_courier(300)]),
+        );
+        body["payment"] = goods.clone();
+        body["chargesPayment"] = shop.drawer_charges_payment();
+        body["chargesPayment"]["source"] = json!(source);
+        let (status, receipt) = shop.post("/api/purchase-receipts", body).await;
+        assert_eq!(status, StatusCode::CREATED, "{receipt}");
+        let paid = shop.expected_cash().await;
+        let from_drawer = if source == "drawer" { 300 } else { 0 };
+        assert_eq!(paid, start - 1_000 - 2 * from_drawer);
+
+        let movements = shop
+            .get(&format!(
+                "/api/sessions/movements?sessionKey={}&limit=200",
+                shop.session_key
+            ))
+            .await;
+        let courier = movements["data"]["movements"]
+            .as_array()
+            .expect("the value is an array")
+            .iter()
+            .find(|m| {
+                m["receiptKey"] == receipt["data"]["key"] && m["movementType"] == "petty_expense"
+            })
+            .expect("the courier was paid in cash")["key"]
+            .as_str()
+            .expect("the value is a string")
+            .to_string();
+        let (status, reversed) = shop
+            .post(
+                &format!("/api/sessions/movements/{courier}/reverse"),
+                json!({ "reason": "Courier not paid" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{reversed}");
+
+        assert_eq!(
+            shop.expected_cash().await,
+            paid + from_drawer,
+            "{source}: only this courier payment comes back"
+        );
+        let reread = shop
+            .get(&format!(
+                "/api/purchase-receipts/{}",
+                receipt["data"]["key"]
+                    .as_str()
+                    .expect("the value is a string")
+            ))
+            .await;
+        assert_eq!(reread["data"]["status"], "paid", "{source}: {reread}");
+    }
 }
 
 #[tokio::test]

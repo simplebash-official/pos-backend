@@ -1,9 +1,9 @@
 //! `GET /reports/home/technicians`: what each person who does job work has on their bench.
 
-use super::job_board::{self, Job, REPAIR_STAGES, shop_today, stage_counts};
+use super::job_board::{self, Job, REPAIR_STAGES, stage_counts};
 use crate::clients::db::Db;
 use crate::core::error::AppResult;
-use crate::core::utils::shop_today_range;
+use crate::core::utils::{shop_today, shop_today_range};
 use crate::domain::employees::{Employee, EmployeeListQuery, EmployeeRole, EmployeeStatus};
 use crate::domain::reports::{HomeTechnician, HomeTechniciansResponse};
 use crate::modules::employees;

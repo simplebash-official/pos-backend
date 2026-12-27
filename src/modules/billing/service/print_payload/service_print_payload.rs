@@ -1,5 +1,5 @@
 use crate::core::utils::shop_local;
-use crate::domain::billing::{CreditNote, Invoice, ItemCondition, ItemDisposition};
+use crate::domain::billing::{CreditNote, Invoice, InvoiceStatus, ItemCondition, ItemDisposition};
 use crate::domain::quotations::Quotation;
 use crate::domain::sessions::ZReportResponse;
 use serde_json::{Value, json};
@@ -544,7 +544,8 @@ fn convert_number(n: i64) -> String {
 /// callers that don't have it can pass `invoice.amount_received_cents`.
 pub(super) fn paid_and_balance(invoice: &Invoice, paid_so_far_cents: i64) -> (i64, i64) {
     crate::core::calculations::invoice_paid_and_balance(
-        invoice.is_credit,
+        // A voided bill is owed by nobody.
+        invoice.is_credit && invoice.status != InvoiceStatus::Voided,
         invoice.total_cents,
         paid_so_far_cents,
         invoice.refunded_cents,

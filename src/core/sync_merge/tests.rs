@@ -471,7 +471,7 @@ fn a_resolution_travels_with_the_resolved_status() {
 
 fn quotation(status: &str, total_cents: i64) -> Value {
     json!({
-        "key": "quo_1", "quotationNumber": "QUO-0001", "status": status,
+        "key": "quo_1", "quotationNumber": "QUO-0001", "status": status, "reopenedCount": 0,
         "totalCents": total_cents, "items": [{ "name": "Screen", "quantity": 1 }],
         "shopProfileSnapshot": { "tradingName": "TechFix" },
         "updatedAt": "2026-10-13T09:00:00Z", "version": 1
@@ -500,6 +500,40 @@ fn a_cancelled_quotation_wins_in_every_delivery_order_and_is_never_undone() {
     let stale = merge_lifecycle("quotations", &cancelled, &active);
     assert_eq!(stale.merged["status"], "cancelled");
     assert!(!stale.changed, "a stale active write must change nothing");
+}
+
+#[test]
+fn a_quotation_opened_again_by_a_voided_sale_is_the_newer_one() {
+    let billed = |reopened: i64, invoice: &str| {
+        let mut payload = quotation("fulfilled", 1000);
+        payload["reopenedCount"] = json!(reopened);
+        payload["fulfilledByInvoiceKey"] = json!(invoice);
+        payload
+    };
+    let mut open = quotation("active", 1000);
+    open["reopenedCount"] = json!(1);
+    // Oldest first. Whichever copy arrives, the newer one is what both ends keep.
+    let states = [
+        quotation("active", 1000),
+        billed(0, "inv_z"),
+        open,
+        billed(1, "inv_a"),
+        quotation("cancelled", 1000),
+    ];
+    for (i, older) in states.iter().enumerate() {
+        for newer in &states[i + 1..] {
+            assert_eq!(&merge_lifecycle("quotations", older, newer).merged, newer);
+            assert_eq!(&merge_lifecycle("quotations", newer, older).merged, newer);
+        }
+    }
+
+    let mut unknown = quotation("active", 1000);
+    unknown
+        .as_object_mut()
+        .expect("an object")
+        .remove("reopenedCount");
+    let merge = merge_lifecycle("quotations", &states[0], &unknown);
+    assert_eq!(merge.rejected, Some("INVALID_PAYLOAD"));
 }
 
 #[test]

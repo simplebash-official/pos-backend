@@ -7,6 +7,7 @@ use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
+use crate::core::utils::{clean_text, parse_day};
 use crate::domain::expenses::{ExpenseDetail, RemoveExpenseRequest, UpdateExpensePaymentRequest};
 use crate::modules::expenses::model::{ExpenseDocument, ExpensePaymentDocument};
 use crate::modules::expenses::repository;
@@ -14,9 +15,7 @@ use crate::modules::purchases::service::settlement;
 use mongodb::bson::DateTime as BsonDateTime;
 
 use super::edit_expense::checked_reason;
-use super::expenses_service::{
-    REFERENCE_MAX, TEXT_MAX, clean, detail_of, parse_day, version_conflict,
-};
+use super::expenses_service::{REFERENCE_MAX, TEXT_MAX, detail_of, version_conflict};
 
 /// The expense and the payment named by a request, both still live and belonging together, with
 /// the other payments of the expense.
@@ -116,8 +115,8 @@ pub async fn update_payment(
             amount_cents: body.amount_cents,
             paid_from: body.paid_from,
             paid_on: body.paid_on.trim().to_string(),
-            reference_no: clean("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
-            note: clean("The note", body.note.as_deref(), TEXT_MAX)?,
+            reference_no: clean_text("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
+            note: clean_text("The note", body.note.as_deref(), TEXT_MAX)?,
             version: located.payment.version + 1,
             updated_at: BsonDateTime::now(),
             ..located.payment

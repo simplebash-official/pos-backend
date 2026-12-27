@@ -1,8 +1,10 @@
 use super::core_error::WireParts;
+use crate::core::constants::codes;
 use crate::core::response::ErrorResponse;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use serde::Serialize;
 
 /// The single error type every handler's `AppResult<T>` returns through.
 /// Five named variants (`NotFound`, `Validation`, `Unauthorized`,
@@ -52,6 +54,11 @@ pub enum AppError {
         message: String,
         details: Option<serde_json::Value>,
     },
+
+    /// MongoDB stopped a transaction because another one wrote the same record first. Nothing was
+    /// saved; `uow::retry_conflicts` runs the work again, so a caller sees this only when that kept failing.
+    #[error("The system is busy right now. Nothing was saved; please try again.")]
+    WriteConflict,
 }
 
 impl AppError {
@@ -182,6 +189,27 @@ impl AppError {
         AppError::custom_with_details(StatusCode::CONFLICT, code, message, details)
     }
 
+    /// The 409 for a save made on an older copy than the stored one. The details carry the stored
+    /// copy, so the client can show what changed.
+    pub fn version_conflict(
+        message: impl Into<String>,
+        expected_version: i64,
+        server_version: i64,
+        updated_by_device: Option<String>,
+        server: impl Serialize,
+    ) -> Self {
+        AppError::conflict_with_details(
+            codes::VERSION_CONFLICT,
+            message,
+            serde_json::json!({
+                "expectedVersion": expected_version,
+                "serverVersion": server_version,
+                "updatedByDevice": updated_by_device,
+                "server": server,
+            }),
+        )
+    }
+
     /// A 422 error with a specific code.
     pub fn unprocessable_entity(code: impl Into<String>, message: impl Into<String>) -> Self {
         AppError::custom(StatusCode::UNPROCESSABLE_ENTITY, code, message)
@@ -241,6 +269,12 @@ impl AppError {
                     crate::core::constants::codes::INTERNAL_SERVER_ERROR.to_string()
                 }),
                 message: message.clone(),
+                details: None,
+            },
+            AppError::WriteConflict => WireParts {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: crate::core::constants::codes::WRITE_CONFLICT.to_string(),
+                message: self.to_string(),
                 details: None,
             },
             AppError::Custom {
@@ -334,6 +368,10 @@ fn sanitize_server_error_message(msg: &str) -> String {
 // `Internal` with full technical details logged on the server.
 impl From<mongodb::error::Error> for AppError {
     fn from(err: mongodb::error::Error) -> Self {
+        if err.contains_label(mongodb::error::TRANSIENT_TRANSACTION_ERROR) {
+            tracing::warn!(error = %err, "transaction stopped by a conflicting write (mongodb)");
+            return AppError::WriteConflict;
+        }
         tracing::error!(error = %err, "database error (mongodb)");
         AppError::internal("A database error occurred. Please try again later.")
     }

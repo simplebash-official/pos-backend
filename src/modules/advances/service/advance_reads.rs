@@ -5,12 +5,12 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 
 use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{calculate_pagination, shop_midnight};
+use crate::core::utils::{calculate_pagination, parse_day, shop_midnight};
 use crate::domain::advances::{
     Advance, AdvanceAgeingBucket, AdvanceApplication, AdvanceBalance, AdvanceDetail,
     AdvanceListQuery, AdvanceListResponse, AdvanceStatus, HeldAdvanceCustomer, HeldAdvanceSummary,
@@ -61,11 +61,6 @@ async fn into_advances(db: &Db, documents: Vec<AdvanceDocument>) -> AppResult<Ve
         .collect()
 }
 
-fn parse_day(value: &str, field: &str) -> AppResult<NaiveDate> {
-    NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .map_err(|_| AppError::validation(format!("`{field}` must be a day like 2026-12-31")))
-}
-
 /// Advances, newest first, filtered and paged.
 // shortcut: reads every advance of the customer, job or shop and filters and pages in memory,
 // because the status is worked out from payments and settlements. Move the filters into the
@@ -77,13 +72,13 @@ pub(crate) async fn list_advances(
     let from = query
         .from
         .as_deref()
-        .map(|d| parse_day(d, "from"))
+        .map(|d| parse_day("start date", d))
         .transpose()?
         .map(shop_midnight);
     let to = query
         .to
         .as_deref()
-        .map(|d| parse_day(d, "to"))
+        .map(|d| parse_day("end date", d))
         .transpose()?
         .map(|day| shop_midnight(day.succ_opt().expect("a day has a next day")));
 
@@ -164,12 +159,16 @@ pub(crate) async fn get_advance(db: &Db, key: &str) -> AppResult<AdvanceDetail> 
     let applications = billing::service::payments::payments_applying_advance(db, key)
         .await?
         .into_iter()
-        .map(|p| AdvanceApplication {
-            invoice_key: p.invoice_key,
-            amount_cents: p.amount_cents,
-            recorded_at: p.recorded_at,
+        .map(|p| {
+            Ok(AdvanceApplication {
+                invoice_key: p.invoice_key.ok_or_else(|| {
+                    AppError::internal(format!("Advance payment {} names no bill", p.key))
+                })?,
+                amount_cents: p.amount_cents,
+                recorded_at: p.recorded_at,
+            })
         })
-        .collect();
+        .collect::<AppResult<_>>()?;
     Ok(AdvanceDetail {
         advance,
         settlements,

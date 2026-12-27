@@ -16,6 +16,7 @@ use simplebash_pos_backend::modules::repairs::model::RepairDocument;
 use tower::ServiceExt;
 
 async fn execute(router: &axum::Router, request: Request<Body>) -> (StatusCode, Value) {
+    let request = common::on_loaded_job(router, request).await;
     let response = router
         .clone()
         .oneshot(request)
@@ -211,6 +212,7 @@ async fn create_repair_reserves_ticket_number_and_defaults_status_to_received() 
 #[tokio::test]
 async fn repair_promised_ready_at_round_trips_and_drives_is_overdue() {
     let app = common::spawn_app().await;
+    common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     // Create with a past promised date → job is open, so it reads overdue.
@@ -762,26 +764,15 @@ async fn seed_repair_with(
 #[tokio::test]
 async fn repairs_stats_endpoint_requires_auth() {
     let app = common::spawn_app().await;
-    let (status, _) = send(&app.router, "GET", "/api/repairs/stats", None).await;
+    let (status, _) = send(&app.router, "GET", "/api/jobs/stats", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
-async fn repairs_stats_endpoint_returns_today_job_count_revenue_pending_count_and_avg_value() {
-    // `spawn_app`'s DB is shared across the suite, which every other test
-    // tolerates by scoping its own queries — not possible here since the
-    // stats endpoint aggregates the WHOLE collection with no filter. So
-    // this test connects its own throwaway database, seeds only into that,
-    // and calls the service function directly (bypassing HTTP/router
-    // entirely) to get exact, uncontaminated numbers.
-    // Atlas caps database names at 38 bytes.
-    let db_name = format!(
-        "jtstats_{}",
-        &uuid::Uuid::new_v4().simple().to_string()[..24]
-    );
-    let db = simplebash_pos_backend::clients::mongo::connect(&common::mongo_uri(), &db_name)
-        .await
-        .expect("failed to connect to isolated stats test database");
+async fn repairs_stats_count_today_and_every_open_job() {
+    // The cards read the whole collection, so this test has a database of its own.
+    let app = common::spawn_app_isolated().await;
+    let db = app.mongo();
 
     let now = BsonDateTime::now();
     let yesterday = BsonDateTime::from_chrono(now.to_chrono() - chrono::Duration::days(1));
@@ -789,29 +780,28 @@ async fn repairs_stats_endpoint_returns_today_job_count_revenue_pending_count_an
     // Today: 2 open tickets (received, in_repair — one priceless) + 1
     // delivered (still counts toward today's job count/revenue, but not
     // pending).
-    seed_repair_with(&db, "received", Some(5000), now).await;
-    seed_repair_with(&db, "in_repair", None, now).await;
-    seed_repair_with(&db, "delivered", Some(3000), now).await;
+    seed_repair_with(db, "received", Some(5000), now).await;
+    seed_repair_with(db, "in_repair", None, now).await;
+    seed_repair_with(db, "delivered", Some(3000), now).await;
     // Backdated open ticket — must NOT count toward today's job
     // count/revenue, but DOES count toward the all-time pending count.
-    seed_repair_with(&db, "diagnosing", Some(2000), yesterday).await;
+    seed_repair_with(db, "diagnosing", Some(2000), yesterday).await;
     // Backdated cancelled ticket — excluded from pending entirely.
-    seed_repair_with(&db, "cancelled", Some(1000), yesterday).await;
+    seed_repair_with(db, "cancelled", Some(1000), yesterday).await;
 
-    let db_handle = simplebash_pos_backend::clients::db::Db::from_mongo(db.clone());
-    let stats = simplebash_pos_backend::modules::repairs::service::get_repair_stats(&db_handle)
-        .await
-        .expect("get_repair_stats should succeed");
+    let token = admin_token(&app.config);
+    let uri = "/api/jobs/stats?kind=repair";
+    let (status, body) = send_authed(&app.router, "GET", uri, None, &token).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let stats = &body["data"];
 
-    // today_job_count includes all 3 tickets created "now", regardless of status.
-    assert_eq!(stats.today_job_count, 3);
-    // today_revenue_cents treats the priceless in_repair ticket as 0.
-    assert_eq!(stats.today_revenue_cents, 5000 + 3000);
-    // pending_job_count = all non-delivered/cancelled tickets, any date:
+    // todayJobCount includes all 3 tickets created "now", regardless of status.
+    assert_eq!(stats["todayJobCount"], 3);
+    // todayRevenueCents treats the priceless in_repair ticket as 0.
+    assert_eq!(stats["todayRevenueCents"], 5000 + 3000);
+    // openJobCount = all non-delivered/cancelled tickets, any date:
     // "received" + "in_repair" (today) + "diagnosing" (yesterday) = 3.
-    assert_eq!(stats.pending_job_count, 3);
-    // Rounded (not truncated) average: 8000 / 3 = 2666.67 -> 2667.
-    assert_eq!(stats.avg_job_value_cents, 2667);
+    assert_eq!(stats["openJobCount"], 3);
 
     db.drop().await.ok();
 }

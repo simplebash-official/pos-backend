@@ -6,6 +6,7 @@
 //! than the drawer holds is allowed and needs no PIN.
 
 use crate::clients::db::Db;
+use crate::clients::uow::retry_conflicts;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
@@ -16,7 +17,9 @@ use crate::domain::advances::{
 use crate::modules::advances::model::{AdvanceDocument, AdvanceSettlementDocument};
 use crate::modules::advances::repository;
 use crate::modules::advances::service::advance_for_bill::advance_for_bill;
-use crate::modules::{cash_settings, sessions};
+use crate::modules::cash_settings;
+use crate::modules::sessions::model::SessionLedger;
+use crate::modules::sessions::service::till;
 use mongodb::bson::DateTime as BsonDateTime;
 
 const MAX_REASON_LEN: usize = 200;
@@ -181,19 +184,8 @@ async fn pay_out(
     settler: &Settler,
 ) -> AppResult<AdvanceSettlement> {
     let method = advance.payment_method;
-    let session = sessions::service::resolve_writable_session(db, None, &settler.user_id).await?;
-    if session.is_none() && method == AdvanceMethod::Cash {
-        return Err(AppError::conflict(
-            codes::NO_ACTIVE_SESSION,
-            "Open a register shift before paying cash back",
-        ));
-    }
-    let drawer_key = match (&session, method) {
-        (Some(shift), AdvanceMethod::Cash) => {
-            Some(sessions::service::active_drawer_key(db, Some(shift), &settler.user_id).await?)
-        }
-        _ => None,
-    };
+    let needs_shift = method == AdvanceMethod::Cash;
+    let till = till::open_till(db, None, &settler.user_id, needs_shift).await?;
     let key = if kind == SettlementKind::Reversed {
         reversal_key(&advance.key)
     } else {
@@ -209,7 +201,7 @@ async fn pay_out(
         payment_method: Some(method),
         reference,
         reason,
-        session_key: session.as_ref().map(|s| s.key.clone()),
+        session_key: till.as_ref().map(|till| till.session_key.clone()),
         recorded_by_user_id: settler.user_id.clone(),
         recorded_by_name_snapshot: settler.name.clone(),
         approved_by_user_id: None,
@@ -221,20 +213,18 @@ async fn pay_out(
         updated_by_device: None,
     };
 
-    let mut tx = db.begin().await?;
-    let inserted = repository::insert_settlement(&mut tx, document).await?;
-    if let (Some(shift), Some(drawer_key)) = (&session, &drawer_key) {
-        sessions::repository::sessions::increment_session_advances(
-            &mut tx,
-            &shift.key,
-            0,
-            amount_cents,
-        )
-        .await?;
-        sessions::repository::drawer::update_drawer_balance(&mut tx, drawer_key, -amount_cents)
-            .await?;
-    }
-    tx.commit().await?;
+    let inserted = retry_conflicts(|| async {
+        let mut tx = db.begin().await?;
+        let inserted = repository::insert_settlement(&mut tx, document.clone()).await?;
+        if let Some(till) = &till {
+            let mut ledger = SessionLedger::default();
+            ledger.record_advance_settlement(kind.as_str(), Some(method.as_str()), amount_cents);
+            till.book(&mut tx, &ledger).await?;
+        }
+        tx.commit().await?;
+        Ok(inserted)
+    })
+    .await?;
     Ok(inserted.into_settlement())
 }
 

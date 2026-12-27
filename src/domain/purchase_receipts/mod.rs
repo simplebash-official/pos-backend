@@ -8,9 +8,6 @@
 
 mod domain_purchase_receipts;
 
-pub use domain_purchase_receipts::Allocation;
-pub use domain_purchase_receipts::BilledBy;
-pub use domain_purchase_receipts::ChargeKind;
 pub use domain_purchase_receipts::ChargesPayment;
 pub use domain_purchase_receipts::CreateReceiptRequest;
 pub use domain_purchase_receipts::PaymentKind;
@@ -26,3 +23,4 @@ pub use domain_purchase_receipts::ReceiptPayment;
 pub use domain_purchase_receipts::ReceiptSettlement;
 pub use domain_purchase_receipts::ReceiptSettlementRequest;
 pub use domain_purchase_receipts::ReceiptStatus;
+pub use pos_calc_core::receipt::{Allocation, BilledBy, ChargeKind};

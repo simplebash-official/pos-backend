@@ -1,7 +1,6 @@
 use crate::app::AppState;
-use crate::core::config::TenantMode;
 use crate::core::constants::modules;
-use crate::core::error::{AppError, AppResult};
+use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
 use crate::core::response::{ApiResponse, ErrorResponse};
 use axum::Json;
@@ -55,7 +54,7 @@ pub(super) async fn list_packages(
     _user: CurrentUser,
     State(state): State<AppState>,
 ) -> AppResult<Json<ApiResponse<DesignPackagesResponse>>> {
-    require_cloud(&state)?;
+    state.require_cloud()?;
     let packages = state
         .document_server
         .list_templates()
@@ -98,7 +97,7 @@ pub(super) async fn package_archive(
     State(state): State<AppState>,
     Path(name): Path<String>,
 ) -> AppResult<Response> {
-    require_cloud(&state)?;
+    state.require_cloud()?;
     let bytes = state.document_server.package_archive(&name).await?;
     Ok((
         StatusCode::OK,
@@ -106,14 +105,6 @@ pub(super) async fn package_archive(
         Body::from(bytes),
     )
         .into_response())
-}
-
-pub(super) fn require_cloud(state: &AppState) -> AppResult<()> {
-    if state.config.tenant_mode == TenantMode::Multi {
-        Ok(())
-    } else {
-        Err(AppError::not_found("Not found"))
-    }
 }
 
 /// Routes of the document packages module.

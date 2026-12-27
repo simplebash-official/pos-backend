@@ -7,23 +7,25 @@ use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
+use crate::core::utils::{clean_text, parse_day};
 use crate::domain::expenses::{
     ExpenseDetail, RemoveExpenseRequest, RemovedExpense, UpdateExpenseRequest,
 };
-use crate::modules::cash_categories;
+use crate::domain::sessions::CashMovementType;
 use crate::modules::expenses::model::{ExpenseDocument, ExpensePaymentDocument};
 use crate::modules::expenses::repository;
 use crate::modules::purchases::service::settlement;
+use crate::modules::{cash_categories, payees, recurring_expenses};
 use mongodb::bson::DateTime as BsonDateTime;
 
 use super::expenses_service::{
-    REFERENCE_MAX, TEXT_MAX, checked_due_date, clean, detail_of, item_description_for, parse_day,
-    resolve_payee, version_conflict,
+    NAME_MAX, REFERENCE_MAX, TEXT_MAX, checked_due_date, detail_of, item_description_for,
+    version_conflict,
 };
 
 /// The reason someone gives for deleting, trimmed. Always required.
 pub(super) fn checked_reason(reason: &str) -> AppResult<String> {
-    clean("The reason", Some(reason), TEXT_MAX)?
+    clean_text("The reason", Some(reason), TEXT_MAX)?
         .ok_or_else(|| AppError::validation("Please say why this is being deleted."))
 }
 
@@ -61,7 +63,7 @@ pub async fn update_expense(
         if body.amount_cents <= 0 {
             return Err(AppError::validation("Please enter an amount greater than zero."));
         }
-        parse_day("expense date", &body.expense_date)?;
+        let expense_date = parse_day("expense date", &body.expense_date)?;
 
         let payments = repository::list_payments_for(db, key).await?;
         let paid: i64 = payments.iter().map(|p| p.amount_cents).sum();
@@ -88,19 +90,45 @@ pub async fn update_expense(
         let category = cash_categories::service::category_for_expense(db, &body.category_key).await?;
         let item_description = item_description_for(&category, body.item_description.as_deref())?;
         let due_date = checked_due_date(body.due_date.as_deref(), body.amount_cents > paid)?;
-        let reference_no = clean("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?;
-        let note = clean("The note", body.note.as_deref(), TEXT_MAX)?;
+        let reference_no = clean_text("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?;
+        let note = clean_text("The note", body.note.as_deref(), TEXT_MAX)?;
+        let typed_payee = clean_text("The name", body.payee_name.as_deref(), NAME_MAX)?;
         // Last, because a typed name is saved to the payee list.
-        let (payee_key, payee_name) =
-            resolve_payee(db, body.payee_key.as_deref(), body.payee_name.as_deref()).await?;
+        let paid_to = payees::service::paid_to(
+            db,
+            category.movement_type,
+            body.payee_key.as_deref(),
+            typed_payee,
+        )
+        .await?;
+        let month = expense_date.format("%Y-%m").to_string();
+        let moved = category.key != expense.category_key
+            || paid_to.key != expense.payee_key
+            || month != expense.expense_date[..7];
+        if category.movement_type == CashMovementType::RentAndBills
+            && moved
+            && !body.confirm_duplicate
+        {
+            recurring_expenses::service::refuse_paid_month(
+                db,
+                recurring_expenses::service::MonthPayment {
+                    category_key: &category.key,
+                    category_name: &category.name,
+                    payee_key: paid_to.key.as_deref(),
+                    month: &month,
+                    own_number: Some(&expense.expense_number),
+                },
+            )
+            .await?;
+        }
 
         let now = BsonDateTime::now();
         let changed = ExpenseDocument {
             expense_date: body.expense_date.trim().to_string(),
             category_key: category.key,
             item_description,
-            payee_key,
-            payee_name,
+            payee_key: paid_to.key,
+            payee_name: paid_to.name,
             amount_cents: body.amount_cents,
             due_date,
             reference_no,

@@ -2,7 +2,9 @@ use crate::clients::db::Db;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
+use crate::core::utils::parse_object_id;
 use crate::core::utils::{build_bson_regex, calculate_pagination};
+use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::inventory::{
     BarcodeSource, BatchSource, CreateProductRequest, PaginationMeta, Product, ProductListQuery,
     ProductListResponse, StockMovementType, UpdateProductRequest,
@@ -54,7 +56,11 @@ async fn resolve_barcode(
 /// membership, and any optional supplier intake list, then generates the product's
 /// SKU from its category/subcategory names (see `service::sku::generate_sku`) —
 /// validation runs first so an invalid category/supplier never consumes a sequence number.
-pub async fn create_product(db: &Db, body: CreateProductRequest) -> AppResult<Product> {
+pub async fn create_product(
+    db: &Db,
+    body: CreateProductRequest,
+    device_id: Option<String>,
+) -> AppResult<Product> {
     crate::core::logging::domain::tracked("inventory.product_created", async move {
         if body.name.trim().is_empty() {
             return Err(AppError::validation("Product name is required"));
@@ -73,6 +79,11 @@ pub async fn create_product(db: &Db, body: CreateProductRequest) -> AppResult<Pr
                 "A service item has no stock: leave out the starting stock and suppliers",
             ));
         }
+        if body.is_serialized && (body.opening_stock.is_some() || !body.suppliers.is_empty()) {
+            return Err(AppError::validation(
+                "Save the item first, then receive its units with their serial numbers",
+            ));
+        }
         if let Some(opening) = &body.opening_stock {
             if opening.quantity < 1 {
                 return Err(AppError::validation(
@@ -87,28 +98,48 @@ pub async fn create_product(db: &Db, body: CreateProductRequest) -> AppResult<Pr
         let (category_name, subcategory_name) =
             ensure_valid_category(db, &body.category_key, &body.subcategory_key).await?;
 
-        // Fail fast: validate suppliers list upfront
-        if !body.suppliers.is_empty() {
-            let mut seen_keys = std::collections::HashSet::new();
-            for intake in &body.suppliers {
-                if !seen_keys.insert(&intake.supplier_key) {
-                    return Err(AppError::validation(format!(
-                        "Duplicate supplierKey '{}' in suppliers list",
-                        intake.supplier_key
-                    )));
-                }
-                if intake.quantity < 1 {
-                    return Err(AppError::validation(
-                        "Supplier intake quantity must be at least 1",
-                    ));
-                }
-                super::super::stock_batch::validate_batch_prices(
-                    intake.cost_price_cents,
-                    intake.selling_price_cents,
-                )?;
-                crate::modules::suppliers::service::get_supplier_by_key(db, &intake.supplier_key)
-                    .await?;
+        let product_key = generate_id(prefixes::PRODUCT);
+
+        // Each supplier row is a link and a one-line receipt. Both are written after the product,
+        // so everything the receipt would refuse is found here first.
+        let mut seen_suppliers = std::collections::HashSet::new();
+        let mut intakes = Vec::with_capacity(body.suppliers.len());
+        for intake in body.suppliers {
+            if !seen_suppliers.insert(intake.supplier_key.clone()) {
+                return Err(AppError::validation(format!(
+                    "Duplicate supplierKey '{}' in suppliers list",
+                    intake.supplier_key
+                )));
             }
+            crate::modules::suppliers::service::get_supplier_by_key(db, &intake.supplier_key)
+                .await?;
+            let link = crate::domain::supplier_products::UpsertSupplierProductLinkRequest {
+                supplier_key: intake.supplier_key.clone(),
+                product_key: product_key.clone(),
+                cost_price_cents: Some(intake.cost_price_cents),
+                notes: intake.notes.clone(),
+            };
+            let receipt = crate::domain::purchase_receipts::CreateReceiptRequest {
+                supplier_key: intake.supplier_key,
+                reference_no: intake.reference_no,
+                date: chrono::Utc::now(),
+                notes: intake.notes,
+                lines: vec![crate::domain::purchase_receipts::ReceiptLineRequest {
+                    product_key: product_key.clone(),
+                    quantity: intake.quantity,
+                    line_total_cents: intake.quantity * intake.cost_price_cents,
+                    selling_price_cents: intake.selling_price_cents,
+                    serial_numbers: None,
+                }],
+                payment: None,
+                charges: Vec::new(),
+                charges_payment: None,
+                // One supplier invoice often brings several new products, each saved on its own.
+                confirm_duplicate: true,
+                approval: None,
+            };
+            crate::modules::purchases::service::receipt::check_receipt_fields(&receipt)?;
+            intakes.push((link, receipt));
         }
 
         let (barcode, barcode_source) =
@@ -132,7 +163,7 @@ pub async fn create_product(db: &Db, body: CreateProductRequest) -> AppResult<Pr
         let now = BsonDateTime::now();
         let document = ProductDocument {
             id: None,
-            key: generate_id(prefixes::PRODUCT),
+            key: product_key,
             sku,
             barcode,
             barcode_source,
@@ -173,50 +204,19 @@ pub async fn create_product(db: &Db, body: CreateProductRequest) -> AppResult<Pr
                     movement_type: StockMovementType::OpeningBalance,
                     reference_id: Some(inserted.key.clone()),
                     note: Some("Opening balance".to_string()),
+                    serial_numbers: Vec::new(),
                 },
             )
             .await?;
         }
 
-        // Process each supplier intake
-        for intake in body.suppliers {
-            crate::modules::supplier_products::service::link::upsert_link(
-                db,
-                crate::domain::supplier_products::UpsertSupplierProductLinkRequest {
-                    supplier_key: intake.supplier_key.clone(),
-                    product_key: inserted.key.clone(),
-                    cost_price_cents: Some(intake.cost_price_cents),
-                    notes: intake.notes.clone(),
-                },
-            )
-            .await?;
-
-            // Each supplier's intake is its own one-line receipt. A brand-new serialized
-            // product's first intake has no way to supply serials here, so it is refused by
-            // the receipt's serial check; receive a serialized product's first stock through
-            // a receipt after creating it.
+        for (link, receipt) in intakes {
+            crate::modules::supplier_products::service::link::upsert_link(db, link).await?;
             crate::modules::purchases::service::receipt::record_receipt(
                 db,
                 None,
-                crate::domain::purchase_receipts::CreateReceiptRequest {
-                    supplier_key: intake.supplier_key,
-                    reference_no: intake.reference_no,
-                    date: chrono::Utc::now(),
-                    notes: intake.notes,
-                    lines: vec![crate::domain::purchase_receipts::ReceiptLineRequest {
-                        product_key: inserted.key.clone(),
-                        quantity: intake.quantity,
-                        line_total_cents: intake.quantity * intake.cost_price_cents,
-                        selling_price_cents: intake.selling_price_cents,
-                        serial_numbers: None,
-                    }],
-                    payment: None,
-                    charges: Vec::new(),
-                    charges_payment: None,
-                    approval: None,
-                    confirm_duplicate: true,
-                },
-                None,
+                receipt,
+                device_id.clone(),
             )
             .await?;
         }
@@ -303,38 +303,22 @@ pub(crate) async fn delete_product(
     .await
 }
 
-/// Batch delete. Ids that aren't valid `ObjectId`s are silently dropped
-/// rather than failing the whole request — a client sending a mixed batch
-/// (some stale/malformed ids alongside valid ones) still gets the valid
-/// ones deleted instead of an all-or-nothing rejection. Cascades
-/// `supplier_products` link cleanup for every product actually deleted,
-/// same as the single-delete path.
-pub(crate) async fn delete_products(db: &Db, product_ids: Vec<String>) -> AppResult<u64> {
+/// Deletes the products that may be deleted and names the others with the reason.
+pub(crate) async fn delete_products(
+    db: &Db,
+    ids: Vec<String>,
+    device_id: Option<String>,
+) -> AppResult<BulkDeleteResponse> {
     crate::core::logging::domain::tracked("inventory.products_bulk_deleted", async move {
-        let object_ids = product_ids
-            .iter()
-            .map(|id| {
-                ObjectId::parse_str(id)
-                    .map_err(|_| AppError::validation(format!("`{id}` is not a valid product id")))
-            })
-            .collect::<AppResult<Vec<ObjectId>>>()?;
-
-        // Keys are needed for the `supplier_products` cascade below, so they
-        // must be read before the delete removes the documents they came from.
-        let keys: Vec<String> = repository::product::find_products_by_ids(db, &object_ids)
-            .await?
-            .into_iter()
-            .map(|document| document.key)
-            .collect();
-
-        let deleted_count = repository::product::delete_products(db, object_ids).await?;
-
-        for key in keys {
-            crate::modules::supplier_products::service::link::delete_links_for_product(db, &key)
-                .await?;
+        let mut done = BulkDeleteResponse::default();
+        for id in ids {
+            let outcome = match parse_object_id(&id, "Product") {
+                Ok(object_id) => delete_product(db, object_id, None, device_id.clone()).await,
+                Err(unknown) => Err(unknown),
+            };
+            done.record(id, outcome)?;
         }
-
-        Ok(deleted_count)
+        Ok(done)
     })
     .await
 }
@@ -819,6 +803,14 @@ pub(crate) async fn update_product(
             None => existing.min_stock_threshold,
         };
 
+        if let Some(requested) = body.is_serialized
+            && requested != existing.is_serialized
+            && existing.stock_quantity != 0
+        {
+            return Err(AppError::validation(
+                "Serial number tracking can be changed only when none of this item is in stock",
+            ));
+        }
         validate_min_stock_threshold(min_stock_threshold)?;
         let warranty = body.warranty.map(ProductWarranty::validated).transpose()?;
         validate_item_kind(
@@ -888,7 +880,7 @@ pub(crate) async fn update_product(
 /// EAN-13/GTIN-14) a scanned product might already carry. Deliberately does
 /// not require the EAN-13 checksum to be valid — that check only applies to
 /// codes this system generates itself (see `barcode::service::ean13`).
-pub(super) fn validate_manual_barcode(value: &str) -> AppResult<()> {
+pub(crate) fn validate_manual_barcode(value: &str) -> AppResult<()> {
     let trimmed = value.trim();
     if trimmed.is_empty()
         || !trimmed.chars().all(|c| c.is_ascii_digit())

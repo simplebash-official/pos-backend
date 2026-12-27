@@ -336,8 +336,9 @@ pub struct PaymentDocument {
     pub id: Option<ObjectId>,
     /// Unique business key for this payment record (e.g. pay_...).
     pub key: String,
-    /// Key of the invoice this payment is applied to.
-    pub invoice_key: String,
+    /// Key of the invoice this payment is applied to; a refund with no receipt has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invoice_key: Option<String>,
     /// Amount paid in cents.
     pub amount_cents: i64,
     /// Payment method used ("cash", "card", "online").

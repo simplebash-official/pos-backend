@@ -168,38 +168,6 @@ pub(crate) async fn insert_link(
     }
 }
 
-#[allow(dead_code)]
-pub(crate) async fn list_links_by_product(
-    db: &Db,
-    product_key: &str,
-) -> AppResult<Vec<SupplierProductLinkDocument>> {
-    match db {
-        Db::Mongo(db) => {
-            let mut cursor = supplier_products(db)
-                .find(doc! { "product_key": product_key })
-                .sort(doc! { "created_at": 1 })
-                .await?;
-
-            let mut items = Vec::new();
-            while let Some(document) = cursor.try_next().await? {
-                items.push(document);
-            }
-            Ok(items)
-        }
-        Db::Sqlite(pool) => {
-            let rows = sqlx::query_as::<_, SupplierProductLinkSqliteRow>(
-                "SELECT * FROM supplier_products WHERE product_key = ? AND deleted_at IS NULL ORDER BY created_at ASC",
-            )
-            .bind(product_key)
-            .fetch_all(pool)
-            .await?;
-            rows.into_iter()
-                .map(SupplierProductLinkSqliteRow::into_document)
-                .collect::<AppResult<Vec<_>>>()
-        }
-    }
-}
-
 pub(crate) async fn list_links_by_supplier(
     db: &Db,
     supplier_key: &str,

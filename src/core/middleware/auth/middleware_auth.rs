@@ -37,13 +37,7 @@ impl FromRequestParts<AppState> for AdminUser {
     ) -> Result<Self, Self::Rejection> {
         let current_user = CurrentUser::from_request_parts(parts, state).await?;
 
-        if current_user.role != Some(Role::Admin) {
-            return Err(AppError::forbidden_with_code(
-                "Admin access required",
-                crate::core::constants::codes::ADMIN_REQUIRED,
-            ));
-        }
-
+        current_user.require_admin()?;
         Ok(AdminUser(current_user))
     }
 }
@@ -151,6 +145,17 @@ impl CurrentUser {
                 "DEVICE_TOKEN_REQUIRED",
             )),
         }
+    }
+
+    /// The rule behind `AdminUser`, for a route where only some requests are Admin-only.
+    pub fn require_admin(&self) -> AppResult<()> {
+        if self.role != Some(Role::Admin) {
+            return Err(AppError::forbidden_with_code(
+                "Admin access required",
+                crate::core::constants::codes::ADMIN_REQUIRED,
+            ));
+        }
+        Ok(())
     }
 
     /// 403 `PERMISSION_DENIED` unless `permission` is in this caller's

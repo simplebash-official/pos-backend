@@ -508,13 +508,11 @@ pub(crate) async fn process_inventory_import(
                 let trimmed = bc.trim();
                 if trimmed.is_empty() {
                     (None, options.auto_generate_barcodes)
-                } else if !trimmed.chars().all(|c| c.is_ascii_digit())
-                    || !(8..=14).contains(&trimmed.len())
-                {
+                } else if let Err(refusal) = service::product::validate_manual_barcode(trimmed) {
                     errors.push(ImportRowError {
                         row_number,
                         field: Some("barcode".to_string()),
-                        message: "Barcode must be 8-14 numeric digits".to_string(),
+                        message: refusal.to_string(),
                         raw_value: Some(trimmed.to_string()),
                     });
                     failed_count += 1;
@@ -576,6 +574,18 @@ pub(crate) async fn process_inventory_import(
             ],
             false,
         );
+        if is_serialized && stock_quantity > 0 {
+            errors.push(ImportRowError {
+                row_number,
+                field: Some("stockQuantity".to_string()),
+                message: "An item with serial numbers is imported without stock; receive its \
+                          units with their serial numbers"
+                    .to_string(),
+                raw_value: Some(stock_quantity.to_string()),
+            });
+            failed_count += 1;
+            continue;
+        }
         let warranty_cell = get_first_string(row, &["warranty"]);
         let warranty = match super::import_warranty::parse_row_warranty(
             warranty_cell.as_deref(),
@@ -612,7 +622,7 @@ pub(crate) async fn process_inventory_import(
             service_price_cents: None,
         };
 
-        match service::product::create_product(db, create_req).await {
+        match service::product::create_product(db, create_req, None).await {
             Ok(product) => {
                 if stock_quantity > 0 {
                     let product_id = ObjectId::parse_str(&product.id)
@@ -632,6 +642,7 @@ pub(crate) async fn process_inventory_import(
                             movement_type: StockMovementType::OpeningBalance,
                             reference_id: Some(batch_key.to_string()),
                             note: Some(format!("Initial batch import from {file_name}")),
+                            serial_numbers: Vec::new(),
                         },
                     )
                     .await

@@ -5238,7 +5238,7 @@ async fn main() {
                     service_price_cents: None,
                 };
 
-                match product::create_product(&db, req).await {
+                match product::create_product(&db, req, None).await {
                     Ok(created) => {
                         println!(
                             "    ✅ [{}] {} | SKU: {} | Barcode: {:?} | Stock: {} | Price: ${:.2}",

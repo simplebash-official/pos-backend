@@ -6,7 +6,7 @@ use crate::core::id::generate_id;
 use crate::core::middleware::auth::Claims;
 use crate::core::utils::calculate_pagination;
 use crate::domain::auth::{
-    ForgotPasswordRequest, LoginRequest, LoginResponse, LoginSessionListQuery,
+    ForgotPasswordRequest, LoginRequest, LoginResponse, LoginSession, LoginSessionListQuery,
     LoginSessionsResponse, ShopLookupResponse,
 };
 use crate::domain::users::{Role, UpdateMyPreferencesRequest, User};
@@ -30,22 +30,15 @@ pub(crate) async fn list_sessions(
 ) -> AppResult<LoginSessionsResponse> {
     let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 100);
 
-    let filter: Document = match query.user_id {
+    let user_key = match query.user_id {
         Some(user_id) => {
             let object_id = ObjectId::parse_str(&user_id)
                 .map_err(|_| AppError::validation("Invalid userId"))?;
-            let user = users_service::get_user(db, object_id).await?;
-            doc! { "user_key": user.key }
+            Some(users_service::get_user(db, object_id).await?.key)
         }
-        None => Document::new(),
+        None => None,
     };
-
-    let total = repository::count_login_sessions(db, filter.clone()).await?;
-    let documents = repository::list_login_sessions(db, filter, skip, limit).await?;
-    let sessions = documents
-        .into_iter()
-        .map(LoginSessionDocument::into_login_session)
-        .collect();
+    let (sessions, total) = login_history(db, user_key.as_deref(), skip, limit).await?;
 
     Ok(LoginSessionsResponse {
         sessions,
@@ -53,6 +46,27 @@ pub(crate) async fn list_sessions(
         page,
         limit,
     })
+}
+
+/// One page of the sign-ins of the shop, newest first, and how many there are; `user_key` keeps
+/// one account's.
+pub(crate) async fn login_history(
+    db: &Db,
+    user_key: Option<&str>,
+    skip: u64,
+    limit: u64,
+) -> AppResult<(Vec<LoginSession>, u64)> {
+    let filter = match user_key {
+        Some(user_key) => doc! { "user_key": user_key },
+        None => Document::new(),
+    };
+    let total = repository::count_login_sessions(db, filter.clone()).await?;
+    let documents = repository::list_login_sessions(db, filter, skip, limit).await?;
+    let sessions = documents
+        .into_iter()
+        .map(LoginSessionDocument::into_login_session)
+        .collect();
+    Ok((sessions, total))
 }
 
 /// Verifies credentials via `users::service::verify_credentials`, mints a
@@ -202,15 +216,7 @@ async fn login_in_scope(
             ));
         }
 
-        let fingerprint = users_service::fingerprint_for_login(db, &user).await?;
-        let token = mint_access_token(
-            config,
-            &user,
-            fingerprint,
-            Duration::hours(config.jwt_expiry_hours),
-        )?;
-
-        record_login_session(db, &user, ip_address, user_agent).await?;
+        let token = start_login_session(db, config, &user, ip_address, user_agent).await?;
 
         Ok(LoginResponse {
             token,
@@ -266,6 +272,22 @@ fn mint_access_token(
         &claims,
         &EncodingKey::from_secret(config.jwt_secret.as_bytes()),
     )?)
+}
+
+/// Signs `user` in, once their password was checked: the access token, and the line in the login
+/// history. Every way of signing in with a password ends here.
+pub(crate) async fn start_login_session(
+    db: &Db,
+    config: &Config,
+    user: &User,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> AppResult<String> {
+    let fingerprint = users_service::fingerprint_for_login(db, user).await?;
+    let lifetime = Duration::hours(config.jwt_expiry_hours);
+    let token = mint_access_token(config, user, fingerprint, lifetime)?;
+    record_login_session(db, user, ip_address, user_agent).await?;
+    Ok(token)
 }
 
 async fn record_login_session(
@@ -348,6 +370,24 @@ pub(crate) async fn update_my_preferences(
     let object_id = ObjectId::parse_str(&current.id)
         .map_err(|_| AppError::unauthorized("Invalid token subject"))?;
     users_service::update_own_preferences(db, object_id, changes).await
+}
+
+/// Sets a PIN: the caller's own when `target_user_id` is `None`, resolved exactly like `me`, so an
+/// owner signed in with an identity-server token sets the Admin's.
+pub(crate) async fn set_pin(
+    db: &Db,
+    caller_id: &str,
+    identity_name: Option<&str>,
+    target_user_id: Option<&str>,
+    pin: &str,
+) -> AppResult<()> {
+    match target_user_id {
+        Some(target) => users_service::set_user_pin(db, target, pin).await,
+        None => {
+            let caller = me(db, caller_id, identity_name).await?;
+            users_service::set_user_pin(db, &caller.id, pin).await
+        }
+    }
 }
 
 fn hash_token(raw_token: &str) -> String {

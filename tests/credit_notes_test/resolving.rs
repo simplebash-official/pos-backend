@@ -117,6 +117,7 @@ async fn manager_with_pin(app: &common::TestApp) -> String {
 #[tokio::test]
 async fn resolving_to_resalable_restocks_and_leaves_the_stored_line_alone() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let admin = admin_token(&app.config);
     let (product_id, _, cn_key) = pending_credit_note(&app, "Resolvable Item").await;
     // Sold one of ten; the pending return put nothing back.
@@ -154,6 +155,7 @@ async fn resolving_to_resalable_restocks_and_leaves_the_stored_line_alone() {
 #[tokio::test]
 async fn resolving_to_damaged_needs_a_disposition_and_writes_nothing_back_to_stock() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let admin = admin_token(&app.config);
     let (product_id, _, cn_key) = pending_credit_note(&app, "Scrap Item").await;
 
@@ -206,6 +208,7 @@ async fn resolving_to_damaged_needs_a_disposition_and_writes_nothing_back_to_sto
 #[tokio::test]
 async fn an_admin_sends_no_approval_but_staff_need_a_manager_pin() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let admin = admin_token(&app.config);
     let staff = staff_token(&app.config);
     manager_with_pin(&app).await;
@@ -252,6 +255,7 @@ async fn an_admin_sends_no_approval_but_staff_need_a_manager_pin() {
 #[tokio::test]
 async fn voiding_a_resolved_credit_note_takes_the_restocked_unit_out_again() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let admin = admin_token(&app.config);
     let (product_id, _, cn_key) = pending_credit_note(&app, "Void After Resolve").await;
 

@@ -73,6 +73,7 @@ async fn seed_repair_without_price(app: &common::TestApp) -> String {
 #[tokio::test]
 async fn complete_sale_split_payment_records_one_payment_per_leg() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -130,6 +131,7 @@ async fn complete_sale_split_payment_records_one_payment_per_leg() {
 #[tokio::test]
 async fn complete_sale_with_repair_line_marks_ticket_delivered() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let repair = seed_repair(&app).await;
     let ticket_key = repair.key;
@@ -183,6 +185,7 @@ async fn complete_sale_with_repair_line_marks_ticket_delivered() {
 #[tokio::test]
 async fn invoices_can_be_listed_by_the_ticket_they_billed() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let billed = seed_repair(&app).await;
     let billed_key = billed.key;
@@ -236,6 +239,7 @@ async fn invoices_can_be_listed_by_the_ticket_they_billed() {
 #[tokio::test]
 async fn complete_sale_with_priceless_repair_line_is_rejected() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let ticket_key = seed_repair_without_price(&app).await;
 
@@ -268,6 +272,7 @@ async fn complete_sale_with_priceless_repair_line_is_rejected() {
 #[tokio::test]
 async fn complete_sale_with_unknown_product_key_fails_the_whole_request() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -296,6 +301,7 @@ async fn complete_sale_with_unknown_product_key_fails_the_whole_request() {
 #[tokio::test]
 async fn complete_sale_with_unknown_source_ticket_key_fails_the_whole_request() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -321,6 +327,7 @@ async fn complete_sale_with_unknown_source_ticket_key_fails_the_whole_request() 
 #[tokio::test]
 async fn complete_sale_computes_fixed_discount() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -365,6 +372,7 @@ async fn complete_sale_computes_fixed_discount() {
 #[tokio::test]
 async fn complete_sale_computes_percentage_discount() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -400,6 +408,7 @@ async fn complete_sale_computes_percentage_discount() {
 #[tokio::test]
 async fn complete_sale_rejects_invalid_pricing_adjustments() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let cases = [
@@ -439,6 +448,7 @@ async fn complete_sale_rejects_invalid_pricing_adjustments() {
 #[tokio::test]
 async fn complete_sale_split_payment_rejects_legs_exceeding_computed_total() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -470,6 +480,7 @@ async fn complete_sale_split_payment_rejects_legs_exceeding_computed_total() {
 #[tokio::test]
 async fn void_invoice_reverses_stock_requires_admin_and_is_idempotent_guarded() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let staff = staff_token(&app.config);
     let admin = admin_token(&app.config);
     let (product_id, product_key, price) = seed_product(&app).await;
@@ -554,6 +565,7 @@ async fn void_invoice_reverses_stock_requires_admin_and_is_idempotent_guarded() 
 #[tokio::test]
 async fn record_payment_against_credit_invoice_pays_it_off_over_installments() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_customer_id, customer_key) = seed_customer(&app).await;
 
@@ -643,6 +655,7 @@ async fn record_payment_against_credit_invoice_pays_it_off_over_installments() {
 #[tokio::test]
 async fn get_invoice_document_returns_pdf_and_caches_by_paper_width() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -747,6 +760,7 @@ async fn get_invoice_document_returns_pdf_and_caches_by_paper_width() {
 #[tokio::test]
 async fn get_invoice_document_with_shop_logo_renders() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();

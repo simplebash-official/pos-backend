@@ -1,32 +1,36 @@
 use super::advance_application;
 use super::charge_cost::CostContext;
 use super::charge_cost::prepare_charge_costs;
+use super::hand_over_goods::hand_over_goods;
 use super::job_customer;
 use super::service_sale::resolve_sale_items;
 use crate::clients::db::Db;
+use crate::clients::uow::retry_conflicts;
 use crate::core::calculations;
+use crate::core::calculations::validate_order_discount;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
+use crate::core::utils::parse_day;
 use crate::domain::billing::{
     CompleteSaleResponse, CreateSaleItemRequest, CreateSaleRequest, Handover, InvoiceItem,
-    InvoiceStatus, PricingAdjustments,
+    InvoiceStatus, PaymentDetails,
 };
 use crate::domain::inventory::{Product, StockMovementType};
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::domain::users::ApprovalCaller;
 use crate::domain::warranties::ProductWarranty;
-use crate::modules::billing::model::InvoiceDocument;
+use crate::modules::billing::model::{InvoiceDocument, PaymentDocument};
 use crate::modules::billing::repository;
-use crate::modules::{customers, inventory, print_jobs, repairs, sequences, warranties};
+use crate::modules::billing::service::payments::save_payment;
+use crate::modules::sessions::model::SessionLedger;
+use crate::modules::sessions::service::till;
+use crate::modules::{customers, print_jobs, repairs, sequences, warranties};
 use mongodb::bson::DateTime as BsonDateTime;
 use std::collections::{HashMap, HashSet};
 
 const VALID_PAYMENT_METHODS: &[&str] = &["cash", "card", "online", "split", "credit", "advance"];
 
 const VALID_SOURCE_TYPES: &[&str] = &["retail", "repair", "print", "charge"];
-
-const VALID_DISCOUNT_TYPES: &[&str] = &["percentage", "fixed"];
 
 /// The longest name of a charge: it also describes the expense its cost is filed under.
 const CHARGE_NAME_MAX: usize = 100;
@@ -168,7 +172,17 @@ fn validate_sale_request(body: &CreateSaleRequest) -> AppResult<()> {
             VALID_PAYMENT_METHODS.join(", ")
         )));
     }
+    if body.payment.payment_method == "credit" && !body.payment.is_credit {
+        return Err(AppError::validation(
+            "A sale paid by credit is a credit sale: send isCredit as true",
+        ));
+    }
     if body.payment.payment_method == "split" {
+        if body.payment.is_credit {
+            return Err(AppError::validation(
+                "A credit sale cannot be a split payment: send what is paid now as amountReceivedCents",
+            ));
+        }
         let legs = body.payment.split_payments.as_deref().unwrap_or(&[]);
         if legs.is_empty() {
             return Err(AppError::validation(
@@ -177,7 +191,7 @@ fn validate_sale_request(body: &CreateSaleRequest) -> AppResult<()> {
         }
     }
     if let Some(adjustments) = &body.pricing_adjustments {
-        validate_pricing_adjustments(adjustments)?;
+        validate_order_discount(adjustments)?;
     }
     if body.staff.cashier_name.trim().is_empty() {
         return Err(AppError::validation("staff.cashierName is required"));
@@ -290,48 +304,19 @@ fn resolve_credit_deposit(body: &CreateSaleRequest, total_cents: i64) -> AppResu
         ));
     }
     match body.payment.deposit_method.as_deref() {
-        None | Some("cash") | Some("card") => {}
-        Some(other) => {
-            return Err(AppError::validation(format!(
-                "Invalid deposit method '{other}'. Must be 'cash' or 'card'"
-            )));
-        }
-    }
-    match body.payment.due_date.as_deref() {
-        Some(due) if chrono::NaiveDate::parse_from_str(due, "%Y-%m-%d").is_ok() => {}
+        Some("cash" | "card") => {}
         _ => {
             return Err(AppError::validation(
-                "A payment due date (YYYY-MM-DD) is required when the customer pays part of a credit sale now",
+                "Say how the amount paid now was paid: depositMethod must be cash or card",
             ));
         }
     }
-    Ok(deposit)
-}
-
-fn validate_pricing_adjustments(adjustments: &PricingAdjustments) -> AppResult<()> {
-    match adjustments.discount_type.as_str() {
-        "percentage" => {
-            if !(0.0..=100.0).contains(&adjustments.discount_value) {
-                return Err(AppError::validation(
-                    "pricingAdjustments.discountValue must be between 0 and 100 for a percentage discount",
-                ));
-            }
-        }
-        "fixed" => {
-            if adjustments.discount_value < 0.0 {
-                return Err(AppError::validation(
-                    "pricingAdjustments.discountValue cannot be negative for a fixed discount",
-                ));
-            }
-        }
-        other => {
-            return Err(AppError::validation(format!(
-                "Invalid pricingAdjustments.discountType '{other}'. Must be one of: {}",
-                VALID_DISCOUNT_TYPES.join(", ")
-            )));
-        }
+    if body.payment.due_date.is_none() {
+        return Err(AppError::validation(
+            "A payment due date (YYYY-MM-DD) is required when the customer pays part of a credit sale now",
+        ));
     }
-    Ok(())
+    Ok(deposit)
 }
 
 /// What every line's post-commit step needs to know about the sale.
@@ -367,67 +352,16 @@ async fn apply_line_item_side_effects(
             // missing here if the item had no productKey, which the early
             // return above already excluded.
             let product = resolved_products.get(product_key)?;
-            if let Err(err) = inventory::service::stock_batch::move_allocations(
-                db,
-                &product.key,
-                &item.batch_allocations,
-                -1,
-                StockMovementType::Sale,
-                &inserted_invoice.key,
-                &format!("Sale on invoice {}", inserted_invoice.invoice_number),
-            )
-            .await
-            {
-                return Some(format!(
-                    "Stock for '{}' could not be adjusted: {err}",
-                    item.name
-                ));
-            }
-
-            if product.is_serialized {
-                for serial_number in &item.serial_numbers {
-                    let serial = match inventory::service::product_serial::resolve_in_stock_serial(
-                        db,
-                        &product.key,
-                        serial_number,
-                    )
-                    .await
-                    {
-                        Ok(serial) => serial,
-                        Err(err) => {
-                            return Some(format!(
-                                "Serial {serial_number} of '{}' could not be marked sold: {err}",
-                                item.name
-                            ));
-                        }
-                    };
-                    let Some(serial_id) = serial.id else {
-                        return Some(format!(
-                            "Serial {serial_number} of '{}' has no stored id and was not marked sold",
-                            item.name
-                        ));
-                    };
-                    if let Err(err) = inventory::service::product_serial::mark_serial_sold(
-                        db,
-                        serial_id,
-                        &inserted_invoice.key,
-                    )
-                    .await
-                    {
-                        return Some(format!(
-                            "Serial {serial_number} of '{}' could not be marked sold: {err}",
-                            item.name
-                        ));
-                    }
-                }
-            }
-
             let warranty = match &sale.warranty_overrides[line_index] {
                 Some(chosen) => chosen,
                 None => &product.warranty,
             };
-            if let Err(err) = warranties::service::issue_for_sale_line(
+            hand_over_goods(
                 db,
+                product,
+                item,
+                &inserted_invoice.key,
+                &format!("Sale on invoice {}", inserted_invoice.invoice_number),
                 warranties::service::SaleLine {
                     invoice_key: &inserted_invoice.key,
                     invoice_number: &inserted_invoice.invoice_number,
@@ -442,18 +376,13 @@ async fn apply_line_item_side_effects(
                     unit_price_cents: item.unit_price_cents,
                     serial_numbers: &item.serial_numbers,
                     warranty,
+                    exchange: None,
                     actor: sale.actor,
                     device_id: sale.device_id.clone(),
                 },
             )
             .await
-            {
-                return Some(format!(
-                    "The warranty for '{}' could not be recorded: {err}",
-                    item.name
-                ));
-            }
-            None
+            .err()
         }
         "repair" => match (&item.source_ticket_key, sale.handovers[line_index]) {
             (Some(ticket_key), Some(handover)) => {
@@ -607,40 +536,53 @@ async fn apply_line_item_side_effects(
     }
 }
 
-/// What the sale takes in as `(cash, card, online, left on credit)`.
-fn money_by_method(
-    body: &CreateSaleRequest,
-    payable_cents: i64,
-    credit_deposit_cents: i64,
-) -> (i64, i64, i64, i64) {
-    if body.payment.is_credit {
-        let unpaid = payable_cents - credit_deposit_cents;
-        return if body.payment.deposit_method.as_deref() == Some("card") {
-            (0, credit_deposit_cents, 0, unpaid)
-        } else {
-            (credit_deposit_cents, 0, 0, unpaid)
-        };
-    }
-    let (mut cash, mut card, mut online) = (0, 0, 0);
-    match &body.payment.split_payments {
-        Some(split) if body.payment.payment_method == "split" => {
-            for leg in split {
-                match leg.method.as_str() {
-                    "cash" => cash += leg.amount_cents,
-                    "card" => card += leg.amount_cents,
-                    "online" => online += leg.amount_cents,
-                    _ => {}
-                }
-            }
+/// Money a sale takes in now: how, how much, and the note kept on its payment row.
+struct Tender {
+    method: String,
+    amount_cents: i64,
+    notes: Option<String>,
+}
+
+/// The real money the customer hands over at the till: every leg of a split, the deposit of a
+/// credit sale, or the whole bill. What an advance covers is not in it.
+fn tenders(payment: &PaymentDetails, payable_cents: i64, credit_deposit_cents: i64) -> Vec<Tender> {
+    if payment.is_credit {
+        if credit_deposit_cents == 0 {
+            return Vec::new();
         }
-        _ => match body.payment.payment_method.as_str() {
-            "cash" => cash += payable_cents,
-            "card" => card += payable_cents,
-            "online" => online += payable_cents,
-            _ => {}
-        },
+        let method = payment.deposit_method.as_deref().unwrap_or("cash");
+        let card = payment.card_last4.as_deref().filter(|_| method == "card");
+        return vec![Tender {
+            method: method.to_string(),
+            amount_cents: credit_deposit_cents,
+            notes: Some(match card {
+                Some(last4) if !last4.is_empty() => {
+                    format!("Deposit at checkout — card ending {last4}")
+                }
+                _ => "Deposit at checkout".to_string(),
+            }),
+        }];
     }
-    (cash, card, online, 0)
+    if payable_cents == 0 {
+        return Vec::new();
+    }
+    let card_note =
+        |last4: &Option<String>| last4.as_ref().map(|last4| format!("Card ending {last4}"));
+    match &payment.split_payments {
+        Some(legs) if payment.payment_method == "split" => legs
+            .iter()
+            .map(|leg| Tender {
+                method: leg.method.clone(),
+                amount_cents: leg.amount_cents,
+                notes: card_note(&leg.card_last4),
+            })
+            .collect(),
+        _ => vec![Tender {
+            method: payment.payment_method.clone(),
+            amount_cents: payable_cents,
+            notes: card_note(&payment.card_last4),
+        }],
+    }
 }
 
 /// Completes the sale.
@@ -652,6 +594,12 @@ pub async fn complete_sale(
 ) -> AppResult<CompleteSaleResponse> {
     crate::core::logging::domain::tracked("billing.sale_completed", async move {
         validate_sale_request(&body)?;
+        let due_date = body
+            .payment
+            .due_date
+            .as_deref()
+            .map(|due| parse_day("payment due date", due))
+            .transpose()?;
         let cashier_id = caller.user_id.clone();
         let handovers: Vec<Option<Handover>> =
             body.items.iter().map(|item| item.handover).collect();
@@ -727,25 +675,21 @@ pub async fn complete_sale(
             calculations::validate_split_payments(payable_cents, legs)?;
         }
 
-        // Resolve and lock-check the register session (rejects closed or mid-count closing shifts).
-        let session_doc = crate::modules::sessions::service::resolve_writable_session(
+        let tenders = tenders(&body.payment, payable_cents, credit_deposit_cents);
+        let cash_in_cents: i64 = tenders
+            .iter()
+            .filter(|tender| tender.method == "cash")
+            .map(|tender| tender.amount_cents)
+            .sum();
+        // The shift the sale goes on. A closed one, or one being counted, is refused.
+        let till = till::open_till(
             db,
             body.session_key.as_deref(),
             &cashier_id,
+            cash_in_cents != 0,
         )
         .await?;
-        let active_session_key = session_doc.as_ref().map(|s| s.key.clone());
-        // Cash updates the shop's shared drawer in SharedShop mode, or the shift owner's drawer in Personal mode.
-        let active_session_owner = match session_doc.as_ref() {
-            Some(sess) => Some(
-                crate::modules::sessions::service::active_drawer_key(db, Some(sess), &cashier_id)
-                    .await?,
-            ),
-            None => None,
-        };
-
-        let (cash_delta, card_delta, online_delta, credit_delta) =
-            money_by_method(&body, payable_cents, credit_deposit_cents);
+        let active_session_key = till.as_ref().map(|till| till.session_key.clone());
 
         let mut charge_costs = prepare_charge_costs(
             db,
@@ -753,28 +697,15 @@ pub async fn complete_sale(
             CostContext {
                 caller: &caller,
                 session_key: active_session_key.as_deref(),
-                cash_in_cents: cash_delta,
+                cash_in_cents,
                 approval: body.cost_approval.as_ref(),
                 device_id: device_id.as_deref(),
             },
         )
         .await?;
 
-        let reservation = sequences::service::reserve_sequence(
-            db,
-            "invoice".to_string(),
-            ReserveSequenceRequest {
-                block_size: Some(1),
-                device_id: device_id.clone(),
-            },
-        )
-        .await?;
-        let invoice_number = format!(
-            "{}{:0width$}",
-            reservation.prefix,
-            reservation.start,
-            width = reservation.padding
-        );
+        let invoice_number =
+            sequences::service::next_number(db, "invoice", device_id.clone()).await?;
 
         let status = if body.payment.is_credit {
             InvoiceStatus::from_progress(total_cents, advance_cents + credit_deposit_cents, 0)
@@ -811,7 +742,7 @@ pub async fn complete_sale(
             is_credit: body.payment.is_credit,
             amount_received_cents: body.payment.amount_received_cents,
             change_due_cents,
-            due_date: body.payment.due_date.clone(),
+            due_date: due_date.map(|day| day.to_string()),
             card_last4: if body.payment.is_credit && !deposit_is_card {
                 None
             } else {
@@ -839,9 +770,6 @@ pub async fn complete_sale(
             updated_by_device: device_id.clone(),
         };
 
-        // From this point on, the sale is committed: nothing below reports
-        // failure back to the cashier (D4) — every sub-step collects into
-        // `warnings` instead.
         charge_costs.set_invoice_number(&invoice_document.invoice_number);
         let advance_payments = advance_application::payment_documents(
             &applied_advances,
@@ -853,132 +781,57 @@ pub async fn complete_sale(
                 at: now,
             },
         );
-        let mut payment_documents = Vec::new();
-        let inserted_invoice = if charge_costs.is_empty() && advance_payments.is_empty() {
-            repository::insert_invoice(db, invoice_document).await?
-        } else {
-            // The money a charge cost and the advances a bill used are saved with the invoice,
-            // or none of them is.
+        let money = tenders.into_iter().map(|tender| PaymentDocument {
+            id: None,
+            key: generate_id(prefixes::PAYMENT),
+            invoice_key: Some(invoice_document.key.clone()),
+            amount_cents: tender.amount_cents,
+            payment_method: tender.method,
+            notes: tender.notes,
+            session_key: active_session_key.clone(),
+            recorded_by_user_id: cashier_id.clone(),
+            recorded_by_name_snapshot: body.staff.cashier_name.clone(),
+            recorded_at: now,
+            version: 1,
+            created_at: now,
+            updated_at: now,
+            advance_key: None,
+        });
+        let new_payments: Vec<PaymentDocument> =
+            advance_payments.into_iter().chain(money).collect();
+
+        // The bill, its payments, what a charge cost, the shift and the drawer are saved together,
+        // or none of them is.
+        let (inserted_invoice, payment_documents) = retry_conflicts(|| async {
             let mut tx = db.begin().await?;
-            let inserted = repository::insert_invoice(&mut tx, invoice_document).await?;
-            for advance_payment in advance_payments {
-                payment_documents.push(repository::insert_payment(&mut tx, advance_payment).await?);
+            let inserted_invoice =
+                repository::insert_invoice(&mut tx, invoice_document.clone()).await?;
+            let mut payment_documents = Vec::with_capacity(new_payments.len());
+            for payment in &new_payments {
+                payment_documents
+                    .push(save_payment(&mut tx, till.as_ref(), payment.clone()).await?);
             }
-            charge_costs.write(&mut tx).await?;
+            if inserted_invoice.is_credit
+                && let Some(till) = &till
+            {
+                let mut ledger = SessionLedger::default();
+                ledger.record_credit_invoice(
+                    inserted_invoice.total_cents,
+                    inserted_invoice.advance_cents,
+                    inserted_invoice.amount_received_cents,
+                );
+                till.book(&mut tx, &ledger).await?;
+            }
+            charge_costs.clone().write(&mut tx).await?;
             tx.commit().await?;
-            inserted
-        };
+            Ok((inserted_invoice, payment_documents))
+        })
+        .await?;
+
+        // From this point on, the sale is committed: nothing below reports
+        // failure back to the cashier (D4) — every sub-step collects into
+        // `warnings` instead.
         let mut warnings: Vec<String> = Vec::new();
-
-        if !body.payment.is_credit && payable_cents > 0 {
-            // Matches the mock's simplicity (`mockInvoices.ts::createInvoice`):
-            // a non-credit sale is fully paid at completion, regardless of the
-            // tendered/change breakdown recorded for display.
-            let legs: Vec<(String, i64, Option<String>)> = match &body.payment.split_payments {
-                Some(split) if body.payment.payment_method == "split" => split
-                    .iter()
-                    .map(|leg| (leg.method.clone(), leg.amount_cents, leg.card_last4.clone()))
-                    .collect(),
-                _ => vec![(
-                    body.payment.payment_method.clone(),
-                    payable_cents,
-                    body.payment.card_last4.clone(),
-                )],
-            };
-
-            for (method, amount_cents, card_last4) in legs {
-                let payment_document = crate::modules::billing::model::PaymentDocument {
-                    id: None,
-                    key: generate_id(prefixes::PAYMENT),
-                    invoice_key: inserted_invoice.key.clone(),
-                    amount_cents,
-                    payment_method: method,
-                    notes: card_last4.map(|last4| format!("Card ending {last4}")),
-                    session_key: active_session_key.clone(),
-                    recorded_by_user_id: cashier_id.clone(),
-                    recorded_by_name_snapshot: body.staff.cashier_name.clone(),
-                    recorded_at: now,
-                    version: 1,
-                    created_at: now,
-                    updated_at: now,
-                    advance_key: None,
-                };
-                match repository::insert_payment(db, payment_document).await {
-                    Ok(inserted) => payment_documents.push(inserted),
-                    Err(err) => warnings.push(format!(
-                        "Invoice {} was created but a payment record failed to save: {err}",
-                        inserted_invoice.invoice_number
-                    )),
-                }
-            }
-        } else if credit_deposit_cents > 0 {
-            // Up-front deposit on a credit sale. Recorded as a real payment row
-            // so the invoice reads `partially_paid` and the outstanding balance
-            // is derived (total − Σ payments) everywhere, exactly like a later
-            // installment. The customer-balance effect of this deposit is folded
-            // into the single `apply_financial_delta` call below — it must NOT
-            // also go through `service::payments`, or the balance would be
-            // decremented twice.
-            let deposit_document = crate::modules::billing::model::PaymentDocument {
-                id: None,
-                key: generate_id(prefixes::PAYMENT),
-                invoice_key: inserted_invoice.key.clone(),
-                amount_cents: credit_deposit_cents,
-                payment_method: deposit_method.to_string(),
-                notes: Some(
-                    match (deposit_is_card, body.payment.card_last4.as_deref()) {
-                        (true, Some(last4)) if !last4.is_empty() => {
-                            format!("Deposit at checkout — card ending {last4}")
-                        }
-                        _ => "Deposit at checkout".to_string(),
-                    },
-                ),
-                session_key: active_session_key.clone(),
-                recorded_by_user_id: cashier_id.clone(),
-                recorded_by_name_snapshot: body.staff.cashier_name.clone(),
-                recorded_at: now,
-                version: 1,
-                created_at: now,
-                updated_at: now,
-                advance_key: None,
-            };
-            match repository::insert_payment(db, deposit_document).await {
-                Ok(inserted) => payment_documents.push(inserted),
-                Err(err) => warnings.push(format!(
-                    "Invoice {} was created but the deposit payment record failed to save: {err}",
-                    inserted_invoice.invoice_number
-                )),
-            }
-        }
-
-        // Track payment breakdown against register session and cash drawer
-        if let (Some(sess_key), Some(owner)) = (&active_session_key, &active_session_owner) {
-            if let Err(err) =
-                crate::modules::sessions::repository::sessions::increment_session_sales(
-                    db,
-                    sess_key,
-                    cash_delta,
-                    card_delta,
-                    online_delta,
-                    credit_delta,
-                )
-                .await
-            {
-                warnings.push(format!(
-                    "Register session sales counters failed to update: {err}"
-                ));
-            }
-
-            if cash_delta != 0
-                && let Err(err) =
-                    crate::modules::sessions::repository::drawer::update_drawer_balance(
-                        db, owner, cash_delta,
-                    )
-                    .await
-            {
-                warnings.push(format!("Cash drawer balance failed to update: {err}"));
-            }
-        }
 
         // Run every line item's stock/ticket side effect concurrently instead of
         // one-at-a-time — each retail line pays up to 3 sequential Mongo round

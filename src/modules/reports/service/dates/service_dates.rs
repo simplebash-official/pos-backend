@@ -1,134 +1,10 @@
 use crate::core::error::{AppError, AppResult};
+use crate::domain::reports::Granularity;
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, Utc};
 
-/// Computes the `[start, end)` UTC bounds for a given preset or custom date range.
-pub(crate) fn parse_date_range(
-    preset: Option<&str>,
-    from: Option<&str>,
-    to: Option<&str>,
-) -> AppResult<(DateTime<Utc>, DateTime<Utc>)> {
-    let now = Utc::now();
-    let today = now.date_naive();
-    let today_start = today
-        .and_hms_opt(0, 0, 0)
-        .expect("00:00:00 is valid")
-        .and_utc();
-
-    match preset.map(|p| p.to_lowercase()).as_deref() {
-        Some("today") => {
-            let end = today_start + Duration::days(1);
-            Ok((today_start, end))
-        }
-        Some("yesterday") => {
-            let start = today_start - Duration::days(1);
-            Ok((start, today_start))
-        }
-        Some("this_week") => {
-            let days_since_monday = today.weekday().num_days_from_monday() as i64;
-            let start = (today - Duration::days(days_since_monday))
-                .and_hms_opt(0, 0, 0)
-                .expect("valid time")
-                .and_utc();
-            let end = start + Duration::days(7);
-            Ok((start, end))
-        }
-        Some("this_month") => {
-            let year = today.year();
-            let month = today.month();
-            let start = NaiveDate::from_ymd_opt(year, month, 1)
-                .expect("valid 1st of month")
-                .and_hms_opt(0, 0, 0)
-                .expect("valid time")
-                .and_utc();
-
-            let next_month_date = if month == 12 {
-                NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("valid Jan 1 next year")
-            } else {
-                NaiveDate::from_ymd_opt(year, month + 1, 1).expect("valid next month")
-            };
-            let end = next_month_date
-                .and_hms_opt(0, 0, 0)
-                .expect("valid time")
-                .and_utc();
-            Ok((start, end))
-        }
-        Some("last_month") => {
-            let year = today.year();
-            let month = today.month();
-            let (last_year, last_month) = if month == 1 {
-                (year - 1, 12)
-            } else {
-                (year, month - 1)
-            };
-            let start = NaiveDate::from_ymd_opt(last_year, last_month, 1)
-                .expect("valid 1st of last month")
-                .and_hms_opt(0, 0, 0)
-                .expect("valid time")
-                .and_utc();
-            let end = NaiveDate::from_ymd_opt(year, month, 1)
-                .expect("valid 1st of this month")
-                .and_hms_opt(0, 0, 0)
-                .expect("valid time")
-                .and_utc();
-            Ok((start, end))
-        }
-        Some("this_year") => {
-            let year = today.year();
-            let start = NaiveDate::from_ymd_opt(year, 1, 1)
-                .expect("valid Jan 1")
-                .and_hms_opt(0, 0, 0)
-                .expect("valid time")
-                .and_utc();
-            let end = NaiveDate::from_ymd_opt(year + 1, 1, 1)
-                .expect("valid Jan 1 next year")
-                .and_hms_opt(0, 0, 0)
-                .expect("valid time")
-                .and_utc();
-            Ok((start, end))
-        }
-        Some("all_time") => {
-            let y = today.year();
-            let start = NaiveDate::from_ymd_opt(y - 1, 1, 1)
-                .expect("valid Jan 1 last year")
-                .and_hms_opt(0, 0, 0)
-                .expect("valid time")
-                .and_utc();
-            let end = today_start + Duration::days(1);
-            Ok((start, end))
-        }
-        Some("custom") | None => {
-            let end = if let Some(t) = to.filter(|s| !s.trim().is_empty()) {
-                parse_iso_or_ymd(t.trim(), RangeBound::End)?
-            } else {
-                today_start + Duration::days(1)
-            };
-
-            let start = if let Some(f) = from.filter(|s| !s.trim().is_empty()) {
-                parse_iso_or_ymd(f.trim(), RangeBound::Start)?
-            } else if end < today_start {
-                end - Duration::days(30)
-            } else {
-                today_start
-            };
-
-            if start > end {
-                return Err(AppError::validation("Start date cannot be after end date"));
-            }
-
-            Ok((start, end))
-        }
-        Some(unknown) => Err(AppError::validation(format!(
-            "Unknown date preset '{unknown}'. Supported presets: today, yesterday, this_week, this_month, last_month, this_year, all_time, custom"
-        ))),
-    }
-}
-
-/// The shop-local (`report_tz`) equivalent of `parse_date_range`: preset and
-/// `YYYY-MM-DD` bounds are resolved against Sri Lanka local time, then
-/// converted to the `[start, end)` UTC window the Mongo `$match` needs. An
-/// RFC3339 `from`/`to` is already absolute and passes through unchanged.
-/// Used by every `/reports/analytics/*` endpoint; the older endpoints keep
-/// `parse_date_range` (UTC).
+/// The `[start, end)` window of a preset or custom period, as UTC instants. Presets and
+/// `YYYY-MM-DD` bounds are days in the shop's own time; an RFC3339 `from`/`to` is already
+/// absolute and passes through unchanged. No period at all means today.
 pub(crate) fn parse_date_range_tz(
     preset: Option<&str>,
     from: Option<&str>,
@@ -249,39 +125,6 @@ fn parse_local_or_rfc3339(
     )))
 }
 
-/// Parses a date string as either YYYY-MM-DD or RFC3339.
-/// For YYYY-MM-DD, `RangeBound::End` returns the next day at 00:00:00 UTC (exclusive upper bound).
-pub(crate) fn parse_iso_or_ymd(s: &str, bound: RangeBound) -> AppResult<DateTime<Utc>> {
-    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-        return Ok(dt.with_timezone(&Utc));
-    }
-
-    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        let target_date = if bound == RangeBound::End {
-            d + Duration::days(1)
-        } else {
-            d
-        };
-        return Ok(target_date
-            .and_hms_opt(0, 0, 0)
-            .expect("00:00:00 is valid")
-            .and_utc());
-    }
-
-    Err(AppError::validation(format!(
-        "Invalid date format '{s}'. Expected YYYY-MM-DD or RFC3339 timestamp."
-    )))
-}
-
-/// Which end of a date range a bare `YYYY-MM-DD` stands for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RangeBound {
-    /// The first instant of the day.
-    Start,
-    /// The exclusive upper bound: midnight at the start of the next day.
-    End,
-}
-
 pub(crate) fn report_tz() -> FixedOffset {
     FixedOffset::east_opt(REPORT_TZ_OFFSET_SECS).expect("valid fixed offset")
 }
@@ -297,7 +140,26 @@ pub(crate) const REPORT_TZ_MONGO: &str = "+05:30";
 /// `REPORT_TZ_MONGO` string passed to `$dateTrunc` / `$hour` / `$isoDayOfWeek`)
 /// so "Tuesday", "August", and "9am" mean what the shop owner expects; a
 /// bare-UTC bucket pushes the local 00:00–05:29 slice into the previous day.
-/// The older endpoints (`dashboard`, `daily-sales`, `monthly-profit`, …) stay
-/// on the UTC `parse_date_range` below — they are almost always "today" /
-/// "this_month" where the boundary barely moves.
 pub(crate) const REPORT_TZ_OFFSET_SECS: i32 = crate::core::utils::SHOP_TZ_OFFSET_SECS;
+
+/// Aligns an instant down to the start of its bucket, in shop-local time.
+pub(crate) fn align_bucket(instant: DateTime<Utc>, gran: Granularity) -> DateTime<Utc> {
+    let tz = report_tz();
+    let local = instant.with_timezone(&tz);
+    let date = local.date_naive();
+    let aligned_date = match gran {
+        Granularity::Day => date,
+        Granularity::Week => date - Duration::days(date.weekday().num_days_from_monday() as i64),
+        Granularity::Month => NaiveDate::from_ymd_opt(date.year(), date.month(), 1)
+            .expect("the first of a month is a valid date"),
+        Granularity::Year => NaiveDate::from_ymd_opt(date.year(), 1, 1)
+            .expect("the first of a month is a valid date"),
+    };
+    aligned_date
+        .and_hms_opt(0, 0, 0)
+        .expect("midnight is a valid time")
+        .and_local_timezone(tz)
+        .single()
+        .expect("a fixed offset has no ambiguous local time")
+        .with_timezone(&Utc)
+}

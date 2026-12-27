@@ -65,6 +65,11 @@ async fn reset_admin_credentials_rotates_the_password() {
         .await
         .expect("reset_admin_credentials should succeed against an existing admin");
     assert_eq!(updated.username, "admin");
+    let version: i64 = sqlx::query_scalar("SELECT version FROM users WHERE username = 'admin'")
+        .fetch_one(app.db_handle.as_sqlite().expect("a SQLite database"))
+        .await
+        .expect("the admin is stored");
+    assert_eq!(version, 2, "a new password is a new version of the account");
 
     // Old credentials no longer work.
     let (old_status, _) = send(

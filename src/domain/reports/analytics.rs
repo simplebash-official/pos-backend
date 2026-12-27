@@ -73,7 +73,7 @@ pub struct AnalyticsPaymentMethodsResponse {
 // basis points (1% = 100 bps) so ratios stay integer.
 
 /// Shared query for the analytics endpoints. Presets match
-/// `service::dates::parse_date_range` (`today` … `custom`).
+/// `service::dates::parse_date_range_tz` (`today` … `custom`).
 #[derive(Debug, Clone, Default, Deserialize, ToSchema, IntoParams)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalyticsRangeQuery {
@@ -215,19 +215,6 @@ pub struct PaymentMethodBreakdown {
     pub credit_cents: i64,
     /// Paid from customer advances, which were counted when they were received.
     pub advance_cents: i64,
-}
-
-/// Query parameters for date-filtered reports with preset or custom range.
-#[derive(Debug, Clone, Default, Deserialize, ToSchema, IntoParams)]
-#[serde(rename_all = "camelCase")]
-pub struct ReportDateRangeQuery {
-    /// Preset range: `"today"`, `"yesterday"`, `"this_week"`, `"this_month"`,
-    /// `"last_month"`, `"this_year"`, `"all_time"`, or `"custom"`.
-    pub preset: Option<String>,
-    /// Start date (YYYY-MM-DD or ISO 8601 timestamp), used for `"custom"`.
-    pub from: Option<String>,
-    /// End date (YYYY-MM-DD or ISO 8601 timestamp), used for `"custom"`.
-    pub to: Option<String>,
 }
 
 // --- sales by category ---------------------------------------------------

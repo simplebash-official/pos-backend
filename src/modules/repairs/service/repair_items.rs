@@ -268,9 +268,13 @@ pub(crate) async fn price_items(
 }
 
 /// The job's stock parts found in stock, in item order, without moving anything.
-async fn plan_parts(db: &Db, repair: &Repair) -> AppResult<Vec<PlannedPart>> {
+pub(super) async fn plan_parts(
+    db: &Db,
+    ticket_number: &str,
+    items: &[RepairItem],
+) -> AppResult<Vec<PlannedPart>> {
     let mut picks = Vec::new();
-    for item in &repair.items {
+    for item in items {
         let Some(RepairPart::Stock {
             product_key,
             serial_number,
@@ -282,8 +286,8 @@ async fn plan_parts(db: &Db, repair: &Repair) -> AppResult<Vec<PlannedPart>> {
         };
         if serial_number.is_some() == selling_price_cents.is_some() {
             return Err(AppError::internal(format!(
-                "repair {} item {} has a stock part without exactly one of a serial and a price",
-                repair.ticket_number, item.key
+                "repair {ticket_number} item {} has a stock part without exactly one of a serial and a price",
+                item.key
             )));
         }
         picks.push(JobPartPick {
@@ -299,11 +303,13 @@ async fn plan_parts(db: &Db, repair: &Repair) -> AppResult<Vec<PlannedPart>> {
 /// Checks every stock part of the job is still in stock, without moving anything. Billing calls
 /// it before the invoice is written, so a part sold in the meantime stops the sale.
 pub(crate) async fn check_parts_in_stock(db: &Db, repair: &Repair) -> AppResult<()> {
-    plan_parts(db, repair).await.map(|_| ())
+    plan_parts(db, &repair.ticket_number, &repair.items)
+        .await
+        .map(|_| ())
 }
 
 /// Takes the job's stock parts out of stock: one movement per batch, tagged with
-/// `movement_type` and `reference` (the invoice for a billed job, the job itself for a rework),
+/// `movement_type` and `reference` (the invoice that bills it),
 /// and a serialized part marked sold against that same reference. Everything is planned first,
 /// so a part no longer in stock fails before any of them moves.
 pub(crate) async fn use_parts(
@@ -313,8 +319,8 @@ pub(crate) async fn use_parts(
     reference: &str,
 ) -> AppResult<()> {
     let note = format!("Part used on repair {}", repair.ticket_number);
-    let parts = plan_parts(db, repair).await?;
-    job_parts::take_job_parts(db, parts, movement_type, reference, &note).await
+    let parts = plan_parts(db, &repair.ticket_number, &repair.items).await?;
+    job_parts::take_job_parts(db, &parts, movement_type, reference, &note).await
 }
 
 #[cfg(test)]

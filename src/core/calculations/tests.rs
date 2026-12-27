@@ -107,5 +107,16 @@ fn test_validate_split_payments() {
     ];
     assert!(validate_split_payments(1000, &legs).is_ok());
     assert!(validate_split_payments(900, &legs).is_err());
+    assert!(validate_split_payments(1100, &legs).is_err());
     assert!(validate_split_payments(1000, &[]).is_err());
+}
+
+#[test]
+fn a_fixed_discount_rounds_like_the_preview() {
+    let discount = PricingAdjustments {
+        discount_type: "fixed".to_string(),
+        discount_value: 140.6,
+    };
+    let (_, _, cents) = compute_order_discount(1140, Some(&discount));
+    assert_eq!(cents, 141, "the billing screen shows 141 for the same bill");
 }

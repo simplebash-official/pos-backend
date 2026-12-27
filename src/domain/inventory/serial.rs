@@ -70,10 +70,11 @@ pub struct SerialLookup {
 
 /// Lifecycle of one physical serialized unit of a product. A unit starts
 /// `InStock` when received on a purchase, becomes `Sold` at checkout, and
-/// on a later credit-note return moves to exactly one of `ReturnedResalable`
-/// / `ReturnedFaulty` / `UnderWarrantyClaim` / `WrittenOff` depending on the
-/// return line's `condition`/`disposition` (see
-/// `billing::service::credit_notes::create_credit_note`) — this is
+/// on a later credit-note return goes back to `InStock` when it can be sold
+/// again, or moves to exactly one of `ReturnedFaulty` / `UnderWarrantyClaim` /
+/// `WrittenOff`, depending on the return line's `condition`/`disposition` (see
+/// `billing::service::credit_notes::create_credit_note`). A returned unit
+/// keeps the note in its `credit_note_key`, also once it is sold again. This is
 /// per-unit history, kept separate from the product's aggregate
 /// `stock_quantity` so an individual unit can be traced end to end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -81,7 +82,6 @@ pub struct SerialLookup {
 pub enum SerialStatus {
     InStock,
     Sold,
-    ReturnedResalable,
     ReturnedFaulty,
     UnderWarrantyClaim,
     WrittenOff,
@@ -94,7 +94,6 @@ impl SerialStatus {
         match self {
             Self::InStock => "in_stock",
             Self::Sold => "sold",
-            Self::ReturnedResalable => "returned_resalable",
             Self::ReturnedFaulty => "returned_faulty",
             Self::UnderWarrantyClaim => "under_warranty_claim",
             Self::WrittenOff => "written_off",
@@ -108,7 +107,6 @@ impl std::str::FromStr for SerialStatus {
         match s {
             "in_stock" => Ok(Self::InStock),
             "sold" => Ok(Self::Sold),
-            "returned_resalable" => Ok(Self::ReturnedResalable),
             "returned_faulty" => Ok(Self::ReturnedFaulty),
             "under_warranty_claim" => Ok(Self::UnderWarrantyClaim),
             "written_off" => Ok(Self::WrittenOff),

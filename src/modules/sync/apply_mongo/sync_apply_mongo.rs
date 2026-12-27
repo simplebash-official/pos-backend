@@ -219,9 +219,6 @@ pub(super) fn note_scope(
             if let Some(customer) = text("customerKey", "customer_key") {
                 scope.customer_keys.insert(customer.to_string());
             }
-            if let Some(session) = text("sessionKey", "session_key") {
-                scope.session_keys.insert(session.to_string());
-            }
         }
         "payments" => {
             if let Some(invoice) = text("invoiceKey", "invoice_key") {
@@ -254,6 +251,8 @@ pub(super) fn note_scope(
                 if let Some(user) = text("recordedByUserId", "recorded_by_user_id") {
                     scope.drawer_keys.insert(user.to_string());
                 }
+                // Undoing a movement moves the drawer of whoever recorded it, not of who undid it.
+                scope.refresh_drawers |= text("reversesKey", "reverses_key").is_some();
             }
         }
         "advances" | "advanceSettlements" => {

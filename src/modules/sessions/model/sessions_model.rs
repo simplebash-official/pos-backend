@@ -1,3 +1,4 @@
+use super::session_ledger::SessionLedger;
 use crate::domain::sessions::CashDirection;
 use crate::domain::sessions::CashMovement;
 use crate::domain::sessions::CashMovementType;
@@ -233,13 +234,21 @@ impl RegisterSessionDocument {
     #[must_use]
     /// The cash the drawer should hold: the opening float plus cash sales and pay-ins, minus pay-outs, refunds, owner withdrawals and drops.
     pub fn calculate_expected_cash(&self) -> i64 {
-        self.opening_float_cents + self.total_cash_sales_cents + self.total_pay_in_cents
-            - self.total_pay_out_cents
-            - self.total_cash_refunds_cents
-            + self.total_cash_advances_cents
-            - self.total_cash_advance_refunds_cents
-            - self.total_owner_withdrawals_cents
-            - self.total_cash_drops_cents
+        SessionLedger {
+            total_cash_sales_cents: self.total_cash_sales_cents,
+            total_card_sales_cents: self.total_card_sales_cents,
+            total_online_sales_cents: self.total_online_sales_cents,
+            total_credit_sales_cents: self.total_credit_sales_cents,
+            total_cash_refunds_cents: self.total_cash_refunds_cents,
+            total_cash_advances_cents: self.total_cash_advances_cents,
+            total_cash_advance_refunds_cents: self.total_cash_advance_refunds_cents,
+            total_pay_in_cents: self.total_pay_in_cents,
+            total_pay_out_cents: self.total_pay_out_cents,
+            total_owner_withdrawals_cents: self.total_owner_withdrawals_cents,
+            total_cash_drops_cents: self.total_cash_drops_cents,
+            has_late_movements: self.has_late_movements,
+        }
+        .expected_cash(self.opening_float_cents)
     }
 
     #[must_use]

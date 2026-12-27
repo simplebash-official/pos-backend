@@ -4,7 +4,6 @@
 
 mod analytics_engine;
 pub mod cache;
-pub mod charts;
 pub mod feed;
 pub mod indexes;
 pub mod singleflight;

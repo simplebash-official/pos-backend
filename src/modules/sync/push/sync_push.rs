@@ -193,12 +193,7 @@ pub async fn push_batch(db: &Db, device_id: &str, req: PushRequest) -> AppResult
             "A push carries at most {MAX_PUSH_CHANGES} changes"
         )));
     }
-    if !cloud_store::ensure_device_active(db, device_id).await? {
-        return Err(AppError::forbidden_with_code(
-            "This device has been revoked",
-            "DEVICE_REVOKED",
-        ));
-    }
+    cloud_store::ensure_device_active(db, device_id).await?;
 
     cloud_store::ensure_device_app_current(db, device_id).await?;
 

@@ -320,7 +320,7 @@ async fn shared_shop_sessions_two_offline_devices_and_joining_bootstrap_converge
                 "customer": { "customerKey": cust_key },
                 "staff": { "cashierName": "D2" },
                 "items": [{ "productKey": prod_key, "sellingPriceCents": 500, "quantity": 8, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": true, "amountReceivedCents": 1000, "dueDate": "2099-01-01" },
+                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": true, "amountReceivedCents": 1000, "depositMethod": "cash", "dueDate": "2099-01-01" },
                 "shopProfileSnapshot": { "tradingName": "Conv Shared Shop" }
             })),
         )
@@ -722,5 +722,80 @@ async fn concurrent_offline_shared_shift_opens_converge_deterministically() {
         Some(11000)
     );
 
+    cloud.mongo().drop().await.ok();
+}
+
+/// Personal shifts: a cashier takes cash out between shifts and the owner undoes it. The money is
+/// back in the cashier's drawer on the device it happened on, on the other one and in the cloud.
+#[tokio::test]
+async fn cash_undone_by_somebody_else_goes_back_to_the_same_drawer_everywhere() {
+    let cloud = common::spawn_app_multi_tenant().await;
+    start_consumer(&cloud).await;
+    let mut devices = vec![Device::new(51, &cloud).await, Device::new(52, &cloud).await];
+    for d in &devices {
+        d.sync(
+            "POST",
+            "/api/sync/enable",
+            Some(json!({ "tenantId": TENANT, "deviceId": d.id })),
+        )
+        .await;
+        reserve_blocks(&cloud, d).await;
+    }
+    push_all(&cloud, &devices[0]).await;
+    wait_for_cloud_quiet(&cloud).await;
+    bootstrap(&cloud, &mut devices[1]).await;
+
+    let cashier = user_token(&devices[0].app.config, "usr_c1", Role::Staff, "Cashier One");
+    let by_cashier = async |uri: &str, body: Value| {
+        let router = &devices[0].app.router;
+        let (status, reply) = call(router, "POST", uri, &cashier, Some(body)).await;
+        assert!(status.is_success(), "{uri}: {reply}");
+        reply["data"]["key"].as_str().expect("a key").to_string()
+    };
+    let shift = by_cashier(
+        "/api/sessions/open",
+        json!({ "terminalId": "term_1", "openingFloatCents": 5000 }),
+    )
+    .await;
+    by_cashier(
+        &format!("/api/sessions/{shift}/close"),
+        json!({ "countedCashCents": 5000, "closingFloatCents": 5000, "cashDropToSafeCents": 0 }),
+    )
+    .await;
+    let paid = by_cashier(
+        "/api/sessions/movements",
+        json!({
+            "movementType": "petty_expense", "amountCents": 2000, "terminalId": "term_1",
+            "categoryKey": category_key(CashMovementType::PettyExpense, "Tea and refreshments")
+        }),
+    )
+    .await;
+    devices[0]
+        .api(
+            "POST",
+            &format!("/api/sessions/movements/{paid}/reverse"),
+            Some(json!({ "reason": "Entered by mistake" })),
+        )
+        .await;
+
+    push_all(&cloud, &devices[0]).await;
+    wait_for_cloud_quiet(&cloud).await;
+    for d in &mut devices {
+        pull_all(&cloud, d).await;
+    }
+    for d in &devices {
+        let drawers = table_rows(d.pool(), "drawer_state").await;
+        let drawer = drawers.iter().find(|row| row["key"] == "usr_c1");
+        let drawer = drawer.expect("the cashier's drawer");
+        assert_eq!(drawer["current_balance_cents"], 5000, "on {}", d.id);
+    }
+    let in_cloud = cloud
+        .mongo()
+        .collection::<Document>("drawer_state")
+        .find_one(doc! { "tenant_id": TENANT, "key": "usr_c1" })
+        .await
+        .expect("the drawer is read")
+        .expect("the cashier's drawer in the cloud");
+    assert_eq!(in_cloud.get_i64("current_balance_cents").ok(), Some(5000));
     cloud.mongo().drop().await.ok();
 }

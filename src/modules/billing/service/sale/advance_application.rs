@@ -113,7 +113,7 @@ pub(super) fn payment_documents(
         .map(|a| PaymentDocument {
             id: None,
             key: generate_id(prefixes::PAYMENT),
-            invoice_key: invoice_key.to_string(),
+            invoice_key: Some(invoice_key.to_string()),
             amount_cents: a.amount_cents,
             payment_method: "advance".to_string(),
             notes: Some(format!("Advance {}", a.advance.advance_number)),

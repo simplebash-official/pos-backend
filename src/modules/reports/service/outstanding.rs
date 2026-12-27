@@ -1,8 +1,10 @@
 use crate::clients::db::Db;
 use crate::core::error::AppResult;
-use crate::core::utils::calculate_pagination;
-use crate::domain::reports::{OutstandingReceivablesQuery, OutstandingReceivablesResponse};
-use crate::modules::reports::repository;
+use crate::core::utils::{calculate_pagination, shop_today};
+use crate::domain::reports::{
+    OutstandingInvoiceEntry, OutstandingReceivablesQuery, OutstandingReceivablesResponse,
+};
+use crate::modules::billing;
 
 /// Retrieves the total uncollected credit, overdue amounts, and paginated unpaid invoices.
 pub(crate) async fn get_outstanding_report(
@@ -10,26 +12,58 @@ pub(crate) async fn get_outstanding_report(
     query: OutstandingReceivablesQuery,
 ) -> AppResult<OutstandingReceivablesResponse> {
     let (page, limit, skip) = calculate_pagination(query.page, query.limit, 20, 200);
-    let stats = repository::receivables::aggregate_outstanding_stats(db).await?;
-    let (invoices, total) = repository::receivables::list_outstanding_invoices(
-        db,
-        query.search.as_deref(),
-        skip,
-        limit,
-    )
-    .await?;
+    let bills = billing::service::open_credit_bills(db).await?;
+    let today = shop_today();
+    let overdue = || bills.iter().filter(|bill| bill.is_overdue_on(today));
 
-    let total_pages = total.div_ceil(limit);
+    let search = query
+        .search
+        .map(|text| text.trim().to_lowercase())
+        .filter(|text| !text.is_empty());
+    let found: Vec<_> = bills
+        .iter()
+        .filter(|bill| {
+            search.as_ref().is_none_or(|search| {
+                [
+                    Some(&bill.invoice_number),
+                    bill.customer_name.as_ref(),
+                    bill.customer_phone.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|text| text.to_lowercase().contains(search))
+            })
+        })
+        .collect();
+    let total = found.len() as u64;
 
     Ok(OutstandingReceivablesResponse {
-        total_outstanding_cents: stats.total_outstanding_cents,
-        total_credit_invoices_count: stats.total_credit_invoices_count,
-        overdue_invoices_count: stats.overdue_invoices_count,
-        overdue_amount_cents: stats.overdue_amount_cents,
-        invoices,
+        total_outstanding_cents: bills.iter().map(|bill| bill.balance_due_cents).sum(),
+        total_credit_invoices_count: bills.len() as u64,
+        overdue_invoices_count: overdue().count() as u64,
+        overdue_amount_cents: overdue().map(|bill| bill.balance_due_cents).sum(),
+        invoices: found
+            .into_iter()
+            .skip(skip as usize)
+            .take(limit as usize)
+            .map(|bill| OutstandingInvoiceEntry {
+                id: bill.id.clone(),
+                key: bill.key.clone(),
+                invoice_number: bill.invoice_number.clone(),
+                customer_key: bill.customer_key.clone(),
+                customer_name: bill.customer_name.clone(),
+                customer_phone: bill.customer_phone.clone(),
+                total_cents: bill.total_cents,
+                amount_paid_cents: bill.paid_cents,
+                balance_due_cents: bill.balance_due_cents,
+                due_date: bill.due_date.map(|day| day.to_string()),
+                is_overdue: bill.is_overdue_on(today),
+                created_at: bill.created_at,
+            })
+            .collect(),
         total,
         page,
         limit,
-        total_pages,
+        total_pages: total.div_ceil(limit),
     })
 }

@@ -198,7 +198,7 @@ pub(crate) fn unique_manual_barcode() -> String {
 /// One representative route per method/permission combination — enough to
 /// prove the gate is wired, without restating it for all 19 routes.
 pub(crate) const READ_ROUTES: &[(&str, &str)] = &[
-    ("GET", "/api/inventory/overview"),
+    ("GET", "/api/inventory/stats"),
     ("GET", "/api/inventory/products"),
     ("GET", "/api/inventory/products/low-stock"),
     ("GET", "/api/inventory/stock-movements"),

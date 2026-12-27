@@ -78,6 +78,12 @@ pub fn shop_day(at: DateTime<Utc>) -> chrono::NaiveDate {
     shop_local(at).date_naive()
 }
 
+/// The shop-local calendar day right now.
+#[must_use]
+pub fn shop_today() -> chrono::NaiveDate {
+    shop_day(Utc::now())
+}
+
 /// The UTC instant at which the shop-local `day` begins.
 #[must_use]
 pub fn shop_midnight(day: chrono::NaiveDate) -> DateTime<Utc> {
@@ -91,14 +97,29 @@ pub fn shop_midnight(day: chrono::NaiveDate) -> DateTime<Utc> {
 /// midnight in `SHOP_TZ_OFFSET_SECS`), for the "today's X" stats and list filters.
 #[must_use]
 pub fn shop_today_range() -> (DateTime<Utc>, DateTime<Utc>) {
-    let start = shop_day(Utc::now())
-        .and_hms_opt(0, 0, 0)
-        .expect("00:00:00 is always a valid time")
-        .and_utc()
-        - Duration::seconds(i64::from(SHOP_TZ_OFFSET_SECS));
+    let start = shop_midnight(shop_today());
     (start, start + Duration::days(1))
 }
 
 /// The shop's local time zone. Sri Lanka is permanently UTC+05:30 (no DST since 2006), so a fixed
 /// offset is exact. Everything is stored in UTC; this only decides where a day starts and ends.
 pub const SHOP_TZ_OFFSET_SECS: i32 = 5 * 3600 + 30 * 60;
+
+/// `12345` -> `"Rs. 123.45"`, `-500000` -> `"-Rs. 5,000.00"`.
+#[must_use]
+pub fn money(cents: i64) -> String {
+    let neg = cents < 0;
+    let abs = cents.unsigned_abs();
+    let rupees = abs / 100;
+    let paisa = abs % 100;
+    // Group the integer part with thousands separators.
+    let digits = rupees.to_string();
+    let mut grouped = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    format!("{}Rs. {}.{:02}", if neg { "-" } else { "" }, grouped, paisa)
+}

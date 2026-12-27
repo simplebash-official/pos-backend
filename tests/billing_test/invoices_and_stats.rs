@@ -433,6 +433,7 @@ async fn list_invoices_searches_by_sequence_number() {
 #[tokio::test]
 async fn get_invoice_document_persists_document_server_template_key() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -512,6 +513,7 @@ async fn get_invoice_document_persists_document_server_template_key() {
 async fn document_render_payload_violating_published_schema_fails_fast_locally() {
     let strict_mock_url = common::start_strict_mock_document_server().await;
     let app = common::spawn_app_with_document_server_url(strict_mock_url).await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();

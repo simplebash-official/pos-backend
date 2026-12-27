@@ -21,8 +21,6 @@ pub(crate) use expenses_service::item_description_for;
 pub(crate) use expenses_service::ledger_payments_since;
 pub(crate) use expenses_service::ledger_payouts;
 pub use expenses_service::list_expenses;
-#[cfg(test)]
-use expenses_service::parse_day;
 pub(crate) use expenses_service::period_payments;
 pub(crate) use expenses_service::prepare_expense;
 pub(crate) use expenses_service::rows_between;

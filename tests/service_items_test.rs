@@ -38,6 +38,7 @@ async fn send(
             .body(Body::empty())
             .expect("the request is well formed"),
     };
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -85,6 +86,7 @@ fn returned(invoice_key: &str, product_key: &str, condition: &str) -> Value {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let admin = token(app, Role::Admin);
     let staff = token(app, Role::Staff);
 

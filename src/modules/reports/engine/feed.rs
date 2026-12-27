@@ -10,9 +10,9 @@ use crate::core::error::AppResult;
 
 use crate::domain::reports::{
     AnalyticsRangeQuery, CustomersFeedData, DailySalesQuery, EmployeeCommissionsQuery,
-    EngineFeedQuery, EngineFeedResponse, EngineMetadata, MonthlyProfitQuery, OverviewFeedData,
-    ProfitFeedData, ReceivablesAgingQuery, SalesByCategoryQuery, SalesFeedData, StaffFeedData,
-    TopCustomersQuery, TopProductsQuery,
+    EngineFeedQuery, EngineFeedResponse, EngineMetadata, OverviewFeedData, ProfitFeedData,
+    ReceivablesAgingQuery, SalesByCategoryQuery, SalesFeedData, StaffFeedData, TopCustomersQuery,
+    TopProductsQuery,
 };
 
 use crate::modules::reports::service;
@@ -66,7 +66,7 @@ pub async fn build_engine_feed(
             response.sales = Some(sales);
         }
         "profit" => {
-            let profit = build_profit_feed(db, query, &range_query).await?;
+            let profit = build_profit_feed(db, &range_query).await?;
             response.profit = Some(profit);
         }
         "customers" => {
@@ -81,7 +81,7 @@ pub async fn build_engine_feed(
             let (overview, sales, profit, customers, staff) = try_join!(
                 build_overview_feed(db, &range_query),
                 build_sales_feed(db, query, &range_query),
-                build_profit_feed(db, query, &range_query),
+                build_profit_feed(db, &range_query),
                 build_customers_feed(db, query),
                 build_staff_feed(db, query, &range_query),
             )?;
@@ -126,6 +126,7 @@ async fn build_sales_feed(
 ) -> AppResult<SalesFeedData> {
     let daily_query = DailySalesQuery {
         date: None,
+        preset: query.preset.clone(),
         from: query.from.clone(),
         to: query.to.clone(),
     };
@@ -164,22 +165,10 @@ async fn build_sales_feed(
 
 async fn build_profit_feed(
     db: &Db,
-    _query: &EngineFeedQuery,
     range_query: &AnalyticsRangeQuery,
 ) -> AppResult<ProfitFeedData> {
-    let profit_query = MonthlyProfitQuery {
-        month: None,
-        year: None,
-    };
-
-    let (monthly_profit, timeseries) = try_join!(
-        service::get_monthly_profit_report(db, profit_query),
-        service::get_analytics_timeseries(db, range_query.clone()),
-    )?;
-
     Ok(ProfitFeedData {
-        monthly_profit,
-        timeseries,
+        timeseries: service::get_analytics_timeseries(db, range_query.clone()).await?,
     })
 }
 

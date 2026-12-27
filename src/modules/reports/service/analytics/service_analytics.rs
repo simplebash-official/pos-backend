@@ -1,7 +1,8 @@
 use super::super::dates;
-use super::super::dates::{RangeBound, report_tz};
+use super::super::dates::{align_bucket, report_tz};
 use crate::clients::db::Db;
-use crate::core::error::AppResult;
+use crate::core::error::{AppError, AppResult};
+use crate::core::utils::{shop_day, shop_midnight, shop_today};
 use crate::domain::reports::{
     AgingBucket, AgingDebtor, AnalyticsKpiDeltas, AnalyticsKpis, AnalyticsPaymentMethodsResponse,
     AnalyticsRangeQuery, AnalyticsSummaryResponse, CashierPerformanceEntry,
@@ -12,6 +13,7 @@ use crate::domain::reports::{
     SalesPatternsResponse, TimeSeriesPoint, TimeSeriesResponse, TopCustomerEntry,
     TopCustomersQuery, TopCustomersResponse,
 };
+use crate::modules::billing;
 use crate::modules::reports::repository;
 use crate::modules::reports::repository::analytics::{
     CashierAggRow, ProductCategory, TopCustomerAggRow,
@@ -199,16 +201,20 @@ pub(crate) async fn get_analytics_receivables_aging(
     db: &Db,
     query: ReceivablesAgingQuery,
 ) -> AppResult<ReceivablesAgingResponse> {
-    let as_of = match query.as_of.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(s) => dates::parse_iso_or_ymd(s.trim(), RangeBound::End)?,
-        None => Utc::now(),
+    let (day, as_of) = match query.as_of.as_deref() {
+        Some(text) => {
+            let day = NaiveDate::parse_from_str(text, "%Y-%m-%d")
+                .map_err(|_| AppError::validation("asOf must be a day written as YYYY-MM-DD"))?;
+            (day, shop_midnight(day))
+        }
+        None => (shop_today(), Utc::now()),
     };
 
-    let invoices = repository::analytics::aggregate_receivables_aging(db, as_of).await?;
+    let bills = billing::service::open_credit_bills(db).await?;
 
     // [min, max] day boundaries; max None == open-ended.
-    let defs: [(&str, i32, Option<i32>); 5] = [
-        ("Current", i32::MIN, Some(0)),
+    let defs: [(&str, i64, Option<i64>); 5] = [
+        ("Current", i64::MIN, Some(0)),
         ("1–30 days", 1, Some(30)),
         ("31–60 days", 31, Some(60)),
         ("61–90 days", 61, Some(90)),
@@ -218,8 +224,8 @@ pub(crate) async fn get_analytics_receivables_aging(
         .iter()
         .map(|(label, min, max)| AgingBucket {
             label: label.to_string(),
-            min_days: if *min == i32::MIN { 0 } else { *min },
-            max_days: *max,
+            min_days: (*min).max(0) as i32,
+            max_days: max.map(|days| days as i32),
             invoice_count: 0,
             amount_cents: 0,
         })
@@ -229,30 +235,37 @@ pub(crate) async fn get_analytics_receivables_aging(
     let mut debtors: std::collections::HashMap<Option<String>, AgingDebtor> =
         std::collections::HashMap::new();
 
-    for inv in &invoices {
+    for inv in &bills {
         total_outstanding_cents += inv.balance_due_cents;
+        // A bill without a due date is owed from the day it was made.
+        let days_overdue = inv
+            .days_past_due(day)
+            .unwrap_or_else(|| (day - shop_day(inv.created_at)).num_days());
         let bi = defs
             .iter()
             .position(|(_, min, max)| {
-                inv.days_overdue >= *min && max.map(|m| inv.days_overdue <= m).unwrap_or(true)
+                days_overdue >= *min && max.is_none_or(|max| days_overdue <= max)
             })
-            .unwrap_or(0);
+            .expect("the buckets cover every number of days");
         buckets[bi].invoice_count += 1;
         buckets[bi].amount_cents += inv.balance_due_cents;
 
-        if inv.days_overdue >= 61 {
+        if days_overdue >= 61 {
             let d = debtors
                 .entry(inv.customer_key.clone())
                 .or_insert_with(|| AgingDebtor {
                     customer_key: inv.customer_key.clone(),
-                    customer_name: inv.customer_name.clone(),
+                    customer_name: inv
+                        .customer_name
+                        .clone()
+                        .unwrap_or_else(|| "Unknown".to_string()),
                     customer_phone: inv.customer_phone.clone(),
                     outstanding_cents: 0,
                     oldest_days: 0,
                     invoice_count: 0,
                 });
             d.outstanding_cents += inv.balance_due_cents;
-            d.oldest_days = d.oldest_days.max(inv.days_overdue);
+            d.oldest_days = d.oldest_days.max(days_overdue as i32);
             d.invoice_count += 1;
         }
     }
@@ -265,7 +278,7 @@ pub(crate) async fn get_analytics_receivables_aging(
         as_of,
         buckets,
         total_outstanding_cents,
-        total_invoices: invoices.len() as u64,
+        total_invoices: bills.len() as u64,
         top_debtors,
     })
 }
@@ -634,7 +647,8 @@ async fn compute_kpis(
     })
 }
 
-fn resolve_granularity(
+/// The bucket size asked for, else one that suits the length of the period.
+pub(crate) fn resolve_granularity(
     explicit: Option<&str>,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
@@ -660,27 +674,6 @@ fn resolve_granularity(
             })
         }
     }
-}
-
-/// Align an instant down to the start of its bucket, in shop-local time.
-fn align_bucket(instant: DateTime<Utc>, gran: Granularity, tz: FixedOffset) -> DateTime<Utc> {
-    let local = instant.with_timezone(&tz);
-    let date = local.date_naive();
-    let aligned_date = match gran {
-        Granularity::Day => date,
-        Granularity::Week => date - Duration::days(date.weekday().num_days_from_monday() as i64),
-        Granularity::Month => NaiveDate::from_ymd_opt(date.year(), date.month(), 1)
-            .expect("the first of a month is a valid date"),
-        Granularity::Year => NaiveDate::from_ymd_opt(date.year(), 1, 1)
-            .expect("the first of a month is a valid date"),
-    };
-    aligned_date
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight is a valid time")
-        .and_local_timezone(tz)
-        .single()
-        .expect("a fixed offset has no ambiguous local time")
-        .with_timezone(&Utc)
 }
 
 fn next_bucket(bucket_start: DateTime<Utc>, gran: Granularity, tz: FixedOffset) -> DateTime<Utc> {
@@ -742,7 +735,7 @@ pub(crate) async fn get_analytics_timeseries(
     )?;
     let mut sold_by_ms: BTreeMap<i64, ProfitTotals> = BTreeMap::new();
     for event in &events {
-        let bucket = align_bucket(event.at, gran, tz).timestamp_millis();
+        let bucket = align_bucket(event.at, gran).timestamp_millis();
         sold_by_ms.entry(bucket).or_default().add(event);
     }
 
@@ -768,7 +761,7 @@ pub(crate) async fn get_analytics_timeseries(
     let effective_start = if let Some(earliest_ms) = earliest_data_ts {
         let earliest_dt = DateTime::from_timestamp_millis(earliest_ms).unwrap_or(start);
         if earliest_dt > start {
-            align_bucket(earliest_dt, gran, tz)
+            align_bucket(earliest_dt, gran)
         } else {
             start
         }
@@ -789,7 +782,7 @@ pub(crate) async fn get_analytics_timeseries(
     let effective_end = end.min(today_bound);
 
     let mut points = Vec::new();
-    let mut cursor = align_bucket(effective_start, gran, tz);
+    let mut cursor = align_bucket(effective_start, gran);
     // Guard against a pathological range producing an unbounded loop.
     let mut guard = 0;
     while cursor < effective_end && guard < 5_000 {

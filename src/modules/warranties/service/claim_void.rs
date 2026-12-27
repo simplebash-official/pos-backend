@@ -42,7 +42,7 @@ pub(crate) async fn undo_replacements_for_invoice(
             &claim.key,
         )
         .await?;
-        let faulty = faulty_unit(db, &claims[..index], claim, product_key, invoice_key).await?;
+        let faulty = faulty_units(db, &claims[..index], claim, product_key, invoice_key).await?;
         let note = format!(
             "Void of invoice {invoice_number}: replacement under {}",
             claim.claim_number
@@ -72,10 +72,21 @@ pub(crate) async fn undo_replacements_for_invoice(
     Ok(())
 }
 
-/// The batch of the unit a replacement took back: a serial names its own; otherwise it is the
-/// unit an earlier replacement gave out on that warranty, or one of the invoice line's units
-/// (the newest batch the sale drew on, as a return picks).
-async fn faulty_unit(
+/// The earlier claim that gave out the units `claim` is about; `None` when it is about the sale's
+/// own units.
+fn given_by<'a>(
+    earlier: &'a [WarrantyClaimDocument],
+    claim: &WarrantyClaimDocument,
+) -> Option<&'a WarrantyClaimDocument> {
+    earlier
+        .iter()
+        .find(|other| other.replacement_warranty_key.as_deref() == Some(&claim.warranty_key))
+}
+
+/// The batches of the units a replacement took back: a serial names its own; otherwise they are
+/// the units an earlier replacement gave out on that warranty, or the invoice line's own (the
+/// newest batch the sale drew on first, as a return picks), after those earlier claims took.
+async fn faulty_units(
     db: &Db,
     earlier: &[WarrantyClaimDocument],
     claim: &WarrantyClaimDocument,
@@ -94,14 +105,18 @@ async fn faulty_unit(
         .await?;
         return Ok(allocations);
     }
-    let previous = earlier
+    let previous = given_by(earlier, claim).map(|other| other.key.as_str());
+    let already_taken = earlier
         .iter()
-        .find(|other| other.replacement_warranty_key.as_deref() == Some(&claim.warranty_key));
+        .filter(|other| {
+            other.serial_number.is_none()
+                && other.product_key == claim.product_key
+                && given_by(earlier, other).map(|giver| giver.key.as_str()) == previous
+        })
+        .map(WarrantyClaimDocument::units)
+        .sum();
     let (movement_type, reference_id) = match previous {
-        Some(previous) => (
-            StockMovementType::WarrantyReplacement,
-            previous.key.as_str(),
-        ),
+        Some(previous) => (StockMovementType::WarrantyReplacement, previous),
         None => (StockMovementType::Sale, invoice_key),
     };
     let moved = inventory::service::stock_batch::moved_allocations(
@@ -111,12 +126,16 @@ async fn faulty_unit(
         reference_id,
     )
     .await?;
-    let unit = inventory::service::stock_batch::allocations_for_return(&moved, 0, 1);
-    if unit.is_empty() {
+    let units = inventory::service::stock_batch::allocations_for_return(
+        &moved,
+        already_taken,
+        claim.units(),
+    );
+    if units.iter().map(|unit| unit.quantity).sum::<i64>() != claim.units() {
         return Err(AppError::internal(format!(
-            "no stock movement shows where the unit replaced under {} came from",
+            "no stock movement shows where the units replaced under {} came from",
             claim.claim_number
         )));
     }
-    Ok(unit)
+    Ok(units)
 }

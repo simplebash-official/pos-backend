@@ -96,6 +96,7 @@ fn columns(page: &Value, fields: &[&str]) -> Vec<Vec<Value>> {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let shop = Shop {
         app,
         token: common::mint_token(

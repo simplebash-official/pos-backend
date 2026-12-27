@@ -1,5 +1,5 @@
 use crate::core::calculations::invoice_paid_and_balance;
-use crate::domain::billing::{Invoice, PaymentRecord};
+use crate::domain::billing::{Invoice, InvoiceStatus, PaymentRecord};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -23,7 +23,8 @@ pub struct CalcInvoiceBalanceRequest {
 pub fn compute(invoice: &Invoice, payments: &[PaymentRecord]) -> CalcInvoiceBalanceReply {
     let paid: i64 = payments.iter().map(|p| p.amount_cents).sum();
     let (paid_cents, balance_due_cents) = invoice_paid_and_balance(
-        invoice.is_credit,
+        // A voided bill is owed by nobody.
+        invoice.is_credit && invoice.status != InvoiceStatus::Voided,
         invoice.total_cents,
         paid,
         invoice.refunded_cents,

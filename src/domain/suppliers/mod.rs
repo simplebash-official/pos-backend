@@ -8,7 +8,6 @@ mod domain_suppliers;
 pub use domain_suppliers::ContactPerson;
 pub use domain_suppliers::CreateSupplierRequest;
 pub use domain_suppliers::DeleteSuppliersRequest;
-pub use domain_suppliers::DeleteSuppliersResponse;
 pub use domain_suppliers::Supplier;
 pub use domain_suppliers::SupplierCategoriesResponse;
 pub use domain_suppliers::SupplierListQuery;

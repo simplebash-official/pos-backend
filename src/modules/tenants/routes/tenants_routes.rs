@@ -1,26 +1,19 @@
 use super::shop_activities;
 use crate::app::AppState;
 use crate::core::config::Provisioning;
-use crate::core::constants::{codes, modules};
+use crate::core::constants::modules;
 use crate::core::error::{AppError, AppResult};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::core::secrets_match::secrets_match;
-use crate::core::tenancy::{Tenant, with_tenant};
-use crate::domain::users::Role;
-use crate::modules::auth::model::LoginSessionDocument;
+use crate::modules::tenants::console::{ShopLoginsQuery, ShopLoginsResponse, ShopUserResponse};
 use crate::modules::tenants::service::ProvisionOwner;
 use crate::modules::tenants::usage::TenantUsage;
-use crate::modules::tenants::{repository, service, usage};
-use crate::modules::users::model::UserDocument;
+use crate::modules::tenants::{console, service, usage};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
-use chrono::{DateTime, Utc};
-use futures_util::TryStreamExt;
-use mongodb::bson::{Document, doc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -322,48 +315,6 @@ impl SetStatusRequest {
     }
 }
 
-// Query parameters for filtering and paginating a shop's business activities.
-/// Query parameters for GET /tenants/{tenant_id}/activities.
-#[derive(Debug, Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-pub struct ShopActivitiesQuery {
-    pub user_key: Option<String>,
-    pub kind: Option<String>,
-    pub page: Option<u64>,
-    pub limit: Option<u64>,
-}
-
-// Paginated response of business activities for a shop.
-/// Paginated business activities result.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ShopActivitiesResponse {
-    pub items: Vec<ShopActivityItem>,
-    pub total: u64,
-    pub page: u64,
-    pub limit: u64,
-}
-
-// Representation of a normalized business activity record for operator audit.
-/// Details of a single business activity item.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ShopActivityItem {
-    pub id: String,
-    /// Type of activity: "sale", "shift", "cash_movement", "credit_note", "repair", "print".
-    pub kind: String,
-    /// Reference number (e.g. invoice number, session number, movement number).
-    pub reference: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cashier_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub user_role: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub amount_cents: Option<i64>,
-    pub description: String,
-    pub created_at: DateTime<Utc>,
-}
-
 /// The document designs a shop has chosen, so the console can tell whether a
 /// design is in use before revoking it. Requires `X-Provision-Secret`.
 #[utoipa::path(
@@ -392,24 +343,6 @@ pub(super) async fn shop_document_selections(
     )))
 }
 
-// Representation of a single login session record for operator audit.
-/// Details of a single user login session.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ShopLoginItem {
-    pub id: String,
-    pub key: String,
-    pub user_key: String,
-    pub name: String,
-    pub username: String,
-    pub role: Role,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ip_address: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub user_agent: Option<String>,
-    pub logged_in_at: DateTime<Utc>,
-}
-
 // Internal operator endpoint to list login history for a given shop.
 /// Retrieves a paginated login audit trail for a shop tenant.
 /// Can optionally filter by `userKey`. Requires `x-provision-secret`.
@@ -434,93 +367,13 @@ pub(super) async fn shop_logins(
     Query(query): Query<ShopLoginsQuery>,
 ) -> AppResult<Json<ApiResponse<ShopLoginsResponse>>> {
     authorize(&state, &headers)?;
-    let clean_id = tenant_id.trim();
-    let _tenant = repository::find_tenant_by_key(&state.db, clean_id)
-        .await?
-        .ok_or_else(|| {
-            AppError::not_found_with_code(
-                format!("No shop with id '{clean_id}'"),
-                codes::TENANT_NOT_FOUND,
-            )
-        })?;
-    let mongo = state
-        .db
-        .as_mongo()
-        .ok_or_else(|| AppError::internal("shop logins requires MongoDB"))?;
-    let scope = Tenant::id(clean_id)?;
-
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(25).clamp(1, 100);
-
-    let res = with_tenant(scope, async {
-        let sessions_col = mongo.collection::<LoginSessionDocument>("login_sessions");
-        let mut filter = Document::new();
-        if let Some(user_key) = query
-            .user_key
-            .as_deref()
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-        {
-            filter.insert("user_key", user_key);
-        }
-
-        let total = sessions_col.count_documents(filter.clone()).await?;
-        let mut cursor = sessions_col
-            .find(filter)
-            .sort(doc! { "created_at": -1 })
-            .skip((page - 1) * limit)
-            .limit(limit as i64)
-            .await?;
-
-        let mut items = Vec::new();
-        while let Some(d) = cursor.try_next().await? {
-            items.push(ShopLoginItem {
-                id: d
-                    .id
-                    .map(|oid| oid.to_hex())
-                    .unwrap_or_else(|| d.key.clone()),
-                key: d.key,
-                user_key: d.user_key,
-                name: d.name_at_login,
-                username: d.username_at_login,
-                role: d.role_at_login,
-                ip_address: d.ip_address,
-                user_agent: d.user_agent,
-                logged_in_at: d.created_at.to_chrono(),
-            });
-        }
-
-        Ok::<ShopLoginsResponse, AppError>(ShopLoginsResponse {
-            items,
-            total,
-            page,
-            limit,
-        })
-    })
+    let logins = service::in_shop(
+        &state.db,
+        tenant_id.trim(),
+        console::shop_logins(&state.db, query),
+    )
     .await?;
-
-    Ok(Json(ApiResponse::success(res, "Shop logins")))
-}
-
-// Query parameters for filtering and paginating a shop's login history.
-/// Query parameters for GET /tenants/{tenant_id}/logins.
-#[derive(Debug, Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-pub struct ShopLoginsQuery {
-    pub user_key: Option<String>,
-    pub page: Option<u64>,
-    pub limit: Option<u64>,
-}
-
-// Paginated response of login sessions for a shop.
-/// Paginated login sessions result.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ShopLoginsResponse {
-    pub items: Vec<ShopLoginItem>,
-    pub total: u64,
-    pub page: u64,
-    pub limit: u64,
+    Ok(Json(ApiResponse::success(logins, "Shop logins")))
 }
 
 /// How much one shop uses the POS: bill counts, gross sales, catalogue and staff sizes, devices
@@ -546,25 +399,6 @@ pub(super) async fn shop_usage(
     Ok(Json(ApiResponse::success(usage, "Shop usage")))
 }
 
-// Response shape for a shop's POS user account in the operator console.
-/// A single POS staff account belonging to a shop tenant.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ShopUserResponse {
-    pub id: String,
-    pub key: String,
-    pub username: String,
-    pub name: String,
-    pub role: Role,
-    pub is_active: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub employee_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_login_at: Option<DateTime<Utc>>,
-}
-
 // Internal operator endpoint to list all POS user accounts for a given shop.
 /// Lists all POS user accounts belonging to a shop tenant, enriched with each user's
 /// most recent login timestamp. Requires `x-provision-secret`.
@@ -585,74 +419,8 @@ pub(super) async fn shop_users(
     Path(tenant_id): Path<String>,
 ) -> AppResult<Json<ApiResponse<Vec<ShopUserResponse>>>> {
     authorize(&state, &headers)?;
-    let clean_id = tenant_id.trim();
-    let _tenant = repository::find_tenant_by_key(&state.db, clean_id)
-        .await?
-        .ok_or_else(|| {
-            AppError::not_found_with_code(
-                format!("No shop with id '{clean_id}'"),
-                codes::TENANT_NOT_FOUND,
-            )
-        })?;
-    let mongo = state
-        .db
-        .as_mongo()
-        .ok_or_else(|| AppError::internal("shop users requires MongoDB"))?;
-    let scope = Tenant::id(clean_id)?;
-
-    let users = with_tenant(scope, async {
-        let users_col = mongo.collection::<UserDocument>("users");
-        let mut user_cursor = users_col
-            .find(doc! {})
-            .sort(doc! { "created_at": 1 })
-            .await?;
-
-        let mut user_docs = Vec::new();
-        while let Some(u) = user_cursor.try_next().await? {
-            user_docs.push(u);
-        }
-
-        let sessions_col = mongo.collection::<Document>("login_sessions");
-        let mut session_cursor = sessions_col
-            .aggregate(vec![
-                doc! { "$group": { "_id": "$user_key", "last": { "$max": "$created_at" } } },
-            ])
-            .await?;
-
-        let mut last_logins: HashMap<String, DateTime<Utc>> = HashMap::new();
-        while let Some(row) = session_cursor.try_next().await? {
-            if let Ok(ukey) = row.get_str("_id")
-                && let Ok(last_dt) = row.get_datetime("last")
-            {
-                last_logins.insert(ukey.to_string(), last_dt.to_chrono());
-            }
-        }
-
-        let result = user_docs
-            .into_iter()
-            .map(|u| {
-                let last_login = last_logins.get(&u.key).copied();
-                ShopUserResponse {
-                    id: u
-                        .id
-                        .map(|oid| oid.to_hex())
-                        .unwrap_or_else(|| u.key.clone()),
-                    key: u.key,
-                    username: u.username,
-                    name: u.name,
-                    role: u.role,
-                    is_active: u.is_active,
-                    employee_key: u.employee_key,
-                    created_at: u.created_at.to_chrono(),
-                    updated_at: u.updated_at.to_chrono(),
-                    last_login_at: last_login,
-                }
-            })
-            .collect::<Vec<_>>();
-        Ok::<Vec<ShopUserResponse>, AppError>(result)
-    })
-    .await?;
-
+    let users =
+        service::in_shop(&state.db, tenant_id.trim(), console::shop_users(&state.db)).await?;
     Ok(Json(ApiResponse::success(users, "Shop users")))
 }
 

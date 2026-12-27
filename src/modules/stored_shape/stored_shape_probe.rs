@@ -172,6 +172,7 @@ const BACKFILLABLE: &[(&str, &[&str])] = &[
             "created_at",
             "discount_cents",
             "has_out_of_stock_items",
+            "reopened_count",
             "updated_at",
             "version",
         ],
@@ -354,7 +355,8 @@ fn backfill_value(field: &str, object: &Document) -> Option<Bson> {
         | "total_owner_withdrawals_cents"
         | "total_pay_in_cents"
         | "total_pay_out_cents"
-        | "total_purchases_cents" => Bson::Int64(0),
+        | "total_purchases_cents"
+        | "reopened_count" => Bson::Int64(0),
         _ => return None,
     };
     Some(value)

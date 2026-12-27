@@ -2,10 +2,8 @@
 //!
 //! Two of these are correctness-critical, not just performance:
 //!
-//!   * `(updated_at, key)` is the exact sort `modules::sync::repository`
-//!     pages by. Without it every `/sync/changes` call is a collection scan,
-//!     and MongoDB aborts an unindexed in-memory sort above 32 MB — so sync
-//!     would start failing outright once a shop's history grows.
+//!   * `(updated_at, key)` is what `modules::sync::cloud_capture` reads by when it
+//!     catches up on writes it missed. Without it that is a scan of every synced collection.
 //!   * The unique `(key, user_id)` on `idempotency_keys` is what makes the
 //!     duplicate-insert branch in `core::middleware::idempotency` reachable
 //!     at all. Without it `insert_one` always succeeds, both racing requests

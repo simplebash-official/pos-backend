@@ -1,6 +1,6 @@
 //! MongoDB-only itemized commission listing for one employee — the
 //! server-computed replacement for the frontend's former mock earnings
-//! ledger. Reuses `core::calculations::commission_cents` so the
+//! ledger. Reuses `commissions::job_commission` so the
 //! aggregated and itemized views can never silently disagree. Lives here
 //! (not in `modules::employees`) because it reads raw `repairs`/`print_jobs`
 //! documents directly, the same cross-collection financial-aggregation
@@ -15,15 +15,13 @@ use crate::clients::db::Db;
 
 use crate::clients::sqlite::map_sqlite_row_to_document;
 
-use crate::core::calculations::{commission_cents, job_profit_cents};
-
 use crate::core::error::{AppError, AppResult};
 
 use crate::domain::employees::EmployeeEarningRecord;
 
 use crate::domain::print_jobs::print_job_title;
 
-use crate::modules::reports::repository::commissions::{JobMoney, job_money};
+use crate::modules::reports::repository::commissions::{EARNING_STATUS, job_commission};
 
 fn repairs(db: &TenantDatabase) -> ScopedCollection<Document> {
     db.collection("repairs")
@@ -38,26 +36,7 @@ fn to_record(
     work_type: &'static str,
     description: String,
 ) -> AppResult<EmployeeEarningRecord> {
-    let JobMoney {
-        revenue_cents: revenue,
-        cost_cents: material_cost,
-    } = job_money(doc)?;
-    let profit = job_profit_cents(revenue, material_cost);
-
-    let split_type = doc.get_str("split_type").ok();
-    let split_val = doc
-        .get_f64("split_value")
-        .ok()
-        .or_else(|| doc.get_i64("split_value").ok().map(|v| v as f64))
-        .or_else(|| doc.get_i32("split_value").ok().map(|v| v as f64))
-        .unwrap_or(0.0);
-    let earned = commission_cents(profit, split_type, split_val);
-
-    let status = if doc.get_str("status").ok() == Some("delivered") {
-        "completed"
-    } else {
-        "pending"
-    };
+    let commission = job_commission(doc)?;
 
     Ok(EmployeeEarningRecord {
         work_id: doc.get_str("key").unwrap_or_default().to_string(),
@@ -65,13 +44,13 @@ fn to_record(
         work_type: work_type.to_string(),
         description,
         customer_name: doc.get_str("customer_name").unwrap_or_default().to_string(),
-        total_amount_cents: revenue,
-        cost_cents: material_cost,
-        profit_cents: profit,
-        split_type: split_type.unwrap_or_default().to_string(),
-        split_value: split_val,
-        earned_amount_cents: earned,
-        status: status.to_string(),
+        total_amount_cents: commission.money.revenue_cents,
+        cost_cents: commission.money.cost_cents,
+        profit_cents: commission.profit_cents,
+        split_type: commission.split_type.unwrap_or_default(),
+        split_value: commission.split_value,
+        earned_amount_cents: commission.earned_cents,
+        status: "completed".to_string(),
         created_at: doc
             .get_datetime("created_at")
             .map(|d| d.to_chrono())
@@ -87,7 +66,7 @@ fn print_description(doc: &Document) -> AppResult<String> {
     Ok(print_job_title(job_type)?.to_string())
 }
 
-/// Every completed/delivered repair and print job assigned to `employee_key`
+/// Every delivered repair and print job assigned to `employee_key`
 /// within `[start, end)`, newest first.
 pub(crate) async fn list_employee_earnings(
     db: &Db,
@@ -102,7 +81,7 @@ pub(crate) async fn list_employee_earnings(
             let repair_match = doc! {
                 "deleted_at": null,
                 "assigned_employee_id": employee_key,
-                "status": { "$in": ["completed", "delivered", "ready_for_pickup"] },
+                "status": EARNING_STATUS,
                 "created_at": {
                     "$gte": BsonDateTime::from_chrono(start),
                     "$lt": BsonDateTime::from_chrono(end),
@@ -123,7 +102,7 @@ pub(crate) async fn list_employee_earnings(
             let print_match = doc! {
                 "deleted_at": null,
                 "assigned_employee_id": employee_key,
-                "status": { "$in": ["completed", "delivered", "ready_for_pickup"] },
+                "status": EARNING_STATUS,
                 "created_at": {
                     "$gte": BsonDateTime::from_chrono(start),
                     "$lt": BsonDateTime::from_chrono(end),
@@ -141,8 +120,12 @@ pub(crate) async fn list_employee_earnings(
             let start_iso = start.to_rfc3339();
             let end_iso = end.to_rfc3339();
 
-            let repair_query = "SELECT * FROM repairs WHERE deleted_at IS NULL AND assigned_employee_id = ? AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ? ORDER BY created_at DESC";
-            let repair_rows = sqlx::query(repair_query)
+            let repair_query = format!(
+                "SELECT * FROM repairs WHERE deleted_at IS NULL AND assigned_employee_id = ? \
+                 AND status = '{EARNING_STATUS}' AND created_at >= ? AND created_at < ? \
+                 ORDER BY created_at DESC"
+            );
+            let repair_rows = sqlx::query(&repair_query)
                 .bind(employee_key)
                 .bind(&start_iso)
                 .bind(&end_iso)
@@ -157,8 +140,12 @@ pub(crate) async fn list_employee_earnings(
                 records.push(to_record(&doc, "repair", description)?);
             }
 
-            let print_query = "SELECT * FROM print_jobs WHERE deleted_at IS NULL AND assigned_employee_id = ? AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ? ORDER BY created_at DESC";
-            let print_rows = sqlx::query(print_query)
+            let print_query = format!(
+                "SELECT * FROM print_jobs WHERE deleted_at IS NULL AND assigned_employee_id = ? \
+                 AND status = '{EARNING_STATUS}' AND created_at >= ? AND created_at < ? \
+                 ORDER BY created_at DESC"
+            );
+            let print_rows = sqlx::query(&print_query)
                 .bind(employee_key)
                 .bind(&start_iso)
                 .bind(&end_iso)

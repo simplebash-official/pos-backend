@@ -25,19 +25,10 @@ pub struct CreateOwnerProfileRequest {
     pub phone: String,
 }
 
-/// Body for `DELETE /employees/batch`. Ids that fail to delete (invalid
-/// `ObjectId`, not found, or blocked by the `EMPLOYEE_HAS_LOGIN` guard) are
-/// silently skipped rather than failing the whole request — see
-/// `service::delete_employees`.
+/// Body for `DELETE /employees/batch`.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct DeleteEmployeesRequest {
     pub ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DeleteEmployeesResponse {
-    pub deleted_count: u64,
 }
 
 /// An employee HR/commission profile as returned to API clients. `id` (the
@@ -110,7 +101,7 @@ pub struct EmployeeEarningRecord {
     pub split_type: String,
     pub split_value: f64,
     pub earned_amount_cents: i64,
-    /// `"completed"` once the source ticket is delivered, `"pending"` otherwise.
+    /// Always `"completed"`: only delivered jobs earn, so only they are listed.
     pub status: String,
     pub created_at: DateTime<Utc>,
 }

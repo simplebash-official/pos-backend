@@ -272,6 +272,7 @@ impl Shop {
 }
 
 async fn item_a_scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let shop = Shop::new(app).await;
 
     // First delivery: 10 @ Rs.1000, sold @ Rs.1200.
@@ -490,6 +491,7 @@ async fn item_a_scenario(app: &common::TestApp) {
 /// An out-of-stock product still says what its newest delivery cost and sold at; the cost is
 /// the Admin's alone. In stock, or never delivered, there is nothing to say.
 async fn last_delivery_scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let shop = Shop::new(app).await;
     assert_eq!(shop.product().await["lastDelivery"], Value::Null);
 
@@ -523,10 +525,6 @@ async fn last_delivery_scenario(app: &common::TestApp) {
         for (uri, pointer) in [
             (one.as_str(), "/data/lastDelivery"),
             ("/api/inventory/products", "/data/items/0/lastDelivery"),
-            (
-                "/api/inventory/overview",
-                "/data/categories/0/subcategories/0/products/0/lastDelivery",
-            ),
         ] {
             let (status, body) = send(&shop.router, "GET", uri, None, token).await;
             assert_eq!(status, StatusCode::OK, "{body}");
@@ -951,6 +949,7 @@ async fn a_mongo_database_from_before_batches_is_migrated() {
 /// price, so it lands on the right line and its own delivery; voiding the
 /// return gives the count back to that same line only.
 async fn two_price_return_scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let shop = Shop::new(app).await;
     shop.purchase(10, 100_000, 120_000, "2026-10-01T00:00:00Z")
         .await;

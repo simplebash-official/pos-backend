@@ -21,3 +21,4 @@ pub use clients_uow::Backend;
 pub use clients_uow::SqliteConn;
 pub use clients_uow::Tx;
 pub use clients_uow::Unit;
+pub use clients_uow::retry_conflicts;

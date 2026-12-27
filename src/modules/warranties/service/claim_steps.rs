@@ -3,13 +3,14 @@
 //! money and the warranty itself is in `claim_outcomes`.
 
 use super::warranty_events::{self, NewEvent, WarrantyActor};
-use super::warranty_issue::next_number;
 use super::warranty_lookup::require;
 use crate::clients::db::Db;
+use crate::clients::uow::Unit;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
-use crate::core::utils::shop_day;
+use crate::core::utils::calculate_pagination;
+use crate::core::utils::shop_today;
 use crate::domain::users::{ApprovalCaller, ApprovedBy};
 use crate::domain::warranties::{
     ClaimAction, ClaimDecision, ClaimListQuery, ClaimListResponse, ClaimListStatus, ClaimStatus,
@@ -17,10 +18,11 @@ use crate::domain::warranties::{
     SupplierClaim, SupplierReturnRequest, WarrantyClaim, WarrantyEventKind, WarrantyState,
     WarrantyStatus, next_status,
 };
+use crate::modules::sequences;
 use crate::modules::warranties::model::{WarrantyClaimDocument, WarrantyDocument};
 use crate::modules::warranties::repository::{self, ClaimFilter};
-use crate::modules::{employees, suppliers, users};
-use chrono::{NaiveDate, Utc};
+use crate::modules::{billing, employees, suppliers, users};
+use chrono::NaiveDate;
 use mongodb::bson::DateTime as BsonDateTime;
 use mongodb::bson::Document;
 
@@ -30,7 +32,7 @@ const LIST_LIMIT_MAX: u64 = 200;
 const LINKED_CLAIMS_MAX: u64 = 200;
 
 pub(super) fn today() -> NaiveDate {
-    shop_day(Utc::now())
+    shop_today()
 }
 
 fn claim_conflict() -> AppError {
@@ -78,13 +80,13 @@ pub(super) async fn require_claim(db: &Db, key: &str) -> AppResult<WarrantyClaim
 
 /// Writes the changed claim if nobody changed it since `expected_version`, bumping its version.
 pub(super) async fn save_claim(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     claim: &mut WarrantyClaimDocument,
     expected_version: i64,
 ) -> AppResult<()> {
     claim.version = expected_version + 1;
     claim.updated_at = BsonDateTime::now();
-    if !repository::replace_claim(db, claim, expected_version).await? {
+    if !repository::replace_claim(unit, claim, expected_version).await? {
         return Err(claim_conflict());
     }
     Ok(())
@@ -107,7 +109,7 @@ pub(super) async fn save_warranty(
 
 /// Logs a claim step on its warranty's activity.
 pub(super) async fn log_step(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     claim: &WarrantyClaimDocument,
     kind: WarrantyEventKind,
     from: Option<ClaimStatus>,
@@ -116,7 +118,7 @@ pub(super) async fn log_step(
     approved_by: Option<&crate::domain::users::ApprovedBy>,
 ) -> AppResult<()> {
     warranty_events::record(
-        db,
+        unit,
         NewEvent {
             warranty_key: &claim.warranty_key,
             claim_key: Some(&claim.key),
@@ -139,7 +141,7 @@ pub(super) async fn release_warranty(
     actor: &WarrantyActor,
 ) -> AppResult<()> {
     let mut warranty = require(db, &claim.warranty_key).await?;
-    let claim_qty = claim.quantity.unwrap_or(1);
+    let claim_qty = claim.units();
     warranty.claimed_quantity = Some(
         warranty
             .claimed_quantity
@@ -152,6 +154,10 @@ pub(super) async fn release_warranty(
         warranty.status = WarrantyStatus::Active;
     }
     save_warranty(db, &mut warranty, expected).await?;
+    if warranty.status == WarrantyStatus::Void {
+        // Cancelled while the item was here: nothing comes back in force.
+        return Ok(());
+    }
     warranty_events::record(
         db,
         NewEvent {
@@ -263,7 +269,7 @@ pub(super) async fn open_claim_honoured(
         };
 
         // Reserved first, so a failed reservation never leaves the warranty held.
-        let claim_number = next_number(db, "warranty_claim", device_id).await?;
+        let claim_number = sequences::service::next_number(db, "warranty_claim", device_id).await?;
         let expected = warranty.version;
         let new_claimed = claimed_already + claim_qty;
         warranty.claimed_quantity = Some(new_claimed);
@@ -282,7 +288,10 @@ pub(super) async fn open_claim_honoured(
             let trimmed = c.trim();
             if !trimmed.is_empty() && !conditions.contains(&trimmed.to_string()) {
                 conditions.push(trimmed.to_string());
-                let _ = super::warranty_conditions::record_condition_if_new(db, trimmed).await;
+                // The claim keeps its own words, so it still opens when the shop's list cannot.
+                if let Err(err) = super::warranty_conditions::create_condition(db, trimmed).await {
+                    tracing::warn!(condition = trimmed, error = %err, "condition not saved to the shop's list");
+                }
             }
         }
         let void_checks = match body.void_checks {
@@ -437,7 +446,22 @@ pub(crate) async fn decide_claim(
 ) -> AppResult<WarrantyClaim> {
     crate::core::logging::domain::tracked("warranties.claim_decided", async move {
         let mut claim = require_claim(db, key).await?;
-        let to = step(&claim, ClaimAction::Decide(body.decision))?;
+        let warranty = require(db, &claim.warranty_key).await?;
+        let cancelled = warranty.status == WarrantyStatus::Void;
+        let action = match body.decision {
+            ClaimDecision::Reject if cancelled => ClaimAction::RejectCancelled,
+            _ if cancelled => {
+                return Err(AppError::conflict(
+                    codes::WARRANTY_NOT_ACTIVE,
+                    "This warranty was cancelled, so the claim can only be rejected.",
+                ));
+            }
+            decision => ClaimAction::Decide(decision),
+        };
+        let to = step(&claim, action)?;
+        if body.decision == ClaimDecision::Refund {
+            refuse_refund_off_the_bill(db, &warranty).await?;
+        }
         let approver = users::service::resolve_approval(db, caller, body.approval.as_ref()).await?;
         let from = claim.status;
         let expected = claim.version;
@@ -469,6 +493,23 @@ pub(crate) async fn decide_claim(
         claim.into_claim(today())
     })
     .await
+}
+
+/// Refuses to decide a refund for goods given in exchange: a claim's refund is a credit note
+/// against a line of the bill, and they are not one, so the claim could never be finished.
+pub(super) async fn refuse_refund_off_the_bill(
+    db: &Db,
+    warranty: &WarrantyDocument,
+) -> AppResult<()> {
+    let invoice = billing::service::get_invoice(db, &warranty.invoice_key).await?;
+    let line_count = i64::try_from(invoice.items.len()).expect("an invoice has few lines");
+    if warranty.line_index >= line_count {
+        return Err(AppError::conflict(
+            codes::CLAIM_STEP_NOT_ALLOWED,
+            "This item was given in exchange, so it is not on the bill and cannot be refunded from it. Repair or replace it instead.",
+        ));
+    }
+    Ok(())
 }
 
 /// Sends the item on to a supplier or maker.
@@ -627,12 +668,9 @@ pub(crate) async fn list_claims(db: &Db, query: ClaimListQuery) -> AppResult<Cla
         assigned_employee_key: query.assigned_employee_key.as_deref(),
         text,
     };
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query
-        .limit
-        .unwrap_or(LIST_LIMIT_DEFAULT)
-        .clamp(1, LIST_LIMIT_MAX);
-    let (items, total) = repository::list_claims(db, &filter, (page - 1) * limit, limit).await?;
+    let (page, limit, skip) =
+        calculate_pagination(query.page, query.limit, LIST_LIMIT_DEFAULT, LIST_LIMIT_MAX);
+    let (items, total) = repository::list_claims(db, &filter, skip, limit).await?;
     let today = today();
     Ok(ClaimListResponse {
         items: items

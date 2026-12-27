@@ -36,6 +36,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -89,7 +90,7 @@ fn months(value: u32) -> Value {
     json!({ "coverage": { "kind": "limited", "value": value, "unit": "months" }, "warrantyType": "shop" })
 }
 
-/// A user of `role` with `pin`, and a token for them.
+/// A user of `role` with `pin` and an open shift, and a token for them.
 async fn user_with_pin(
     app: &common::TestApp,
     admin: &str,
@@ -121,6 +122,7 @@ async fn user_with_pin(
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    common::open_shift_as(&app.router, &token).await;
     token
 }
 
@@ -144,6 +146,19 @@ async fn stock_of(app: &common::TestApp, token: &str, product: &(String, String)
     body["data"]["stockQuantity"]
         .as_i64()
         .expect("the stock is a number")
+}
+
+/// Changes jobs as one user, where every change must be accepted.
+struct Jobs<'a> {
+    app: &'a common::TestApp,
+    token: &'a str,
+}
+
+impl Jobs<'_> {
+    async fn change(&self, uri: &str, body: Value) {
+        let (status, answer) = send(self.app, "PATCH", uri, Some(body), self.token).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
 }
 
 async fn repair_services(app: &common::TestApp, admin: &str, manager: &str, staff: &str) {
@@ -291,10 +306,12 @@ fn job(customer_key: &str, device_serial: &str, items: Value) -> Value {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     simplebash_pos_backend::seeds::admin::seed_admin(&app.db_handle, &app.config.seed_admin)
         .await
         .expect("the admin is seeded");
     let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
     let customer = common::register_customer(app, "Nimal Perera", "0771234567").await;
     let manager = user_with_pin(app, &admin, "mgr", (Role::Manager, "manager"), MANAGER_PIN).await;
     let staff = user_with_pin(app, &admin, "kamal", (Role::Staff, "staff"), "2468").await;
@@ -656,15 +673,32 @@ async fn scenario(app: &common::TestApp) {
         .await;
         assert_eq!(status, StatusCode::OK, "{path}: {answer}");
     }
-    let (status, reworked) = send(
-        app,
-        "POST",
-        &format!("/api/warranty-claims/{claim_key}/rework"),
-        None,
-        &staff,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{reworked}");
+    // The warranty outlives its job being deleted from the list.
+    let job_uri = format!("/api/repairs/{repair_key}");
+    let (status, body) = send(app, "DELETE", &job_uri, None, &staff).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = send(app, "GET", &job_uri, None, &staff).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // Two requests at once open one rework.
+    let rework_claim_uri = format!("/api/warranty-claims/{claim_key}/rework");
+    let rework = || send(app, "POST", &rework_claim_uri, None, &staff);
+    let answers: [(StatusCode, Value); 2] = tokio::join!(rework(), rework()).into();
+    let (opened, refused): (Vec<_>, Vec<_>) = answers
+        .into_iter()
+        .partition(|(status, _)| status.is_success());
+    assert_eq!((opened.len(), refused.len()), (1, 1), "{refused:?}");
+    assert_eq!(refused[0].0, StatusCode::CONFLICT, "{refused:?}");
+    let reworked = &opened[0].1;
+    let customer_jobs = format!("/api/repairs?customerKey={customer}");
+    let (_, listed) = send(app, "GET", &customer_jobs, None, &staff).await;
+    let reworks = listed["data"]["repairs"].as_array().expect("a list").iter();
+    assert_eq!(
+        reworks
+            .filter(|job| job["kind"]["kind"] == "warranty_rework")
+            .count(),
+        1,
+        "the refused request left no job: {listed}"
+    );
     let rework_key = text(&reworked["data"]["reworkRepairKey"]);
     let (status, again) = send(
         app,
@@ -692,6 +726,7 @@ async fn scenario(app: &common::TestApp) {
         repair_key.as_str()
     );
     assert_eq!(rework["data"]["serialNumber"], device.as_str());
+    assert_eq!(rework["data"]["deviceModel"], "Galaxy A55");
     assert_eq!(rework["data"]["issueDescription"], "Touch stops working");
 
     // A rework charges nothing and gives no new warranty, but a stock part still costs.
@@ -721,7 +756,7 @@ async fn scenario(app: &common::TestApp) {
         &format!("/api/repairs/{rework_key}"),
         Some(
             json!({ "items": [{ "description": "Replace screen again", "laborCents": 0,
-                                 "warranty": no_cover(), "part": screen_part }],
+                                 "warranty": no_cover(), "part": screen_part.clone() }],
                      "status": "ready" }),
         ),
         &staff,
@@ -743,7 +778,7 @@ async fn scenario(app: &common::TestApp) {
         &staff,
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "REPAIR_IS_REWORK");
 
     let (status, body) = send(
@@ -760,6 +795,108 @@ async fn scenario(app: &common::TestApp) {
         1,
         "the rework part left stock"
     );
+
+    let jobs = Jobs { app, token: &staff };
+    let rework_uri = format!("/api/repairs/{rework_key}");
+    let rework_items = |battery_serial: Option<&str>| {
+        let mut items = json!([{ "description": "Replace screen again", "laborCents": 0,
+                                 "warranty": no_cover(), "part": screen_part }]);
+        if let Some(serial) = battery_serial {
+            items.as_array_mut().expect("a list").push(json!({
+                "description": "Replace battery too", "laborCents": 0, "warranty": no_cover(),
+                "part": { "source": "stock", "productKey": battery, "serialNumber": serial },
+            }));
+        }
+        items
+    };
+
+    // Reopening the rework puts its part back, so handing it back again takes it only once.
+    for _ in 0..2 {
+        jobs.change(&rework_uri, json!({ "status": "ready" })).await;
+        assert_eq!(stock_of(app, &staff, &screen_product).await, 2);
+        jobs.change(&rework_uri, json!({ "status": "delivered" }))
+            .await;
+        assert_eq!(stock_of(app, &staff, &screen_product).await, 1);
+    }
+
+    // A part that went missing meanwhile leaves the job open, with nothing taken.
+    jobs.change(&rework_uri, json!({ "status": "ready" })).await;
+    let batches_uri = format!("/api/inventory/products/{screen}/batches");
+    let (_, batches) = send(app, "GET", &batches_uri, None, &admin).await;
+    let stock_uri = format!("/api/inventory/products/{}/stock", screen_product.1);
+    let taken = json!({ "delta": -2, "reason": "Broken on the shelf",
+                        "batchKey": batches["data"]["items"][0]["key"] });
+    let (status, body) = send(app, "PATCH", &stock_uri, Some(taken), &admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hand_back = json!({ "status": "delivered" });
+    let (status, body) = send(app, "PATCH", &rework_uri, Some(hand_back), &staff).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (_, open) = send(app, "GET", &rework_uri, None, &staff).await;
+    assert_eq!(open["data"]["status"], "ready", "{open}");
+    assert!(open["data"].get("deliveredAt").is_none(), "{open}");
+    let added = json!({ "delta": 2, "reason": "New delivery", "unitCostCents": 4_000,
+                        "sellingPriceCents": 12_000 });
+    let (status, body) = send(app, "PATCH", &stock_uri, Some(added), &admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    jobs.change(&rework_uri, json!({ "status": "delivered" }))
+        .await;
+    assert_eq!(stock_of(app, &staff, &screen_product).await, 1);
+
+    // A part with a serial number goes out and comes back the same way.
+    jobs.change(&rework_uri, json!({ "status": "ready" })).await;
+    let with_battery = json!({ "items": rework_items(Some(&cells[1])) });
+    jobs.change(&rework_uri, with_battery).await;
+    for (status, battery_stock, serial_status) in
+        [("delivered", 0, "sold"), ("ready", 1, "in_stock")]
+    {
+        jobs.change(&rework_uri, json!({ "status": status })).await;
+        assert_eq!(
+            stock_of(app, &staff, &battery_product).await,
+            battery_stock,
+            "{status}"
+        );
+        let serials_uri = format!("/api/inventory/products/{battery}/serials");
+        let (_, serials) = send(app, "GET", &serials_uri, None, &staff).await;
+        let unit = serials["data"]["items"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .find(|unit| unit["serialNumber"] == cells[1].as_str())
+            .expect("the battery is tracked")
+            .clone();
+        assert_eq!(unit["status"], serial_status, "{unit}");
+    }
+
+    // Two people handing it back at once take the parts once.
+    let hand_back = || {
+        send(
+            app,
+            "PATCH",
+            &rework_uri,
+            Some(json!({ "status": "delivered" })),
+            &staff,
+        )
+    };
+    let answers: [(StatusCode, Value); 2] = tokio::join!(hand_back(), hand_back()).into();
+    assert!(answers.iter().any(|(status, _)| status.is_success()));
+    for (status, body) in &answers {
+        assert!(
+            // The slower one meets either the changed job or the battery already gone.
+            status.is_success()
+                || body["code"] == "VERSION_CONFLICT"
+                || body["code"] == "SERIAL_ALREADY_SOLD",
+            "{status} {body}"
+        );
+    }
+    assert_eq!(stock_of(app, &staff, &screen_product).await, 1);
+    assert_eq!(stock_of(app, &staff, &battery_product).await, 0);
+    jobs.change(&rework_uri, json!({ "status": "ready" })).await;
+    jobs.change(&rework_uri, json!({ "items": rework_items(None) }))
+        .await;
+    jobs.change(&rework_uri, json!({ "status": "delivered" }))
+        .await;
+    assert_eq!(stock_of(app, &staff, &screen_product).await, 1);
+    assert_eq!(stock_of(app, &staff, &battery_product).await, 1);
     let (_, body) = send(
         app,
         "GET",
@@ -772,6 +909,47 @@ async fn scenario(app: &common::TestApp) {
         body["data"]["total"], 0,
         "a rework gives no new warranty: {body}"
     );
+
+    // ---- A rejected claim on repair work becomes a paid repair of the same device ----
+    let battery_warranty = issued
+        .iter()
+        .find(|w| w["repairItemKey"] != screen_item.as_str())
+        .expect("the battery has a warranty");
+    assert_eq!(battery_warranty["itemName"], "Replace battery (Galaxy A55)");
+    let (status, claim) = send(
+        app,
+        "POST",
+        "/api/warranty-claims",
+        Some(json!({
+            "warrantyKey": text(&battery_warranty["key"]),
+            "issueDescription": "Battery swells",
+            "voidChecks": { "screenCracked": false, "liquidDamage": false, "sealBroken": false, "tampered": false },
+        })),
+        &staff,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{claim}");
+    let battery_claim = text(&claim["data"]["key"]);
+    let mut answer = claim;
+    for (path, body) in [
+        ("inspect", json!({ "inspectionNotes": "Water inside" })),
+        (
+            "decide",
+            json!({ "decision": "reject", "approval": { "managerPin": MANAGER_PIN, "reason": "Not covered" } }),
+        ),
+        ("paid-repair", json!({})),
+    ] {
+        let uri = format!("/api/warranty-claims/{battery_claim}/{path}");
+        let (status, body) = send(app, "POST", &uri, Some(body), &staff).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        answer = body;
+    }
+    let paid_uri = format!("/api/repairs/{}", text(&answer["data"]["paidRepairKey"]));
+    let (status, paid) = send(app, "GET", &paid_uri, None, &staff).await;
+    assert_eq!(status, StatusCode::OK, "{paid}");
+    assert_eq!(paid["data"]["deviceModel"], "Galaxy A55");
+    assert_eq!(paid["data"]["serialNumber"], device.as_str());
+    assert_eq!(paid["data"]["kind"]["kind"], "standard");
 
     // ---- A claim on a product sale has no repair to rework ----
     let (status, sold) = send(
@@ -855,6 +1033,7 @@ async fn repair_items_on_mongo() {
 async fn two_items_cannot_share_the_last_unit_of_a_price_tier() {
     let app = common::spawn_app_sqlite().await;
     let admin = token_for(&app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
     let customer = common::register_customer(&app, "Nimal Perera", "0771234567").await;
     let (status, category) = send(
         &app,

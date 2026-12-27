@@ -15,6 +15,7 @@ async fn get(ctx: &crate::helpers::SqliteTestContext, token: &str, uri: &str) ->
 #[tokio::test]
 async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
 
     // A catalogue item: cost 600, price 1000.
@@ -111,15 +112,6 @@ async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
     assert_eq!(sale["data"]["invoice"]["subtotalCents"], 4400);
     assert_eq!(sale["data"]["invoice"]["totalCents"], 3960);
 
-    // Dashboard: four streams that add up to the sales before the bill discount.
-    let dashboard = get(&ctx, &token, "/api/reports/dashboard?preset=today").await;
-    assert_eq!(dashboard["totalRevenueCents"], 3960);
-    assert_eq!(dashboard["totalDiscountsCents"], 440);
-    assert_eq!(dashboard["retailRevenueCents"], 1000);
-    assert_eq!(dashboard["repairRevenueCents"], 2500);
-    assert_eq!(dashboard["printRevenueCents"], 600);
-    assert_eq!(dashboard["chargeRevenueCents"], 300);
-
     // Daily sales: the day's charges and the day's total.
     let daily = get(&ctx, &token, "/api/reports/daily-sales").await;
     assert_eq!(daily["totalSalesCents"], 3960);
@@ -149,6 +141,10 @@ async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
     let current = &summary["current"];
     assert_eq!(current["chargeRevenueCents"], 300);
     assert_eq!(current["retailRevenueCents"], 1000);
+    assert_eq!(current["repairRevenueCents"], 2500);
+    assert_eq!(current["printRevenueCents"], 600);
+    assert_eq!(current["totalRevenueCents"], 3960);
+    assert_eq!(current["discountCents"], 440);
     assert_eq!(current["retailCogsCents"], 600);
     let streams: i64 = [
         "retailRevenueCents",
@@ -181,9 +177,4 @@ async fn charge_revenue_reaches_every_report_and_the_streams_add_up() {
     assert_eq!(totals["chargeRevenueCents"], 300);
     assert_eq!(totals["revenueCents"], 3960);
     assert_eq!(totals["discountCents"], 440);
-
-    // Monthly profit: the month's charges.
-    let month = get(&ctx, &token, "/api/reports/monthly-profit").await;
-    assert_eq!(month["chargeRevenueCents"], 300);
-    assert_eq!(month["totalRevenueCents"], 3960);
 }

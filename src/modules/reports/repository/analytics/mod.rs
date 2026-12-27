@@ -13,14 +13,13 @@
 
 mod analytics_shared;
 mod cashier_analytics;
-mod receivables_analytics;
+mod customer_balances;
 mod refund_discount_analytics;
 mod revenue_analytics;
 mod sales_breakdown_analytics;
 
 pub(crate) use cashier_analytics::aggregate_cashier_performance;
 pub(crate) use cashier_analytics::aggregate_commission_series;
-pub(crate) use receivables_analytics::aggregate_receivables_aging;
 pub(crate) use refund_discount_analytics::aggregate_cashier_refunds;
 pub(crate) use refund_discount_analytics::aggregate_discounts;
 pub(crate) use refund_discount_analytics::aggregate_refund_detail;
@@ -35,4 +34,4 @@ pub(crate) use cashier_analytics::CashierAggRow;
 pub(crate) use sales_breakdown_analytics::ProductCategory;
 pub(crate) use sales_breakdown_analytics::TopCustomerAggRow;
 
-pub(crate) use receivables_analytics::fetch_customer_balances;
+pub(crate) use customer_balances::fetch_customer_balances;

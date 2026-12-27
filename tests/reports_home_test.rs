@@ -291,6 +291,7 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
     use serde_json::json;
 
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
     let admin = token(&app, Role::Admin);
     let tag = &uuid::Uuid::new_v4().simple().to_string()[..8];
 
@@ -498,10 +499,11 @@ async fn all_scope_surfaces_every_pos_web_alert_kind_while_urgent_scope_filters_
     use simplebash_pos_backend::core::utils::shop_day;
 
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
     let admin = token(&app, Role::Admin);
     let tag = &uuid::Uuid::new_v4().simple().to_string()[..8];
     let today = shop_day(Utc::now());
-    let utc_today = Utc::now().date_naive();
+    let utc_today = today;
     let day_str = |d: chrono::NaiveDate| d.format("%Y-%m-%d").to_string();
 
     let category = send_json(
