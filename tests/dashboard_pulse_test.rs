@@ -56,6 +56,8 @@ async fn an_empty_shop_gets_empty_groups_and_a_signed_out_caller_is_refused() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let data = &body["data"];
     assert_eq!(data["activeRepairsCount"], 0);
+    assert_eq!(data["readyPrintJobsCount"], 0);
+    assert_eq!(data["readyPrintJobs"], serde_json::json!([]));
     assert_eq!(data["uncollectedReadyValueCents"], 0);
     assert_eq!(
         data["repairPipeline"]

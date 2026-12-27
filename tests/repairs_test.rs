@@ -241,16 +241,26 @@ async fn repair_promised_ready_at_round_trips_and_drives_is_overdue() {
     assert_eq!(body["data"]["promisedReadyAt"], "2999-12-31");
     assert_eq!(body["data"]["isOverdue"], false);
 
-    // Handing back a past-promised job, with its bill, also clears overdue.
+    // A late job stops being overdue the moment it is ready, and stays so once handed back.
     let (_, body) = send_authed(
         &app.router,
         "PATCH",
         &format!("/api/repairs/{key}"),
-        Some(json!({ "promisedReadyAt": "2000-01-01", "status": "ready" })),
+        Some(json!({ "promisedReadyAt": "2000-01-01" })),
         &token,
     )
     .await;
-    assert_eq!(body["data"]["isOverdue"], true);
+    assert_eq!(body["data"]["isOverdue"], true, "{body}");
+    let (_, body) = send_authed(
+        &app.router,
+        "PATCH",
+        &format!("/api/repairs/{key}"),
+        Some(json!({ "status": "ready" })),
+        &token,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "ready", "{body}");
+    assert_eq!(body["data"]["isOverdue"], false);
     let (status, sold) = send_authed(
         &app.router,
         "POST",

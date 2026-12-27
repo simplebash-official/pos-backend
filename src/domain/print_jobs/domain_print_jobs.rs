@@ -76,8 +76,8 @@ pub struct PrintJob {
     /// Date the shop promised the job would be ready (YYYY-MM-DD), if agreed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub promised_ready_at: Option<String>,
-    /// Derived flag: promised-ready date has passed and the job is still open
-    /// (not delivered/cancelled). Computed on every read, never stored.
+    /// Derived flag: promised-ready date has passed and the job is still being
+    /// worked on (not ready/delivered/cancelled). Computed on every read, never stored.
     pub is_overdue: bool,
     /// Status ("received", "in_repair" (in production), "ready", "delivered", "cancelled").
     pub status: String,

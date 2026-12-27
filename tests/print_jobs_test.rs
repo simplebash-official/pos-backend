@@ -207,6 +207,18 @@ async fn print_job_promised_ready_at_round_trips_and_drives_is_overdue() {
         .expect("the value is a string")
         .to_string();
 
+    // Ready means the work is done, so the past promise no longer matters.
+    let (_, body) = send_authed(
+        &app.router,
+        "PATCH",
+        &format!("/api/print-jobs/{key}"),
+        Some(json!({ "status": "ready" })),
+        &token,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "ready", "{body}");
+    assert_eq!(body["data"]["isOverdue"], false);
+
     let (_, body) = send_authed(
         &app.router,
         "PATCH",
@@ -719,14 +731,15 @@ async fn print_jobs_stats_count_today_and_every_open_job() {
     let yesterday = BsonDateTime::from_chrono(now.to_chrono() - chrono::Duration::days(1));
 
     // Today: 2 open jobs (received, in_repair) + 1 delivered (still counts
-    // toward today's job count/revenue, but not pending).
+    // toward today's job count/revenue, but not open).
     seed_print_job_with(db, "received", 5000, now).await;
     seed_print_job_with(db, "in_repair", 4000, now).await;
     seed_print_job_with(db, "delivered", 3000, now).await;
-    // Backdated open job — must NOT count toward today's job
-    // count/revenue, but DOES count toward the all-time pending count.
+    // Backdated open job: must NOT count toward today's job
+    // count/revenue, but DOES count toward the all-time open count.
+    seed_print_job_with(db, "in_repair", 2000, yesterday).await;
+    // Backdated ready and cancelled jobs: the work is over, so neither is open.
     seed_print_job_with(db, "ready", 2000, yesterday).await;
-    // Backdated cancelled job — excluded from pending entirely.
     seed_print_job_with(db, "cancelled", 1000, yesterday).await;
 
     let token = admin_token(&app.config);
@@ -738,9 +751,10 @@ async fn print_jobs_stats_count_today_and_every_open_job() {
     // todayJobCount includes all 3 jobs created "now", regardless of status.
     assert_eq!(stats["todayJobCount"], 3);
     assert_eq!(stats["todayRevenueCents"], 5000 + 4000 + 3000);
-    // openJobCount = all non-delivered/cancelled jobs, any date:
-    // "received" + "in_repair" (today) + "ready" (yesterday) = 3.
+    // openJobCount = every job still being worked on, any date:
+    // "received" + "in_repair" (today) + "in_repair" (yesterday) = 3.
     assert_eq!(stats["openJobCount"], 3);
+    assert_eq!(stats["readyJobCount"], 1);
 
     db.drop().await.ok();
 }

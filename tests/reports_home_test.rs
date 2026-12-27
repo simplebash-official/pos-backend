@@ -376,7 +376,21 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
     .await;
 
     let customer = common::register_customer(&app, "Kamal Perera", "0771234567").await;
+    // Both were promised long ago; only the one still being worked on is late.
     let repair = send_json(
+        &app,
+        &admin,
+        "POST",
+        "/api/repairs",
+        Some(json!({
+            "advance": null, "customer": { "customerKey": customer }, "deviceModel": "Phone",
+            "issueDescription": "Broken", "status": "in_repair", "promisedReadyAt": "2020-01-01",
+            "items": [{ "description": "Fix", "laborCents": 500,
+                        "warranty": { "coverage": { "kind": "none" } } }],
+        })),
+    )
+    .await;
+    let ready_repair = send_json(
         &app,
         &admin,
         "POST",
@@ -390,6 +404,7 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
     )
     .await;
     let repair_key = repair["key"].as_str().expect("repair key").to_owned();
+    let ready_key = ready_repair["key"].as_str().expect("repair key").to_owned();
     let invoice_key = kept["invoice"]["key"]
         .as_str()
         .expect("invoice key")
@@ -432,7 +447,7 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
         .expect("the sale is listed");
     assert_eq!(sale_event["amountCents"], 600);
     assert_eq!(sale_event["id"], format!("sale:{invoice_key}"));
-    assert_eq!(body["data"]["repairsToday"], 1);
+    assert_eq!(body["data"]["repairsToday"], 2);
 
     // Movers: two units sold, eight left on the shelf.
     let (_, body) = get(&app, Some(&admin), "/api/reports/home/movers").await;
@@ -443,9 +458,10 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
     assert_eq!(movers[0]["stockQuantity"], 8);
     assert_eq!(movers[0]["alertLevel"], 9);
 
-    // Pipeline, technicians and urgent agree on the one late, unassigned job.
+    // Pipeline, technicians and urgent agree on the one late job; the ready one is in the shop
+    // too, but neither late nor listed before the work still to do.
     let (_, body) = get(&app, Some(&admin), "/api/reports/home/pipeline").await;
-    assert_eq!(body["data"]["repairs"]["open"], 1, "{body}");
+    assert_eq!(body["data"]["repairs"]["open"], 2, "{body}");
     assert_eq!(body["data"]["repairs"]["overdue"], 1);
     assert_eq!(body["data"]["jobs"][0]["key"], repair_key);
     assert!(
@@ -454,8 +470,10 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
             .expect("days late")
             > 0
     );
+    assert_eq!(body["data"]["jobs"][1]["key"], ready_key);
+    assert!(body["data"]["jobs"][1].get("daysLate").is_none(), "{body}");
     let (_, body) = get(&app, Some(&admin), "/api/reports/home/technicians").await;
-    assert_eq!(body["data"]["unassignedOpen"], 1);
+    assert_eq!(body["data"]["unassignedOpen"], 2);
     let (_, body) = get(&app, Some(&admin), "/api/reports/home/urgent?scope=urgent").await;
     let ids = texts(&body["data"]["items"], "id");
     assert!(
@@ -467,7 +485,8 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
         "{body}"
     );
     assert!(
-        !ids.contains(&format!("ready:{repair_key}").as_str()),
+        !ids.contains(&format!("job:{ready_key}").as_str())
+            && !ids.contains(&format!("ready:{ready_key}").as_str()),
         "{body}"
     );
     assert_eq!(body["data"]["totals"]["jobsOverdue"], 1);
@@ -481,7 +500,8 @@ async fn a_trading_shop_shows_its_day_without_voided_bills_and_with_its_late_job
         "{all_body}"
     );
     assert!(
-        all_ids.contains(&format!("ready:{repair_key}").as_str()),
+        all_ids.contains(&format!("ready:{ready_key}").as_str())
+            && !all_ids.contains(&format!("job:{ready_key}").as_str()),
         "{all_body}"
     );
     assert!(

@@ -5273,7 +5273,7 @@
                 {
                   "key": "stage",
                   "value": "open",
-                  "description": "open | overdue | received | diagnosing | in_repair | ready | delivered | cancelled. `overdue` is judged by the shop's calendar day.",
+                  "description": "open | overdue | received | diagnosing | in_repair | ready | delivered | cancelled. `open` is every job still being worked on (received, diagnosing, in_repair); `overdue` is an open job whose promised day has passed, judged by the shop's calendar day. A job that is ready is in neither.",
                   "disabled": true
                 },
                 {
@@ -5340,7 +5340,7 @@
                 }
               ]
             },
-            "description": "Today's job count and revenue, and the open, overdue and ready counts, for one kind or all.\n\n**Requires a valid Bearer token** (any role)."
+            "description": "Today's job count and revenue, and the open, overdue and ready counts, for one kind or all. Open and overdue count only jobs still being worked on (received, diagnosing, in repair), never one that is ready for pickup.\n\n**Requires a valid Bearer token** (any role)."
           },
           "response": []
         }
@@ -7330,7 +7330,7 @@
                 }
               ]
             },
-            "description": "Overdue and due-soon credit invoices and repair/print jobs, plus warranty claims waiting too long (`claim_slow`, `claim_supplier_late`), for the dashboard attention list."
+            "description": "Overdue and due-soon credit invoices and repair/print jobs, plus warranty claims waiting too long (`claim_slow`, `claim_supplier_late`), for the dashboard attention list. Job reminders are only for jobs still being worked on (received, diagnosing, in repair), never one that is ready for pickup."
           },
           "response": []
         },
@@ -7350,7 +7350,7 @@
                 "dashboard-pulse"
               ]
             },
-            "description": "Dashboard groupings: repair and print pipelines, technician load, fast movers, low stock, repairs waiting for pickup and the activity stream. Any signed-in user; technicians need employees:read and stock needs inventory:read, or those parts come back empty."
+            "description": "Dashboard groupings: repair and print pipelines, technician load, fast movers, low stock, repairs (`readyRepairs`) and print jobs (`readyPrintJobs`) waiting for pickup and the activity stream. Any signed-in user; technicians need employees:read and stock needs inventory:read, or those parts come back empty."
           },
           "response": []
         },
@@ -7479,7 +7479,7 @@
                 "pipeline"
               ]
             },
-            "description": "Open repairs and print jobs by stage with overdue counts, the 50 most urgent jobs and the 30-day average turnaround. Overdue is judged by the shop's calendar day. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+            "description": "Repairs and print jobs in the shop by stage (`open` includes the ones ready for pickup) with overdue counts, the 50 most urgent jobs and the 30-day average turnaround. Overdue is judged by the shop's calendar day and never counts a job that is ready. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
           },
           "response": []
         },
@@ -7500,7 +7500,7 @@
                 "technicians"
               ]
             },
-            "description": "Open jobs per stage and jobs handed back today for each active owner, technician and printer, plus open jobs nobody is assigned to. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+            "description": "Jobs in the shop per stage (`open` includes the ones ready for pickup) and jobs handed back today for each active owner, technician and printer, plus jobs in the shop nobody is assigned to. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
           },
           "response": []
         },
@@ -7549,7 +7549,7 @@
                 }
               ]
             },
-            "description": "Things needing attention with stable ids (`job:<key>`, `bal:<invoiceKey>`, `rma:<claimKey>`, `low:<productKey>`, plus in `scope=all`: `ready:<repairKey>`, `claim:<claimKey>`, `job_due:<jobKey>`, `bal_due:<invoiceKey>`, `quot:<quotationKey>`, `wty_ending:<untilDay>`), at most 20 of each kind. Requires `scope=urgent|all`. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
+            "description": "Things needing attention with stable ids (`job:<key>`, `bal:<invoiceKey>`, `rma:<claimKey>`, `low:<productKey>`, plus in `scope=all`: `ready:<jobKey>` (kind `uncollected_repair`: a finished repair or print job, see `jobKind`), `claim:<claimKey>`, `job_due:<jobKey>`, `bal_due:<invoiceKey>`, `quot:<quotationKey>`, `wty_ending:<untilDay>`), at most 20 of each kind. Requires `scope=urgent|all`. Needs `reports:view` (Admin and Manager); Staff get 403. Every response carries `serverTime`."
           },
           "response": []
         },

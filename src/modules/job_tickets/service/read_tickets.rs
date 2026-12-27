@@ -1,7 +1,7 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
 use crate::core::utils::{build_bson_regex, shop_today_range};
-use crate::domain::jobs::{JobFilter, JobStage};
+use crate::domain::jobs::{IN_PROGRESS_JOB_STATUSES, JobFilter, JobStage};
 use crate::modules::job_tickets::{JobTicket, repository};
 use chrono::NaiveDate;
 use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
@@ -59,8 +59,8 @@ fn not_found<T: JobTicket>() -> AppError {
 pub(crate) struct DayStats {
     pub today_job_count: u64,
     pub today_revenue_cents: i64,
-    /// Every job, of any day, that is neither delivered nor cancelled.
-    pub pending_job_count: u64,
+    /// Every job, of any day, still being worked on.
+    pub open_job_count: u64,
 }
 
 /// Counts the jobs of the shop's day (see `shop_today_range`) and the ones still open.
@@ -70,7 +70,7 @@ pub(crate) async fn day_stats<T: JobTicket>(db: &Db) -> AppResult<DayStats> {
     Ok(DayStats {
         today_job_count: counts.today_job_count,
         today_revenue_cents: counts.today_revenue_cents,
-        pending_job_count: counts.pending_job_count,
+        open_job_count: counts.open_job_count,
     })
 }
 
@@ -136,11 +136,11 @@ async fn read_page<T: JobTicket>(
     Ok((jobs.into_iter().map(T::into_api).collect(), total))
 }
 
-/// The status condition a stage stands for: one status, or "not delivered or cancelled".
+/// The status condition a stage stands for: one status, or any of the ones still being worked on.
 fn stage_status(stage: JobStage) -> Bson {
     match stage.exact_status() {
         Some(status) => Bson::String(status.to_string()),
-        None => Bson::Document(doc! { "$nin": ["delivered", "cancelled"] }),
+        None => Bson::Document(doc! { "$in": IN_PROGRESS_JOB_STATUSES.to_vec() }),
     }
 }
 

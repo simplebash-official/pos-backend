@@ -7,10 +7,9 @@ use crate::core::error::{AppError, AppResult};
 use crate::core::utils::shop_day;
 use crate::domain::inventory::{LowStockItem, Product, ProductListQuery};
 use crate::domain::quotations::{Quotation, QuotationListQuery};
-use crate::domain::repairs::Repair;
 use crate::domain::reports::{
-    HomeJobKind, HomeUrgentItem, HomeUrgentKind, HomeUrgentQuery, HomeUrgentResponse,
-    HomeUrgentScope, HomeUrgentTotals, ReminderEntry, ReminderKind, RemindersQuery,
+    HomeUrgentItem, HomeUrgentKind, HomeUrgentQuery, HomeUrgentResponse, HomeUrgentScope,
+    HomeUrgentTotals, ReminderEntry, ReminderKind, RemindersQuery,
 };
 use crate::domain::warranties::{ClaimListStatus, WarrantyClaim, WarrantyStats};
 use crate::modules::reports::service::pulse;
@@ -47,7 +46,6 @@ struct UrgentInput<'a> {
     now: DateTime<Utc>,
     scope: HomeUrgentScope,
     open_jobs: &'a [Job],
-    ready_repairs: &'a [Repair],
     low_stock: &'a [LowStockItem],
     credit_overdue: &'a [ReminderEntry],
     credit_due_soon: &'a [ReminderEntry],
@@ -63,8 +61,8 @@ pub(crate) async fn get_home_urgent(
     query: HomeUrgentQuery,
 ) -> AppResult<HomeUrgentResponse> {
     let now = Utc::now();
-    let ((open_jobs, ready_repairs), low_stock, reminders, away, extras) = tokio::try_join!(
-        job_board::load_open_with_ready_repairs(db),
+    let (open_jobs, low_stock, reminders, away, extras) = tokio::try_join!(
+        job_board::load_open(db),
         inventory::service::stock::low_stock(db),
         load_reminders(db, query.scope),
         claims_with(db, ClaimListStatus::AtSupplier),
@@ -84,7 +82,6 @@ pub(crate) async fn get_home_urgent(
         now,
         scope: query.scope,
         open_jobs: &open_jobs,
-        ready_repairs: &ready_repairs,
         low_stock: &low_stock.items,
         credit_overdue: &reminders.credit_overdue,
         credit_due_soon: &reminders.credit_due_soon,
@@ -190,26 +187,17 @@ fn build_urgent_response(input: &UrgentInput<'_>) -> AppResult<HomeUrgentRespons
                 .then_with(|| a.id.cmp(&b.id))
         });
 
-        let repair_keys: HashMap<&str, &str> = input
-            .ready_repairs
-            .iter()
-            .map(|r| (r.id.as_str(), r.key.as_str()))
-            .collect();
-        for ready in pulse::ready_repairs_from(input.ready_repairs, input.now) {
-            let key = (*repair_keys.get(ready.id.as_str()).ok_or_else(|| {
-                AppError::internal(format!("ready repair `{}` has no key", ready.id))
-            })?)
-            .to_owned();
+        for job in input.open_jobs.iter().filter(|job| job.status == "ready") {
             let mut item = blank_item(
-                format!("ready:{key}"),
+                format!("ready:{}", job.key),
                 HomeUrgentKind::UncollectedRepair,
-                format!("{} · {}", ready.ticket_number, ready.device_model),
-                key,
+                format!("{} · {}", job.ticket_number, job.title),
+                job.key.clone(),
             );
-            item.job_kind = Some(HomeJobKind::Repair);
-            item.amount_cents = Some(ready.amount_cents);
-            item.days_waiting = Some(ready.days_waiting);
-            item.party_name = Some(ready.customer_name);
+            item.job_kind = Some(job.kind);
+            item.amount_cents = Some(job.price_cents);
+            item.days_waiting = Some((input.now - job.created_at).num_days());
+            item.party_name = Some(job.customer_name.clone());
             uncollected.push(item);
         }
         uncollected.sort_by(|a, b| {
@@ -546,32 +534,21 @@ mod tests {
             technician_id: None,
             technician_name: None,
             status: status.to_owned(),
+            price_cents: 0,
             promised_on: promised.map(|d| d.parse().expect("valid test date")),
             created_at: Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),
             delivered_at: None,
         }
     }
 
-    fn ready_repair(id: &str, key: &str, created_at: &str) -> Repair {
-        from(json!({
-            "id": id,
-            "key": key,
-            "ticketNumber": format!("REP-{key}"),
-            "customerKey": "cus_1",
-            "customerName": "Kamal",
-            "customerPhone": "0771234567",
-            "deviceModel": "Galaxy A55",
-            "issueDescription": "Screen",
-            "isOverdue": false,
-            "status": "ready",
-            "kind": { "kind": "standard" },
-            "items": [],
-            "priceCents": 15_000,
-            "costCents": 5_000,
-            "createdAt": created_at,
-            "updatedAt": created_at,
-            "version": 1
-        }))
+    fn ready_job(key: &str, kind: HomeJobKind, created_at: &str) -> Job {
+        Job {
+            kind,
+            price_cents: 15_000,
+            created_at: created_at.parse().expect("valid test time"),
+            // Long past: a finished job is waiting for pickup, never late as well.
+            ..job(key, "ready", Some("2026-05-02"))
+        }
     }
 
     fn reminder(
@@ -668,10 +645,8 @@ mod tests {
             job("today", "in_repair", Some("2026-05-10")),
             job("day7", "in_repair", Some("2026-05-17")),
             job("day8", "in_repair", Some("2026-05-18")),
-        ];
-        let ready = [
-            ready_repair("r1", "rep_1", "2026-05-08T00:00:00Z"),
-            ready_repair("r2", "rep_2", "2026-05-04T00:00:00Z"),
+            ready_job("rep_1", HomeJobKind::Repair, "2026-05-08T00:00:00Z"),
+            ready_job("prn_1", HomeJobKind::PrintJob, "2026-05-04T00:00:00Z"),
         ];
         let low_stock = [LowStockItem {
             id: "ls1".to_owned(),
@@ -703,7 +678,6 @@ mod tests {
             now: test_now(),
             scope: HomeUrgentScope::Urgent,
             open_jobs: &open_jobs,
-            ready_repairs: &ready,
             low_stock: &low_stock,
             credit_overdue: &credit_overdue,
             credit_due_soon: &credit_due_soon,
@@ -731,7 +705,6 @@ mod tests {
             now: test_now(),
             scope: HomeUrgentScope::All,
             open_jobs: &open_jobs,
-            ready_repairs: &ready,
             low_stock: &low_stock,
             credit_overdue: &credit_overdue,
             credit_due_soon: &credit_due_soon,
@@ -750,7 +723,7 @@ mod tests {
                 "job:late",
                 "bal:inv_1",
                 "claim:wcl_1",
-                "ready:rep_2",
+                "ready:prn_1",
                 "ready:rep_1",
                 "low:prod_low",
                 "quot:quo_ready",
@@ -763,6 +736,10 @@ mod tests {
         );
         assert_eq!(all.totals.jobs_due_soon, 2, "day 8 is outside 0..=7");
         assert_eq!(all.totals.uncollected_repairs, 2);
+        let pickup = all.items.iter().find(|i| i.id == "ready:prn_1").unwrap();
+        assert_eq!(pickup.job_kind, Some(HomeJobKind::PrintJob));
+        assert_eq!(pickup.amount_cents, Some(15_000));
+        assert_eq!(pickup.days_waiting, Some(6));
         assert_eq!(all.totals.claims_slow, 1);
         assert_eq!(all.totals.balances_due_soon, 1);
         assert_eq!(all.totals.quotations_stock, 2);

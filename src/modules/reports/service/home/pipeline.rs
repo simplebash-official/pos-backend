@@ -1,9 +1,10 @@
-//! `GET /reports/home/pipeline`: open jobs by stage, the most urgent ones, and turnaround.
+//! `GET /reports/home/pipeline`: the jobs in the shop by stage, the most urgent ones, and turnaround.
 
 use super::job_board::{self, Job, PRINT_STAGES, REPAIR_STAGES, open_job_row, stage_board};
 use crate::clients::db::Db;
 use crate::core::error::AppResult;
 use crate::core::utils::shop_today;
+use crate::domain::jobs::is_job_in_progress;
 use crate::domain::reports::{HomeJobKind, HomePipelineResponse};
 use chrono::{Duration, NaiveDate, Utc};
 
@@ -38,10 +39,14 @@ pub(crate) async fn get_home_pipeline(db: &Db) -> AppResult<HomePipelineResponse
     })
 }
 
-/// Sort key: most days late first, then the soonest promised, jobs with no promise last, then
-/// the oldest.
-fn urgency(job: &Job, today: NaiveDate) -> (std::cmp::Reverse<i64>, bool, Option<NaiveDate>, i64) {
+/// Sort key: jobs still being worked on before the ones ready for pickup, then most days late
+/// first, then the soonest promised, jobs with no promise last, then the oldest.
+fn urgency(
+    job: &Job,
+    today: NaiveDate,
+) -> (bool, std::cmp::Reverse<i64>, bool, Option<NaiveDate>, i64) {
     (
+        !is_job_in_progress(&job.status),
         std::cmp::Reverse(job.days_late(today).unwrap_or(0)),
         job.promised_on.is_none(),
         job.promised_on,
@@ -75,6 +80,7 @@ mod tests {
             technician_id: None,
             technician_name: None,
             status: "delivered".to_owned(),
+            price_cents: 0,
             promised_on: None,
             created_at: created,
             delivered_at: Some(created + Duration::hours(hours)),
@@ -91,17 +97,23 @@ mod tests {
     }
 
     #[test]
-    fn the_latest_job_sorts_first_and_unpromised_jobs_last() {
+    fn the_latest_job_sorts_first_then_unpromised_then_ready_jobs() {
         let today: NaiveDate = "2026-05-10".parse().unwrap();
-        let mut late = delivered(1);
-        late.promised_on = Some("2026-05-01".parse().unwrap());
-        let mut soon = delivered(1);
-        soon.promised_on = Some("2026-05-12".parse().unwrap());
-        let none = delivered(1);
-        let mut rows = [&none, &soon, &late];
+        let job = |status: &str, promised: Option<&str>| {
+            let mut job = delivered(1);
+            job.status = status.to_owned();
+            job.promised_on = promised.map(|day| day.parse().unwrap());
+            job
+        };
+        let late = job("in_repair", Some("2026-05-01"));
+        let soon = job("in_repair", Some("2026-05-12"));
+        let none = job("in_repair", None);
+        let ready = job("ready", Some("2026-04-01"));
+        let mut rows = [&ready, &none, &soon, &late];
         rows.sort_by_key(|job| urgency(job, today));
         assert_eq!(rows[0].promised_on, late.promised_on);
         assert_eq!(rows[1].promised_on, soon.promised_on);
         assert_eq!(rows[2].promised_on, None);
+        assert_eq!(rows[3].status, "ready");
     }
 }
