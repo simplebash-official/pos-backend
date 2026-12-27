@@ -43,6 +43,7 @@ fn shop(terms: &str, days: Option<i64>) -> ShopProfileResponse {
         daily_sales_goal_cents: None,
         allow_shared_user_sessions: false,
         allow_staff_multi_device_sessions: false,
+        print_outstanding_bills: false,
     }
 }
 

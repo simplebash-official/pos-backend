@@ -1,7 +1,9 @@
 use super::service_templates::DesignSettings;
 use super::service_templates::OptionValues;
+use super::service_templates::PrintData;
 use super::service_templates::Selections;
 use super::service_templates::cache_key;
+use super::service_templates::design_key;
 use super::service_templates::list_in;
 use super::service_templates::merge_settings_in;
 use super::service_templates::resolve_in;
@@ -215,7 +217,10 @@ fn a_kind_without_a_published_default_is_a_server_fault() {
 #[test]
 fn cache_key_names_the_variant_the_design_and_the_render_revision() {
     let default = resolve_in(&catalog(), "a4-invoice", None, &DesignSettings::default()).unwrap();
-    assert_eq!(cache_key("a4-invoice", &default), "a4-invoice--r3");
+    assert_eq!(
+        cache_key("a4-invoice", &default, PrintData::Fixed, &json!({})),
+        "a4-invoice--r3"
+    );
     let other = resolve_in(
         &catalog(),
         "a4-invoice",
@@ -224,9 +229,55 @@ fn cache_key_names_the_variant_the_design_and_the_render_revision() {
     )
     .unwrap();
     assert_eq!(
-        cache_key("a4-invoice", &other),
+        cache_key("a4-invoice", &other, PrintData::Fixed, &json!({})),
         "a4-invoice--doc_temp_modern--r3"
     );
+}
+
+#[test]
+fn live_data_is_part_of_the_cache_key_and_never_of_the_design() {
+    let design = resolve_in(
+        &catalog(),
+        "a4-invoice",
+        Some("fam_client"),
+        &DesignSettings::default(),
+    )
+    .unwrap();
+    let key = |print_data, due: i64| {
+        cache_key(
+            "a4-invoice",
+            &design,
+            print_data,
+            &json!({ "balanceDueCents": due }),
+        )
+    };
+    assert_eq!(key(PrintData::Live, 5), key(PrintData::Live, 5));
+    assert_ne!(key(PrintData::Live, 5), key(PrintData::Live, 0));
+    assert_eq!(key(PrintData::Fixed, 5), key(PrintData::Fixed, 0));
+    assert_eq!(
+        design_key(&key(PrintData::Live, 5)),
+        design_key(&key(PrintData::Fixed, 5))
+    );
+}
+
+#[test]
+fn the_design_of_a_stored_key_is_read_whichever_way_it_was_stored() {
+    for (stored, design) in [
+        ("a4-invoice", "a4-invoice"),
+        ("a4-invoice--r2", "a4-invoice"),
+        ("a4-invoice--r3", "a4-invoice"),
+        ("a4-invoice--data-0123456789abcdef--r3", "a4-invoice"),
+        ("a4-invoice--doc_temp_x--r3", "a4-invoice--doc_temp_x"),
+        (
+            "a4-invoice--doc_temp_x--0a1b2c3d--data-0123456789abcdef--r3",
+            "a4-invoice--doc_temp_x--0a1b2c3d",
+        ),
+        // Names that only look like an ending stay whole.
+        ("a4-invoice--receipt", "a4-invoice--receipt"),
+        ("a4-invoice--data-sheet--r3", "a4-invoice--data-sheet"),
+    ] {
+        assert_eq!(design_key(stored), design, "{stored}");
+    }
 }
 
 #[test]
@@ -298,7 +349,7 @@ fn changing_an_option_changes_the_cache_key() {
             )]),
         };
         let resolved = resolve_in(&catalog(), "a4-invoice", Some("fam_client"), &settings).unwrap();
-        cache_key("a4-invoice", &resolved)
+        cache_key("a4-invoice", &resolved, PrintData::Fixed, &json!({}))
     };
     assert_ne!(key_for("blue"), key_for("red"));
     assert_eq!(key_for("red"), key_for("red"));

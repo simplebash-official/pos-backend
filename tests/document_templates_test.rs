@@ -523,7 +523,8 @@ async fn printing_follows_the_shops_design_and_caches_each_design_separately() {
     let modern = stored
         .iter()
         .find(|r| {
-            r.get_str("document_type").ok() == Some("a4-invoice--doc_temp_ZahcoYg8xCQjuc8c--r3")
+            r.get_str("document_type")
+                .is_ok_and(|key| key.starts_with("a4-invoice--doc_temp_ZahcoYg8xCQjuc8c--data-"))
         })
         .expect("the modern print is cached under its own key");
     assert_eq!(
@@ -591,8 +592,9 @@ async fn one_print_can_use_another_design_without_changing_the_shops_choice() {
         rows(&app, &invoice)
             .await
             .iter()
-            .any(|r| r.get_str("document_type").ok()
-                == Some("thermal-receipt-58mm--doc_temp_CompactReceipt00--r3"))
+            .any(|r| r.get_str("document_type").is_ok_and(|key| {
+                key.starts_with("thermal-receipt-58mm--doc_temp_CompactReceipt00--data-")
+            }))
     );
 
     // A design that does not exist, was revoked, or belongs to another kind of

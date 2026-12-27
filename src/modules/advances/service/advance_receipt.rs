@@ -1,12 +1,11 @@
 //! Printing an advance's receipt.
 
 use crate::app::AppState;
-use crate::core::error::{AppError, AppResult};
+use crate::core::error::AppResult;
 use crate::domain::advances::AdvanceDetail;
 use crate::domain::job_receipts::JobReceiptPaper;
 use crate::domain::settings::DocumentDesignChoice;
 use crate::modules::{billing, documents, settings};
-use sha2::{Digest, Sha256};
 
 /// The document kind an advance receipt is printed as.
 const KIND: &str = "advance-receipt";
@@ -27,14 +26,7 @@ pub(crate) async fn print_receipt(
 ) -> AppResult<Vec<u8>> {
     let shop = settings::service::get_shop_profile(&state.db).await?;
     let data = billing::service::print_payload::build_advance_receipt_data(detail, &shop, paper);
-    let serialized = serde_json::to_vec(&data)
-        .map_err(|err| AppError::internal(format!("advance receipt payload is not JSON: {err}")))?;
-    let digest: String = Sha256::digest(&serialized)
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let cache_key = format!("{KIND}-{}-{digest}", paper.as_str());
+    let cache_key = format!("{KIND}-{}", paper.as_str());
     documents::service::print(
         &state.db,
         &state.document_server,
@@ -44,6 +36,7 @@ pub(crate) async fn print_receipt(
         DocumentDesignChoice::Current,
         &detail.advance.key,
         &cache_key,
+        documents::service::PrintData::Live,
         data,
     )
     .await

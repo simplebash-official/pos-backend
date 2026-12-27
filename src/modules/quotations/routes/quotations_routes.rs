@@ -147,6 +147,7 @@ pub(super) async fn get_quotation_document(
         params.design,
         &quotation.key,
         cache_key_for(&quotation),
+        documents::service::PrintData::Fixed,
         data,
     )
     .await?;

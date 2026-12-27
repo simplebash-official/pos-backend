@@ -3,4 +3,4 @@
 
 mod repository;
 pub mod routes;
-mod service;
+pub(crate) mod service;

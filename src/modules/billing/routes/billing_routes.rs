@@ -16,6 +16,7 @@ use crate::domain::settings::{DocumentDesignChoice, DocumentDesignStatus};
 use crate::modules::billing::service;
 use crate::modules::billing::service::sale;
 use crate::modules::documents;
+use crate::modules::settings;
 use crate::modules::warranties;
 use axum::Json;
 use axum::body::Body;
@@ -215,6 +216,7 @@ pub(super) async fn get_credit_note_document(
         params.design,
         &credit_note.key,
         credit_note_print_variant(&credit_note),
+        documents::service::PrintData::Fixed,
         data,
     )
     .await?;
@@ -342,6 +344,12 @@ pub(super) async fn get_invoice_document(
     };
     // The dated list of payments, advances included.
     service::print_payload::add_payments(&state.db, &mut data, &invoice, &payments).await?;
+    if settings::service::get_shop_profile(&state.db)
+        .await?
+        .print_outstanding_bills
+    {
+        service::print_payload::add_outstanding_bills(&state.db, &mut data, &invoice).await?;
+    }
     // Each covered line carries its warranties' numbers and end dates.
     let warranties = warranties::service::for_invoice_print(&state.db, &invoice.key).await?;
     service::print_payload::add_line_warranties(&mut data, &warranties)?;
@@ -355,6 +363,7 @@ pub(super) async fn get_invoice_document(
         params.design,
         &invoice.key,
         &legacy_cache_key,
+        documents::service::PrintData::Live,
         data,
     )
     .await?;

@@ -1,4 +1,4 @@
-use super::templates::{RENDER_REVISION, ResolvedTemplate};
+use super::templates::{PrintData, ResolvedTemplate, design_key};
 use crate::clients::db::Db;
 use crate::clients::document_server::DocumentServerClient;
 use crate::core::constants::prefixes;
@@ -65,14 +65,13 @@ pub(crate) async fn design_status(
 /// has no concept of a width variant, that's encoded in `data.paperWidthMm`
 /// instead — and the template's own `tpl_...` key as `template_key`.
 ///
-/// Invoices are immutable once created (see `modules::billing`'s design —
-/// no general edit endpoint), so caching by entity+cache_key is safe: the
-/// data that produced a rendering never changes underneath it. If the
-/// Mongo row exists but the file is missing from disk (an operator cleared
-/// the folder), this falls through and re-renders rather than erroring —
-/// the row will end up superseded, not corrected, since nothing here
-/// deletes the stale metadata row; that's an acceptable, easily-cleaned-up
-/// inconsistency rather than a reason to fail a print request.
+/// `print_data` says whether the variant alone settles what is printed, or the stored PDF is only
+/// good for the exact `data` it was drawn from. If the row exists but the file is missing from
+/// disk (an operator cleared the folder), this falls through and re-renders rather than erroring:
+/// the row ends up superseded, not corrected, since nothing here deletes the stale metadata row;
+/// that's an acceptable, easily-cleaned-up inconsistency rather than a reason to fail a print
+/// request.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn get_or_render(
     db: &Db,
     doc_server: &DocumentServerClient,
@@ -80,9 +79,10 @@ pub(crate) async fn get_or_render(
     entity_key: &str,
     legacy_cache_key: &str,
     resolved: &ResolvedTemplate,
+    print_data: PrintData,
     data: serde_json::Value,
 ) -> AppResult<Vec<u8>> {
-    let cache_key = super::templates::cache_key(legacy_cache_key, resolved);
+    let cache_key = super::templates::cache_key(legacy_cache_key, resolved, print_data, &data);
     let cache_key = cache_key.as_str();
 
     // Both keys become path segments under `generated_documents_dir`. Entity
@@ -170,24 +170,21 @@ fn no_original() -> crate::core::error::AppError {
 }
 
 /// The row behind "the original" of a print variant: the design printed last, as it was first
-/// printed. A later re-render of that design under a newer `RENDER_REVISION` does not replace it.
+/// printed. Printing that design again, with newer figures or under a newer render revision, does
+/// not replace it.
 async fn find_original(
     db: &Db,
     entity_key: &str,
     legacy_cache_key: &str,
 ) -> AppResult<Option<GeneratedDocumentDocument>> {
-    let Some(latest) =
-        repository::find_latest_by_entity_and_variant(db, entity_key, legacy_cache_key).await?
-    else {
+    let prints = repository::list_by_entity_and_variant(db, entity_key, legacy_cache_key).await?;
+    let Some(latest) = prints.last() else {
         return Ok(None);
     };
-    // Rows printed before revisions existed carry the design's key alone.
-    let design = latest
-        .document_type
-        .strip_suffix(RENDER_REVISION)
-        .unwrap_or(&latest.document_type);
-    let revised = format!("{design}{RENDER_REVISION}");
-    repository::find_first_by_entity_and_types(db, entity_key, [design, &revised]).await
+    let design = design_key(&latest.document_type).to_string();
+    Ok(prints
+        .into_iter()
+        .find(|print| design_key(&print.document_type) == design))
 }
 
 /// The PDF as it was first printed (see `find_original`). 404 `NO_ORIGINAL_DOCUMENT` when
@@ -227,7 +224,7 @@ pub(super) fn is_safe_path_segment(segment: &str) -> bool {
 /// exactly as first printed; `Current` resolves the design now in force
 /// (`requested` family, else the shop's choice, else the kind's default),
 /// adds its option values to `data` and renders or serves the PDF cached for
-/// that exact design and options.
+/// that exact design and options (and data, when `print_data` is `Live`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn print(
     db: &Db,
@@ -238,6 +235,7 @@ pub(crate) async fn print(
     design: DocumentDesignChoice,
     entity_key: &str,
     legacy_cache_key: &str,
+    print_data: PrintData,
     data: serde_json::Value,
 ) -> AppResult<Vec<u8>> {
     match design {
@@ -256,6 +254,7 @@ pub(crate) async fn print(
                 entity_key,
                 legacy_cache_key,
                 &resolved,
+                print_data,
                 data,
             )
             .await

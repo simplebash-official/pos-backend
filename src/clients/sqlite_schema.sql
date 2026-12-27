@@ -1145,6 +1145,7 @@ CREATE TABLE IF NOT EXISTS shop_profiles (
     daily_sales_goal_cents INTEGER,
     allow_shared_user_sessions INTEGER NOT NULL DEFAULT 0,
     allow_staff_multi_device_sessions INTEGER NOT NULL DEFAULT 0,
+    print_outstanding_bills INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,

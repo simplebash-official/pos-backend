@@ -66,6 +66,7 @@ pub(super) async fn get_warranty_card(
         DocumentDesignChoice::Current,
         &warranty.key,
         &cache_key,
+        documents::service::PrintData::Fixed,
         data,
     )
     .await?;

@@ -95,8 +95,8 @@ pub struct CalcCheckoutPayment {
     pub tendered_cents: i64,
     /// The amount of each split leg.
     pub split_legs_cents: Vec<i64>,
-    /// What the customer owed before this sale; 0 for a walk-in.
-    pub customer_balance_cents: i64,
+    /// What the customer owed before this sale: 0 for a walk-in, absent while it is not known.
+    pub customer_balance_cents: Option<i64>,
     pub is_credit: bool,
     /// For a credit sale: what is paid up front.
     pub credit_deposit_cents: i64,
@@ -164,7 +164,8 @@ pub struct CalcPaymentReply {
     pub split_allocated_cents: i64,
     pub split_remaining_cents: i64,
     pub is_split_valid: bool,
-    pub new_customer_balance_cents: i64,
+    /// What the customer owes after this sale; absent when what they owed before is not known.
+    pub new_customer_balance_cents: Option<i64>,
     pub credit_paid_now_cents: i64,
     pub credit_remainder_cents: i64,
     /// The `amountReceivedCents` to send with the sale.
@@ -228,7 +229,9 @@ pub fn compute_checkout(req: &CalcCheckoutRequest) -> CalcResult<CalcCheckoutRep
     if !in_range(payment.tendered_cents)
         || !in_range(payment.credit_deposit_cents)
         || !in_range(payment.advance_cents)
-        || !(-MAX_CENTS..=MAX_CENTS).contains(&payment.customer_balance_cents)
+        || payment
+            .customer_balance_cents
+            .is_some_and(|cents| !(-MAX_CENTS..=MAX_CENTS).contains(&cents))
         || !legs_in_range
     {
         return Err(out_of_range());

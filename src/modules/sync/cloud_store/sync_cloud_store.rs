@@ -141,7 +141,10 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
     }
 }
 
-/// The oldest desktop app that may sync with this cloud: 2.2.0 carries customer advances (the
+/// The oldest desktop app that may sync with this cloud: 2.7.0 keeps the shop's choice to print a
+/// customer's other unpaid bills (`printOutstandingBills`), which an older app drops when it reads
+/// the shop profile and erases on the cloud when it pushes that profile back.
+/// 2.2.0 carries customer advances (the
 /// `advances` and `advanceSettlements` resources, the advance on a payment and an invoice, and the
 /// two advance totals on a shift), none of which an older app can read or keep.
 /// 2.1.0 keeps the service and item rows of
@@ -161,7 +164,7 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
 /// items, with print services, frame sizes, work costs and credit note customers; 1.36.0 the money
 /// ledgers and shop rules; 1.31.0 shared shop sessions and drawer state; 1.24.0 lot-priced
 /// purchase lines and receipt charges; 1.23.0 supplier receipts; 1.14.0 stock batches.)
-pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (2, 2, 0);
+pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (2, 7, 0);
 
 /// `"1.13.0"` (a `-suffix` such as `-dev` is ignored) as comparable numbers;
 /// `None` for anything that is not three dot-separated numbers.

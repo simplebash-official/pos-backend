@@ -7,8 +7,8 @@ use crate::clients::db::Db;
 use crate::core::error::AppResult;
 use crate::core::utils::calculate_pagination;
 use crate::domain::customer_ledger::{
-    LedgerActivity, LedgerBill, LedgerBillsQuery, LedgerItem, LedgerPage, LedgerPageQuery,
-    LedgerPayment, LedgerSummary,
+    BillView, LedgerActivity, LedgerBill, LedgerBillsQuery, LedgerItem, LedgerPage,
+    LedgerPageQuery, LedgerPayment, LedgerSummary,
 };
 use crate::modules::customer_ledger::repository::{self, CustomerRecords};
 use crate::modules::customers;
@@ -50,6 +50,19 @@ pub(in crate::modules::customer_ledger) async fn bills(
 ) -> AppResult<LedgerPage<LedgerBill>> {
     let bills = ledger::bills(&records(db, id_or_key).await?, query.view);
     Ok(paged(bills, query.page, query.limit))
+}
+
+/// Every bill the customer still owes on, oldest first. Takes the key kept on a bill and does not
+/// look the customer up, so the bills of a deleted customer still print.
+pub(crate) async fn unpaid_bills_of(db: &Db, customer_key: &str) -> AppResult<Vec<LedgerBill>> {
+    let records = repository::load_records(db, customer_key).await?;
+    let mut unpaid = ledger::bills(&records, BillView::Unpaid);
+    unpaid.sort_by(|a, b| {
+        a.created_at
+            .cmp(&b.created_at)
+            .then_with(|| a.invoice_key.cmp(&b.invoice_key))
+    });
+    Ok(unpaid)
 }
 
 pub(in crate::modules::customer_ledger) async fn activity(

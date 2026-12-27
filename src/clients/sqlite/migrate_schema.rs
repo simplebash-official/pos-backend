@@ -384,6 +384,17 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     if !shop_profile_cols.is_empty()
         && !shop_profile_cols
             .iter()
+            .any(|n| n == "print_outstanding_bills")
+    {
+        tracing::info!("Migrating 'shop_profiles' table: adding 'print_outstanding_bills' column");
+        pool.execute(
+            "ALTER TABLE shop_profiles ADD COLUMN print_outstanding_bills INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
+    }
+    if !shop_profile_cols.is_empty()
+        && !shop_profile_cols
+            .iter()
             .any(|n| n == "job_receipt_terms_text")
     {
         tracing::info!("Migrating 'shop_profiles' table: adding 'job_receipt_terms_text' column");

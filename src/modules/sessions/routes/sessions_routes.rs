@@ -375,6 +375,7 @@ pub(super) async fn get_z_report_document(
         params.design,
         &report.session.key,
         &legacy_cache_key,
+        documents::service::PrintData::Fixed,
         data,
     )
     .await?;

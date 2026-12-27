@@ -254,7 +254,8 @@ pub struct PaymentInput<'a> {
     pub tendered_cents: i64,
     pub method: TenderMethod,
     pub split_legs_cents: &'a [i64],
-    pub customer_balance_cents: i64,
+    /// What the customer owed before this sale; `None` while it is not known.
+    pub customer_balance_cents: Option<i64>,
     pub is_credit: bool,
     /// For a credit sale: what the customer pays up front.
     pub credit_deposit_cents: i64,
@@ -275,7 +276,8 @@ pub struct PaymentState {
     pub split_allocated_cents: i64,
     pub split_remaining_cents: i64,
     pub is_split_valid: bool,
-    pub new_customer_balance_cents: i64,
+    /// What the customer owes after this sale; `None` when what they owed before is not known.
+    pub new_customer_balance_cents: Option<i64>,
     pub credit_paid_now_cents: i64,
     pub credit_remainder_cents: i64,
     /// What the sale request says was received: a credit sale's deposit (always leaving at least
@@ -336,8 +338,8 @@ pub fn payment_state(input: &PaymentInput) -> CalcResult<PaymentState> {
         is_split_valid,
         new_customer_balance_cents: input
             .customer_balance_cents
-            .checked_add(credit_remainder)
-            .ok_or_else(too_large)?,
+            .map(|owed| owed.checked_add(credit_remainder).ok_or_else(too_large))
+            .transpose()?,
         credit_paid_now_cents: credit_paid_now,
         credit_remainder_cents: credit_remainder,
         amount_received_cents: if input.is_credit {
@@ -666,7 +668,7 @@ mod tests {
             tendered_cents: tendered,
             method,
             split_legs_cents: &[],
-            customer_balance_cents: 0,
+            customer_balance_cents: Some(0),
             is_credit: false,
             credit_deposit_cents: 0,
         }
@@ -732,7 +734,7 @@ mod tests {
     fn a_credit_sale_splits_into_a_deposit_and_a_balance_on_account() {
         let mut input = pay(TenderMethod::Cash, 150_000, 0);
         input.is_credit = true;
-        input.customer_balance_cents = 20_000;
+        input.customer_balance_cents = Some(20_000);
         input.credit_deposit_cents = 50_000;
         let s = payment_state(&input).unwrap();
         assert_eq!(
@@ -741,7 +743,7 @@ mod tests {
         );
         assert_eq!(
             (s.new_customer_balance_cents, s.effective_tendered_cents),
-            (120_000, 0)
+            (Some(120_000), 0)
         );
         assert!(s.is_fully_paid);
         input.credit_deposit_cents = 900_000;
@@ -756,7 +758,19 @@ mod tests {
             (s.credit_paid_now_cents, s.credit_remainder_cents),
             (0, 150_000)
         );
-        assert_eq!(s.new_customer_balance_cents, 170_000);
+        assert_eq!(s.new_customer_balance_cents, Some(170_000));
+    }
+
+    #[test]
+    fn an_unknown_balance_stays_unknown_and_the_rest_is_worked_out() {
+        let mut input = pay(TenderMethod::Cash, 150_000, 0);
+        input.is_credit = true;
+        input.customer_balance_cents = None;
+        input.credit_deposit_cents = 50_000;
+        let s = payment_state(&input).unwrap();
+        assert_eq!(s.new_customer_balance_cents, None);
+        assert_eq!(s.credit_remainder_cents, 100_000);
+        assert!(s.is_fully_paid);
     }
 
     #[test]

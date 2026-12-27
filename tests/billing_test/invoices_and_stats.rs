@@ -494,12 +494,13 @@ async fn get_invoice_document_persists_document_server_template_key() {
     // The mock document-server publishes exactly this key for the template.
     assert_eq!(template_key, "tpl_a4_invoice");
     // With no design chosen, the built-in default prints under the kind's own
-    // cache key, ending in the render revision (see `RENDER_REVISION`).
-    assert_eq!(
-        record
-            .get_str("document_type")
-            .expect("the document has this string field"),
-        "a4-invoice--r3"
+    // cache key, with a digest of the printed data and the render revision at its end.
+    let document_type = record
+        .get_str("document_type")
+        .expect("the document has this string field");
+    assert!(
+        document_type.starts_with("a4-invoice--data-") && document_type.ends_with("--r3"),
+        "{document_type}"
     );
 }
 

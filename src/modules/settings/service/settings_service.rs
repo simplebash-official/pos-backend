@@ -99,6 +99,7 @@ pub async fn ensure_shop_profile(db: &Db, initial_trading_name: Option<&str>) ->
         daily_sales_goal_cents: None,
         allow_shared_user_sessions: false,
         allow_staff_multi_device_sessions: false,
+        print_outstanding_bills: false,
         version: 1,
         created_at: seeded_at,
         updated_at: seeded_at,
@@ -369,6 +370,10 @@ pub(crate) async fn update_shop_profile(
                     )));
                 }
             };
+        }
+
+        if let Some(print_outstanding_bills) = req.print_outstanding_bills {
+            doc.print_outstanding_bills = print_outstanding_bills;
         }
 
         let next_allow_shared = match req.allow_shared_user_sessions {
