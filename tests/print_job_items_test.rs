@@ -35,6 +35,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -139,6 +140,7 @@ impl Shop {
             .await
             .expect("the admin is seeded");
         let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+        common::open_shift_as(&app.router, &admin).await;
         let customer = common::register_customer(app, "Nimal Perera", "0771234567").await;
         let manager =
             user_with_pin(app, &admin, "mgr", (Role::Manager, "manager"), MANAGER_PIN).await;
@@ -323,7 +325,7 @@ impl Shop {
     }
 }
 
-/// A user of `role` with `pin`, and a token for them.
+/// A user of `role` with `pin` and an open shift, and a token for them.
 async fn user_with_pin(
     app: &common::TestApp,
     admin: &str,
@@ -354,6 +356,7 @@ async fn user_with_pin(
         &token,
     )
     .await;
+    common::open_shift_as(&app.router, &token).await;
     token
 }
 
@@ -762,6 +765,12 @@ async fn rework_claim(app: &common::TestApp, shop: &Shop, original: &Value) {
         48,
         "the rework mugs left stock"
     );
+    // Reopened, they come back; handed back again, they leave once.
+    for (status, mugs) in [("ready", 50), ("delivered", 48)] {
+        let change = json!({ "status": status });
+        ok(app, "PATCH", &uri, Some(change), &shop.staff).await;
+        assert_eq!(shop.stock(app, &shop.mug).await, mugs, "{status}");
+    }
     assert!(shop.warranties(app, &rework_key).await.is_empty());
 
     let report = ok(
@@ -884,6 +893,7 @@ async fn photo_framing_job(app: &common::TestApp, shop: &Shop) {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let shop = Shop::open(app).await;
     print_services(app, &shop).await;
     refused_items(app, &shop).await;

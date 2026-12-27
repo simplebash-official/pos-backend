@@ -1,5 +1,4 @@
 use crate::app::AppState;
-use crate::core::config::TenantMode;
 use crate::core::constants::modules;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
@@ -39,7 +38,7 @@ pub(super) async fn change_events(
     DeviceId(header_device): DeviceId,
     State(state): State<AppState>,
 ) -> AppResult<impl IntoResponse> {
-    require_cloud(&state)?;
+    state.require_cloud()?;
     let tenant = current_tenant_id()
         .ok_or_else(|| AppError::unauthorized("This token is not bound to a shop"))?;
     // Same origin the caller's own writes are stamped with, so its echoes are
@@ -77,16 +76,11 @@ pub(super) async fn get_snapshot(
     State(state): State<AppState>,
     Query(query): Query<SnapshotQuery>,
 ) -> AppResult<Json<ApiResponse<SnapshotResponse>>> {
-    require_cloud(&state)?;
+    state.require_cloud()?;
     let device_id = user.require_device()?;
     // Push, pull and register all refuse a revoked device; the snapshot (which
     // carries every user row, password hashes included) must too.
-    if !super::super::cloud_store::ensure_device_active(&state.db, &device_id).await? {
-        return Err(AppError::forbidden_with_code(
-            "This device has been revoked",
-            "DEVICE_REVOKED",
-        ));
-    }
+    super::super::cloud_store::ensure_device_active(&state.db, &device_id).await?;
     super::super::cloud_store::ensure_device_app_current(&state.db, &device_id).await?;
     let response = snapshot::build_snapshot(&state.db, query.page.as_deref(), query.limit).await?;
     Ok(Json(ApiResponse::success(
@@ -113,14 +107,9 @@ pub(super) async fn mark_setup_complete(
     State(state): State<AppState>,
     Json(body): Json<SetupCompleteRequest>,
 ) -> AppResult<Json<ApiResponse<SetupCompleteResponse>>> {
-    require_cloud(&state)?;
+    state.require_cloud()?;
     let device_id = user.require_device()?;
-    if !cloud_store::ensure_device_active(&state.db, &device_id).await? {
-        return Err(AppError::forbidden_with_code(
-            "This device has been revoked",
-            "DEVICE_REVOKED",
-        ));
-    }
+    cloud_store::ensure_device_active(&state.db, &device_id).await?;
     let tenant_id = user
         .tenant_id
         .as_deref()
@@ -159,7 +148,7 @@ pub(super) async fn pull_changes(
     State(state): State<AppState>,
     Query(query): Query<PullQuery>,
 ) -> AppResult<Json<ApiResponse<PullResponse>>> {
-    require_cloud(&state)?;
+    state.require_cloud()?;
     let device_id = user.require_device()?;
     let response =
         pull::pull_since(&state.db, &device_id, query.since.unwrap_or(0), query.limit).await?;
@@ -194,7 +183,7 @@ pub(super) async fn push_changes(
     State(state): State<AppState>,
     Json(body): Json<PushRequest>,
 ) -> AppResult<Json<ApiResponse<PushResponse>>> {
-    require_cloud(&state)?;
+    state.require_cloud()?;
     let device_id = user.require_device()?;
     let response = tracked("sync.push", async {
         push::push_batch(&state.db, &device_id, body).await
@@ -202,7 +191,7 @@ pub(super) async fn push_changes(
     .await?;
     // Pushed sales, payments and returns change today's figures just like the
     // web's own billing writes do.
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(response, "Changes processed")))
 }
 
@@ -222,14 +211,9 @@ pub(super) async fn register_device(
     State(state): State<AppState>,
     Json(body): Json<RegisterDeviceRequest>,
 ) -> AppResult<Json<ApiResponse<RegisteredDevice>>> {
-    require_cloud(&state)?;
+    state.require_cloud()?;
     let device_id = user.require_device()?;
-    if !cloud_store::ensure_device_active(&state.db, &device_id).await? {
-        return Err(AppError::forbidden_with_code(
-            "This device has been revoked",
-            "DEVICE_REVOKED",
-        ));
-    }
+    cloud_store::ensure_device_active(&state.db, &device_id).await?;
     cloud_store::record_device_app_version(&state.db, &device_id, &body.app_version).await?;
     let server_seq = cloud_store::current_seq(&state.db).await?;
     Ok(Json(ApiResponse::success(
@@ -256,17 +240,6 @@ pub struct RegisteredDevice {
     pub device_id: String,
     /// Highest change `seq` the tenant has; a fresh device bootstraps to it.
     pub server_seq: i64,
-}
-
-pub(super) fn require_cloud(state: &AppState) -> AppResult<()> {
-    if state.config.tenant_mode == TenantMode::Multi {
-        Ok(())
-    } else {
-        Err(AppError::not_found_with_code(
-            "Cloud sync is not available on this deployment",
-            "CLOUD_SYNC_DISABLED",
-        ))
-    }
 }
 
 /// Routes of the sync module.

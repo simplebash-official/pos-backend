@@ -4,9 +4,10 @@ use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
 use crate::core::middleware::sync_headers::{DeviceId, IfMatch};
 use crate::core::response::{ApiResponse, ErrorResponse};
+use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::customers::{
     CreateCustomerRequest, Customer, CustomerListQuery, CustomerListResponse, CustomerStats,
-    CustomerTagsResponse, DeleteCustomersRequest, DeleteCustomersResponse, UpdateCustomerRequest,
+    CustomerTagsResponse, DeleteCustomersRequest,
 };
 use crate::modules::customers::service;
 use axum::Json;
@@ -68,7 +69,7 @@ pub(super) async fn delete_customer(
     request_body = DeleteCustomersRequest,
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Batch customers deleted", body = ApiResponse<DeleteCustomersResponse>),
+        (status = 200, description = "Batch customers deleted", body = ApiResponse<BulkDeleteResponse>),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
     )
@@ -76,15 +77,13 @@ pub(super) async fn delete_customer(
 pub(super) async fn delete_customers_batch(
     user: CurrentUser,
     State(state): State<AppState>,
+    device_id: DeviceId,
     Json(body): Json<DeleteCustomersRequest>,
-) -> AppResult<Json<ApiResponse<DeleteCustomersResponse>>> {
+) -> AppResult<Json<ApiResponse<BulkDeleteResponse>>> {
     user.require_permission(perm::CUSTOMERS_WRITE)?;
-    let deleted_count = service::delete_customers(&state.db, body.ids).await?;
-    let message = format!("{deleted_count} Customers deleted successfully");
-    Ok(Json(ApiResponse::success(
-        DeleteCustomersResponse { deleted_count },
-        message,
-    )))
+    let done = service::delete_customers(&state.db, body.ids, device_id.0).await?;
+    let message = done.message("customers");
+    Ok(Json(ApiResponse::success(done, message)))
 }
 
 #[utoipa::path(get, path = "/{id}", tag = modules::CUSTOMERS,
@@ -200,39 +199,5 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(delete_customers_batch))
         .routes(routes!(get_customer_tags))
         .routes(routes!(get_customer_stats))
-        .routes(routes!(
-            get_customer,
-            replace_customer,
-            update_customer,
-            delete_customer
-        ))
-}
-
-#[utoipa::path(patch, path = "/{id}", tag = modules::CUSTOMERS,
-    params(("id" = String, Path, description = "Customer ID or prefixed key")),
-    request_body = UpdateCustomerRequest,
-    security(("bearerAuth" = [])),
-    responses(
-        (status = 200, description = "Customer partially updated", body = ApiResponse<Customer>),
-        (status = 400, description = "Validation error", body = ErrorResponse),
-        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
-        (status = 403, description = "Permission denied", body = ErrorResponse),
-        (status = 404, description = "Customer not found", body = ErrorResponse),
-        (status = 409, description = "Version conflict", body = ErrorResponse),
-    )
-)]
-pub(super) async fn update_customer(
-    user: CurrentUser,
-    State(state): State<AppState>,
-    if_match: IfMatch,
-    device_id: DeviceId,
-    Path(id): Path<String>,
-    Json(body): Json<UpdateCustomerRequest>,
-) -> AppResult<Json<ApiResponse<Customer>>> {
-    user.require_permission(perm::CUSTOMERS_WRITE)?;
-    let customer = service::update_customer(&state.db, &id, body, if_match.0, device_id.0).await?;
-    Ok(Json(ApiResponse::success(
-        customer,
-        "Customer updated successfully",
-    )))
+        .routes(routes!(get_customer, replace_customer, delete_customer))
 }

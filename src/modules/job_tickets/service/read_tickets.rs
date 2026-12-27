@@ -1,0 +1,208 @@
+use crate::clients::db::Db;
+use crate::core::error::{AppError, AppResult};
+use crate::core::utils::{build_bson_regex, shop_today_range};
+use crate::domain::jobs::{JobFilter, JobStage};
+use crate::modules::job_tickets::{JobTicket, repository};
+use chrono::NaiveDate;
+use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
+
+/// Tells the person their save was made on an older copy of the job.
+pub(super) const CHANGED_MEANWHILE: &str =
+    "Someone else changed this job just now. Open it again and retry.";
+
+/// The job with this id or key; a 404 when there is none.
+pub(crate) async fn find<T: JobTicket>(db: &Db, id_or_key: &str) -> AppResult<T> {
+    repository::find_by_id_or_key(db, id_or_key)
+        .await?
+        .ok_or_else(not_found::<T>)
+}
+
+/// The job a change is made to, refused when it is no longer at the version the change was made
+/// on: a change sends whole lists, so saving over a newer copy would drop someone else's lines.
+pub(crate) async fn find_for_edit<T: JobTicket>(
+    db: &Db,
+    id_or_key: &str,
+    expected_version: i64,
+) -> AppResult<T> {
+    let job: T = find(db, id_or_key).await?;
+    let saved = job.fields();
+    if saved.version != expected_version {
+        return Err(AppError::version_conflict(
+            CHANGED_MEANWHILE,
+            expected_version,
+            saved.version,
+            saved.updated_by_device.map(str::to_string),
+            job.into_api(),
+        ));
+    }
+    Ok(job)
+}
+
+/// Takes the job off every list and returns it.
+pub(crate) async fn delete<T: JobTicket>(
+    db: &Db,
+    id_or_key: &str,
+    device_id: Option<String>,
+) -> AppResult<T::Api> {
+    let job: T = find(db, id_or_key).await?;
+    let id = job.fields().id.expect("a saved job has an id");
+    let deleted: Option<T> = repository::delete(db, id, device_id).await?;
+    deleted.map(T::into_api).ok_or_else(not_found::<T>)
+}
+
+fn not_found<T: JobTicket>() -> AppError {
+    AppError::not_found_with_code(format!("{} not found", T::NAME), T::NOT_FOUND)
+}
+
+/// One kind's figures on the job cards.
+#[derive(Debug)]
+pub(crate) struct DayStats {
+    pub today_job_count: u64,
+    pub today_revenue_cents: i64,
+    /// Every job, of any day, that is neither delivered nor cancelled.
+    pub pending_job_count: u64,
+}
+
+/// Counts the jobs of the shop's day (see `shop_today_range`) and the ones still open.
+pub(crate) async fn day_stats<T: JobTicket>(db: &Db) -> AppResult<DayStats> {
+    let (today_start, today_end) = shop_today_range();
+    let counts = repository::count_jobs::<T>(db, today_start, today_end).await?;
+    Ok(DayStats {
+        today_job_count: counts.today_job_count,
+        today_revenue_cents: counts.today_revenue_cents,
+        pending_job_count: counts.pending_job_count,
+    })
+}
+
+/// What a kind's own list can be narrowed by.
+#[derive(Debug)]
+pub(crate) struct ListFilters {
+    pub search: Option<String>,
+    pub customer_key: Option<String>,
+    pub status: Option<String>,
+    pub created_today: bool,
+}
+
+/// One page of a kind's own list, newest change first, and how many match in all.
+pub(crate) async fn list<T: JobTicket>(
+    db: &Db,
+    filters: ListFilters,
+    skip: u64,
+    limit: u64,
+) -> AppResult<(Vec<T::Api>, u64)> {
+    let conditions = ListConditions {
+        search: filters.search,
+        customer_key: filters.customer_key,
+        status: filters
+            .status
+            .filter(|status| !status.trim().is_empty())
+            .map(|status| Bson::String(status.trim().to_string())),
+        created_today: filters.created_today,
+        assigned_employee_id: None,
+        promised_before: None,
+    };
+    read_page::<T>(db, conditions, skip, limit).await
+}
+
+/// The combined Jobs list's read of one kind: the newest `take` jobs matching `filter`
+/// (`updated_at` then `key`, newest first) and how many match in all. `today` is the shop day the
+/// "overdue" stage is judged against.
+pub(crate) async fn list_for_jobs<T: JobTicket>(
+    db: &Db,
+    filter: &JobFilter,
+    today: NaiveDate,
+    take: u64,
+) -> AppResult<(Vec<T::Api>, u64)> {
+    let conditions = ListConditions {
+        search: filter.search.clone(),
+        customer_key: filter.customer_key.clone(),
+        status: filter.stage.map(stage_status),
+        created_today: filter.created_today,
+        assigned_employee_id: filter.assigned_employee_id.clone(),
+        promised_before: (filter.stage == Some(JobStage::Overdue))
+            .then(|| today.format("%Y-%m-%d").to_string()),
+    };
+    read_page::<T>(db, conditions, 0, take).await
+}
+
+async fn read_page<T: JobTicket>(
+    db: &Db,
+    conditions: ListConditions,
+    skip: u64,
+    limit: u64,
+) -> AppResult<(Vec<T::Api>, u64)> {
+    let filter = list_filter::<T>(conditions)?;
+    let (jobs, total) = repository::list::<T>(db, filter, skip, limit).await?;
+    Ok((jobs.into_iter().map(T::into_api).collect(), total))
+}
+
+/// The status condition a stage stands for: one status, or "not delivered or cancelled".
+fn stage_status(stage: JobStage) -> Bson {
+    match stage.exact_status() {
+        Some(status) => Bson::String(status.to_string()),
+        None => Bson::Document(doc! { "$nin": ["delivered", "cancelled"] }),
+    }
+}
+
+/// Everything a kind's own list and the combined list can narrow the jobs by.
+struct ListConditions {
+    search: Option<String>,
+    customer_key: Option<String>,
+    status: Option<Bson>,
+    created_today: bool,
+    assigned_employee_id: Option<String>,
+    /// Only jobs promised before this shop day (`YYYY-MM-DD`; compared as text, in both stores).
+    promised_before: Option<String>,
+}
+
+/// The one place a job list's stored-field filter is built, so every list agrees.
+fn list_filter<T: JobTicket>(conditions: ListConditions) -> AppResult<Document> {
+    let mut clauses: Vec<Document> = Vec::new();
+
+    if let Some(search) = conditions.search.filter(|text| !text.trim().is_empty()) {
+        let search = search.trim();
+        let pattern = build_bson_regex(search);
+        let mut matches = vec![
+            doc! { "ticket_number": { "$regex": pattern.clone() } },
+            doc! { "customer_name": { "$regex": pattern.clone() } },
+            doc! { "customer_phone": { "$regex": pattern } },
+        ];
+        matches.extend(T::also_searched(search));
+
+        let digits: String = search.chars().filter(char::is_ascii_digit).collect();
+        if let Ok(number) = digits.parse::<u64>() {
+            matches.push(doc! { "ticket_number": format!("{}-{number:06}", T::NUMBER_PREFIX) });
+        }
+        clauses.push(doc! { "$or": matches });
+    }
+    if let Some(customer_key) = conditions.customer_key {
+        if customer_key.trim().is_empty() {
+            return Err(AppError::validation("customerKey cannot be blank."));
+        }
+        clauses.push(doc! { "customer_key": customer_key.trim() });
+    }
+    if let Some(status) = conditions.status {
+        clauses.push(doc! { "status": status });
+    }
+    if conditions.created_today {
+        let (today_start, today_end) = shop_today_range();
+        clauses.push(doc! {
+            "created_at": {
+                "$gte": BsonDateTime::from_chrono(today_start),
+                "$lt": BsonDateTime::from_chrono(today_end),
+            }
+        });
+    }
+    if let Some(employee_id) = conditions.assigned_employee_id {
+        clauses.push(doc! { "assigned_employee_id": employee_id });
+    }
+    if let Some(day) = conditions.promised_before {
+        clauses.push(doc! { "promised_ready_at": { "$lt": day } });
+    }
+
+    Ok(if clauses.is_empty() {
+        Document::new()
+    } else {
+        doc! { "$and": clauses }
+    })
+}

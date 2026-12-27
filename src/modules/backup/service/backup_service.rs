@@ -1,5 +1,6 @@
 use crate::app::AppState;
 use crate::clients::db::Db;
+use crate::core::constants::codes;
 use crate::core::constants::prefixes::opening_batch_key;
 use crate::core::error::{AppError, AppResult};
 use crate::domain::backup::{
@@ -8,6 +9,7 @@ use crate::domain::backup::{
 use crate::modules::backup::repository;
 use crate::modules::billing::migration::repair_return_balances_sqlite;
 use crate::modules::inventory::service::stock_batch::backfill_line_allocations;
+use crate::modules::sync;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -65,6 +67,7 @@ pub(crate) async fn restore_backup(
         upgrade_pre_receipt_backup(&mut backup.tables);
         upgrade_pre_line_total_backup(&mut backup.tables);
         super::warranty_upgrade::upgrade_pre_warranty_backup(&mut backup.tables);
+        super::serial_status_upgrade::upgrade_pre_serial_status_backup(&mut backup.tables);
         super::repair_items_upgrade::upgrade_pre_repair_items_backup(&mut backup.tables);
         super::ticket_customers_upgrade::upgrade_pre_ticket_customers_backup(&mut backup.tables);
         super::expense_photos_upgrade::upgrade_pre_expense_photos_backup(&mut backup.tables);
@@ -84,6 +87,16 @@ pub(crate) async fn restore_backup(
             AppError::validation("Data restore is currently only supported in SQLite desktop mode")
         })?;
 
+        // On a linked desktop every restored row would go to the cloud as a new edit, replacing
+        // newer records and deleting the ones made since the backup.
+        if sync::state::get_state(&state.db).await?.linked {
+            return Err(AppError::conflict(
+                codes::RESTORE_WHILE_LINKED,
+                "This desktop is linked to the cloud. Restoring a backup here would replace newer \
+                 records on every device, so it is not allowed.",
+            ));
+        }
+
         let restored_counts = repository::restore_all_tables_sqlite(pool, &backup.tables)
             .await
             .map_err(|e| {
@@ -97,7 +110,7 @@ pub(crate) async fn restore_backup(
         let total_records: usize = restored_counts.values().sum();
 
         // Invalidate active report caches so live dashboards immediately reflect the restored state.
-        state.reports_engine.invalidate_active();
+        state.reports_engine.invalidate_all();
 
         Ok(RestoreBackupResponse {
             restored_at: chrono::Utc::now().to_rfc3339(),

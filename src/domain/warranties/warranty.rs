@@ -95,7 +95,8 @@ pub struct Warranty {
     pub source_type: WarrantySourceType,
     pub invoice_key: String,
     pub invoice_number: String,
-    /// Zero-based position of the covered line on its invoice.
+    /// Zero-based position of the covered line on its invoice. Goods given in exchange are not a
+    /// line of it; they count on from the last one.
     pub line_index: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub product_key: Option<String>,
@@ -176,6 +177,8 @@ pub enum WarrantyEventKind {
     SupplierSent,
     SupplierReturned,
     ReturnedToCustomer,
+    /// Back in force: the credit note that cancelled it was voided.
+    Reinstated,
 }
 
 impl WarrantyEventKind {
@@ -194,6 +197,7 @@ impl WarrantyEventKind {
             WarrantyEventKind::SupplierSent => "supplier_sent",
             WarrantyEventKind::SupplierReturned => "supplier_returned",
             WarrantyEventKind::ReturnedToCustomer => "returned_to_customer",
+            WarrantyEventKind::Reinstated => "reinstated",
         }
     }
 }
@@ -214,6 +218,7 @@ impl std::str::FromStr for WarrantyEventKind {
             "supplier_sent" => WarrantyEventKind::SupplierSent,
             "supplier_returned" => WarrantyEventKind::SupplierReturned,
             "returned_to_customer" => WarrantyEventKind::ReturnedToCustomer,
+            "reinstated" => WarrantyEventKind::Reinstated,
             other => return Err(format!("unknown warranty event kind `{other}`")),
         })
     }

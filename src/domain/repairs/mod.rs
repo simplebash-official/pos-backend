@@ -14,7 +14,6 @@ pub use domain_repairs::RepairAssignment;
 pub use domain_repairs::RepairCustomer;
 pub use domain_repairs::RepairListQuery;
 pub use domain_repairs::RepairListResponse;
-pub use domain_repairs::RepairStats;
 pub use domain_repairs::UpdateRepairRequest;
 pub use domain_repairs::compute_job_is_overdue;
 pub use repair_item::RepairItem;

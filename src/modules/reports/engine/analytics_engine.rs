@@ -5,10 +5,9 @@ use super::singleflight::SingleFlightGroup;
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
 use crate::core::tenancy::{DENY_TENANT, Tenant};
+use crate::core::utils::shop_today;
 use crate::domain::reports::{EngineFeedQuery, EngineFeedResponse, EngineMetadata};
 use chrono::{Duration, Utc};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Instant;
@@ -62,19 +61,27 @@ impl AnalyticsEngine {
         let bypass_cache = query.bypass_cache.unwrap_or(false);
 
         let section = query.section.as_deref().unwrap_or("overview");
-        let preset = query.preset.as_deref().unwrap_or("this_month");
+        let preset = query.preset.as_deref().unwrap_or("");
+        // "Yesterday" and "last month" are other days tomorrow.
+        let today = shop_today();
         let from = query.from.as_deref().unwrap_or("");
         let to = query.to.as_deref().unwrap_or("");
         let gran = query.granularity.as_deref().unwrap_or("");
         let cmp = query.compare_previous.unwrap_or(false);
+        let limit = query
+            .limit
+            .map(|limit| limit.to_string())
+            .unwrap_or_default();
+        let sort_by = query.sort_by.as_deref().unwrap_or("");
+        let group_by = query.group_by.as_deref().unwrap_or("");
 
-        let is_active_period =
-            preset == "today" || preset == "this_week" || preset == "this_month" || to.is_empty();
         let scope = self.tenant_scope();
         let cache_key = build_scoped_cache_key(
             scope.as_deref(),
             "feed",
-            &format!("{section}:{preset}:{from}:{to}:{gran}:{cmp}"),
+            &format!(
+                "{section}:{today}:{preset}:{from}:{to}:{gran}:{cmp}:{limit}:{sort_by}:{group_by}"
+            ),
         );
 
         // 1. Check in-memory cache unless bypassed
@@ -91,14 +98,16 @@ impl AnalyticsEngine {
             return Ok(feed);
         }
 
-        // 2. Cache miss: execute via singleflight coalescer
+        // 2. Cache miss: execute via singleflight coalescer. A calculation started before a write
+        // cleared the cache is not shared with a request made after it.
+        let clearings = self.cache.clearings();
+        let flight_key = format!("{cache_key}:{clearings}");
         let db = self.db.clone();
         let query_clone = query.clone();
-        let cache_key_clone = cache_key.clone();
 
         let computed_val = self
             .singleflight
-            .work(&cache_key, move || async move {
+            .work(&flight_key, move || async move {
                 let initial_meta = EngineMetadata {
                     execution_time_ms: 0,
                     cache_hit: false,
@@ -114,89 +123,28 @@ impl AnalyticsEngine {
         let mut feed: EngineFeedResponse = serde_json::from_value(computed_val.clone())
             .map_err(|e| AppError::internal(e.to_string()))?;
 
-        // 3. Store into cache with appropriate TTL and tags
-        let ttl = if is_active_period {
-            Duration::seconds(60) // 1 minute for active open periods
+        // 3. A period that is over changes only through a write, which clears the cache. An open one
+        // also changes as time passes, and so do the ages of the debts in these two sections.
+        let ages_debts = matches!(section, "customers" | "all");
+        let ttl = if ages_debts || feed.period_end > Utc::now() {
+            Duration::seconds(60)
         } else {
-            Duration::hours(24) // 24 hours for closed historical periods
+            Duration::hours(24)
         };
 
         let mut tags = vec!["reports".to_string(), section.to_string()];
-        if is_active_period {
-            tags.push("active".to_string());
-        }
         if let Some(t) = &scope {
             tags.push(tenant_tag(t));
         }
 
-        self.cache.set(cache_key_clone, computed_val, ttl, tags);
+        self.cache
+            .set(cache_key, computed_val, ttl, tags, clearings);
 
         // Update timing metadata
         feed.meta.execution_time_ms = start_time.elapsed().as_millis() as u64;
         feed.meta.cache_status = "MISS (Calculated & Cached)".to_string();
 
         Ok(feed)
-    }
-
-    /// Generic cached-or-computed helper for individual legacy/standard reporting endpoints.
-    pub async fn get_cached_or_compute<T, F, Fut>(
-        &self,
-        prefix: &str,
-        params_key: &str,
-        is_active: bool,
-        tags: Vec<&str>,
-        compute: F,
-    ) -> AppResult<T>
-    where
-        T: Serialize + DeserializeOwned + Send + Sync + 'static,
-        F: FnOnce() -> Fut,
-        Fut: std::future::Future<Output = AppResult<T>>,
-    {
-        let scope = self.tenant_scope();
-        let cache_key = build_scoped_cache_key(scope.as_deref(), prefix, params_key);
-
-        // 1. Check cache
-        if let Some(hit) = self.cache.get(&cache_key)
-            && let Ok(result) = serde_json::from_value::<T>(hit.value)
-        {
-            return Ok(result);
-        }
-
-        // 2. Compute via SingleFlight
-        let computed_val = self
-            .singleflight
-            .work(&cache_key, move || async move {
-                let res = compute().await?;
-                serde_json::to_value(res).map_err(|e| AppError::internal(e.to_string()))
-            })
-            .await?;
-
-        let result: T = serde_json::from_value(computed_val.clone())
-            .map_err(|e| AppError::internal(e.to_string()))?;
-
-        // 3. Store
-        let ttl = if is_active {
-            Duration::seconds(60)
-        } else {
-            Duration::hours(24)
-        };
-
-        let mut all_tags: Vec<String> = tags.into_iter().map(String::from).collect();
-        if is_active {
-            all_tags.push("active".to_string());
-        }
-        if let Some(t) = &scope {
-            all_tags.push(tenant_tag(t));
-        }
-
-        self.cache.set(cache_key, computed_val, ttl, all_tags);
-
-        Ok(result)
-    }
-
-    /// Invalidate active open periods when transactions happen.
-    pub fn invalidate_active(&self) -> usize {
-        self.invalidate_tag("active")
     }
 
     /// Invalidate entries by tag.
@@ -207,7 +155,8 @@ impl AnalyticsEngine {
         }
     }
 
-    /// Clear entire reports cache.
+    /// Drops every cached report of the shop. A write can change a period that is over (voiding
+    /// last month's bill), so every write that moves a figure calls this.
     pub fn invalidate_all(&self) -> usize {
         match self.tenant_scope() {
             None => self.cache.invalidate_all(),

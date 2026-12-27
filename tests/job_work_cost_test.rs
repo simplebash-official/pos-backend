@@ -36,6 +36,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -247,6 +248,7 @@ async fn print_service_cost(app: &common::TestApp, customer: &str) {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     simplebash_pos_backend::seeds::admin::seed_admin(&app.db_handle, &app.config.seed_admin)
         .await
         .expect("the admin is seeded");

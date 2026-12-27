@@ -4,7 +4,6 @@
 //! 3. Suppliers
 //! 4. Customers (20 realistic profiles)
 //! 5. Inventory Categories, Subcategories & Products
-//! 6. API Key
 //!
 //! Safe to run against SQLite or MongoDB.
 //! Run with: `cargo run --bin seed_all`
@@ -58,7 +57,6 @@ async fn main() {
                 summary.inventory.products_created,
                 summary.inventory.products_existing
             );
-            println!("🔑 API Key: key={}", summary.api_key.key);
             println!("============================================================");
             println!("🚀 System is ready for use with admin@pos.com / admin@1234");
             println!("============================================================");

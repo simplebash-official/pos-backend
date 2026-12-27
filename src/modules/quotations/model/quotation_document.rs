@@ -19,6 +19,9 @@ pub struct QuotationDocument {
     pub status: String,
     /// True when this quotation was created with items that were out of stock.
     pub has_out_of_stock_items: bool,
+    /// How many times voiding the sale made from it opened it again. It only goes up, so devices
+    /// agree on whether an `active` copy is older or newer than a `fulfilled` one.
+    pub reopened_count: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fulfilled_by_invoice_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,8 +54,8 @@ pub struct QuotationDocument {
     pub shop_profile_snapshot: serde_json::Value,
     pub created_at: BsonDateTime,
     pub updated_at: BsonDateTime,
-    /// Sync version: 1 on create, +1 on every change (only `cancel` changes a
-    /// quotation). Documents stored before sync get 1 from `migrate_stored_defaults`.
+    /// Sync version: 1 on create, +1 on every change (only its status ever
+    /// changes). Documents stored before sync get 1 from `migrate_stored_defaults`.
     pub version: i64,
     /// Always `None`: quotations are cancelled, never deleted. The column exists
     /// because the sync apply path writes it for every resource.
@@ -82,6 +85,7 @@ impl QuotationDocument {
             quotation_number: self.quotation_number,
             status: self.status,
             has_out_of_stock_items: self.has_out_of_stock_items,
+            reopened_count: self.reopened_count,
             fulfilled_by_invoice_key: self.fulfilled_by_invoice_key,
             fulfilled_at: self.fulfilled_at.map(|d| d.to_chrono()),
             customer_key: self.customer_key,

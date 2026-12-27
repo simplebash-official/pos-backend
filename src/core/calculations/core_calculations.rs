@@ -1,47 +1,45 @@
 use crate::core::error::{AppError, AppResult};
-use crate::domain::billing::{InvoiceItem, PricingAdjustments, SplitPayment};
-use pos_calc_core::calculations::percentage_discount_cents;
+use crate::domain::billing::{InvoiceItem, MONEY_METHODS, PricingAdjustments, SplitPayment};
+use pos_calc_core::calculations::order_discount_cents;
 
-/// Computes order discount type, value, and cents against a subtotal using standard
-/// half-up rounding for percentage discounts (matching frontend).
+/// The order discount as it is stored: its type, its value and what it comes to in cents.
 #[must_use]
 pub fn compute_order_discount(
     subtotal_cents: i64,
     adjustments: Option<&PricingAdjustments>,
 ) -> (String, f64, i64) {
-    if subtotal_cents <= 0 {
-        return match adjustments {
-            Some(adj) => (adj.discount_type.clone(), adj.discount_value, 0),
-            None => ("fixed".to_string(), 0.0, 0),
-        };
-    }
-
     match adjustments {
-        Some(PricingAdjustments {
-            discount_type,
-            discount_value,
-        }) if discount_type == "percentage" => {
-            let clamped_pct = discount_value.clamp(0.0, 100.0);
-            let discount_cents = percentage_discount_cents(subtotal_cents, clamped_pct);
-            (discount_type.clone(), clamped_pct, discount_cents)
-        }
-        Some(PricingAdjustments {
-            discount_type,
-            discount_value,
-        }) if discount_type == "fixed" => {
-            let fixed_cents = (*discount_value as i64).min(subtotal_cents).max(0);
-            (discount_type.clone(), *discount_value, fixed_cents)
-        }
         Some(PricingAdjustments {
             discount_type,
             discount_value,
         }) => (
             discount_type.clone(),
             *discount_value,
-            (*discount_value as i64).min(subtotal_cents).max(0),
+            order_discount_cents(subtotal_cents, discount_type, *discount_value),
         ),
         None => ("fixed".to_string(), 0.0, 0),
     }
+}
+
+/// Refuses an order discount that is no discount: an unknown type, a negative value or more than
+/// the whole bill.
+pub(crate) fn validate_order_discount(adjustments: &PricingAdjustments) -> AppResult<()> {
+    let PricingAdjustments {
+        discount_type,
+        discount_value,
+    } = adjustments;
+    if discount_type != "percentage" && discount_type != "fixed" {
+        return Err(AppError::validation(
+            "Discount type must be 'percentage' or 'fixed'",
+        ));
+    }
+    if !discount_value.is_finite() || *discount_value < 0.0 {
+        return Err(AppError::validation("Discount cannot be negative"));
+    }
+    if discount_type == "percentage" && *discount_value > 100.0 {
+        return Err(AppError::validation("Discount cannot be more than 100%"));
+    }
+    Ok(())
 }
 
 /// Computes all sale totals: (subtotal_cents, discount_type, discount_value, discount_cents, total_cents).
@@ -77,12 +75,19 @@ pub fn validate_split_payments(total_cents: i64, legs: &[SplitPayment]) -> AppRe
                 "Split payment leg amount cannot be negative",
             ));
         }
+        if !MONEY_METHODS.contains(&leg.method.as_str()) {
+            return Err(AppError::validation(format!(
+                "Invalid split payment method '{}'. Must be one of: {}",
+                leg.method,
+                MONEY_METHODS.join(", ")
+            )));
+        }
     }
 
     let legs_total: i64 = legs.iter().map(|leg| leg.amount_cents).sum();
-    if legs_total > total_cents {
+    if legs_total != total_cents {
         return Err(AppError::validation(
-            "Split payment legs cannot sum to more than the invoice total",
+            "Split payment legs must add up to the amount to pay",
         ));
     }
 

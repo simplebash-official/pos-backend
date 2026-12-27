@@ -95,7 +95,7 @@ mod tests {
             "accountNumber": "", "defaultWarrantyText": "", "defaultFooterText": "",
             "receiptFooterText": "", "jobReceiptTermsText": "", "uncollectedAfterDays": null,
             "dailySalesGoalCents": null, "allowSharedUserSessions": false,
-            "allowStaffMultiDeviceSessions": false
+            "allowStaffMultiDeviceSessions": false, "printOutstandingBills": false
         }))
         .expect("shop profile fixture deserializes")
     }

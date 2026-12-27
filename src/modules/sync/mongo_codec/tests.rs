@@ -143,3 +143,15 @@ fn a_desktop_notification_payload_decodes_into_the_stored_shape() {
     let decoded: NotificationReadDocument = mongodb::bson::deserialize_from_document(read).unwrap();
     assert_eq!(decoded.user_key, "usr_1");
 }
+
+#[test]
+fn a_quotation_made_into_a_sale_keeps_its_sale_time_as_a_date() {
+    let quotation = spec("quotations").unwrap();
+    let encoded = encode(
+        quotation,
+        &json!({ "id": "65a1b2c3d4e5f60718293a4b", "key": "quo_1", "status": "fulfilled",
+                 "fulfilledAt": "2026-12-20T10:00:00.000Z" }),
+    )
+    .unwrap();
+    assert!(encoded.fields.get_datetime("fulfilled_at").is_ok());
+}

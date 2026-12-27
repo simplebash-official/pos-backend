@@ -1,10 +1,10 @@
-use super::service_receipt::CHARGE_DESCRIPTION_MAX;
-use super::service_receipt::REFERENCE_MAX;
 use super::service_receipt::assemble;
 use crate::clients::db::Db;
+use crate::clients::uow::retry_conflicts;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
+use crate::core::utils::clean_text;
 use crate::domain::cash_categories::{PayeeType, category_key};
 use crate::domain::expenses::{CreateExpenseRequest, PaidFrom};
 use crate::domain::inventory::{BatchSource, StockMovementType};
@@ -14,7 +14,6 @@ use crate::domain::purchase_receipts::{
 };
 use crate::domain::users::ApprovalCaller;
 
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::domain::sessions::{CashMovementType, CreateCashMovementRequest};
 use crate::modules::expenses::service as expense_service;
 use crate::modules::expenses::service::PreparedExpense;
@@ -26,12 +25,13 @@ use crate::modules::purchases::model::{
     PurchaseDocument, PurchaseReceiptDocument, ReceiptChargeDocument, ReceiptSettlementDocument,
 };
 
-use crate::modules::purchases::{charges, repository};
+use crate::modules::purchases::repository;
 use crate::modules::sessions::model::CashMovementDocument;
 use crate::modules::sessions::service::movement as movement_service;
 use crate::modules::suppliers::service as supplier_service;
 use crate::modules::{payees, sequences};
 use mongodb::bson::DateTime as BsonDateTime;
+use pos_calc_core::receipt::{CHARGE_DESCRIPTION_MAX, REFERENCE_MAX, charges};
 use std::collections::{HashMap, HashSet};
 
 const NOTES_MAX: usize = 200;
@@ -40,7 +40,7 @@ const NOTES_MAX: usize = 200;
 const STOCK_CHARGES_CATEGORY: &str = "Stock charges";
 
 /// A payment validated and ready to write, whichever account it comes out of.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) enum PreparedPayment {
     /// A drawer cash movement, with the owner's capital put in first when the owner paid.
     Cash(Box<CashPayment>),
@@ -48,7 +48,7 @@ pub(super) enum PreparedPayment {
     Ledger(Box<PreparedExpense>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct CashPayment {
     capital: Option<CashMovementDocument>,
     payment: CashMovementDocument,
@@ -205,6 +205,7 @@ async fn prepare_outlay(
                     reference_no: outlay.reference_no,
                     note: Some(outlay.note),
                     settlements: Vec::new(),
+                    confirm_duplicate: false,
                 },
                 device_id,
             )
@@ -251,19 +252,6 @@ async fn write_payment(
             expense_service::write_expense(tx, *prepared).await?;
             Ok((PaymentKind::ExpensePayment, key))
         }
-    }
-}
-
-/// Trims an optional text; blank counts as absent, too long is refused.
-fn clean(label: &str, value: Option<String>, max: usize) -> AppResult<Option<String>> {
-    match value
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-    {
-        Some(text) if text.chars().count() > max => Err(AppError::validation(format!(
-            "{label} must be at most {max} characters"
-        ))),
-        other => Ok(other),
     }
 }
 
@@ -329,6 +317,38 @@ fn spread_charges(
     Ok(SpreadCharges { shares })
 }
 
+/// The checks on a receipt that need nothing but the request itself. Answers its invoice number
+/// and notes, trimmed. A caller that writes something before the receipt runs these first.
+pub(crate) fn check_receipt_fields(
+    body: &CreateReceiptRequest,
+) -> AppResult<(Option<String>, Option<String>)> {
+    if body.lines.is_empty() {
+        return Err(AppError::validation(
+            "Add at least one product to the receipt",
+        ));
+    }
+    let reference_no = clean_text(
+        "The invoice number",
+        body.reference_no.as_deref(),
+        REFERENCE_MAX,
+    )?;
+    let notes = clean_text("The notes", body.notes.as_deref(), NOTES_MAX)?;
+    for line in &body.lines {
+        if line.quantity < 1 {
+            return Err(AppError::validation("Quantity must be at least 1"));
+        }
+        if line.line_total_cents <= 0 {
+            return Err(AppError::validation(
+                "What a product costs must be more than zero",
+            ));
+        }
+        if line.selling_price_cents < 0 {
+            return Err(AppError::validation("Selling price cannot be negative"));
+        }
+    }
+    Ok((reference_no, notes))
+}
+
 /// Validates the receipt, resolves its supplier and products, then records the header and every
 /// line together with the stock each one brings in.
 pub async fn record_receipt(
@@ -338,13 +358,7 @@ pub async fn record_receipt(
     device_id: Option<String>,
 ) -> AppResult<PurchaseReceipt> {
     crate::core::logging::domain::tracked("purchases.receipt_recorded", async move {
-        if body.lines.is_empty() {
-            return Err(AppError::validation(
-                "Add at least one product to the receipt",
-            ));
-        }
-        let reference_no = clean("The invoice number", body.reference_no, REFERENCE_MAX)?;
-        let notes = clean("The notes", body.notes, NOTES_MAX)?;
+        let (reference_no, notes) = check_receipt_fields(&body)?;
 
         let supplier = supplier_service::get_supplier_by_key(db, &body.supplier_key).await?;
 
@@ -352,14 +366,6 @@ pub async fn record_receipt(
         let mut seen_serials = HashSet::new();
         let mut resolved = Vec::with_capacity(body.lines.len());
         for line in &body.lines {
-            if line.quantity < 1 {
-                return Err(AppError::validation("Quantity must be at least 1"));
-            }
-            if line.line_total_cents <= 0 {
-                return Err(AppError::validation(
-                    "What a product costs must be more than zero",
-                ));
-            }
             if !seen_products.insert(line.product_key.clone()) {
                 return Err(AppError::validation(
                     "A product can be on a receipt only once; raise its quantity instead",
@@ -369,32 +375,22 @@ pub async fn record_receipt(
             product.require_stocked()?;
 
             let serials = line.serial_numbers.clone().unwrap_or_default();
-            if product.is_serialized {
-                if serials.len() as i64 != line.quantity {
-                    return Err(AppError::validation(format!(
-                        "{} is serialized — provide exactly {} serial number(s), got {}",
-                        product.name,
-                        line.quantity,
-                        serials.len()
-                    )));
+            inventory_product_serial::check_incoming_serials(
+                db,
+                &product.name,
+                product.is_serialized,
+                line.quantity,
+                &serials,
+            )
+            .await?;
+            for serial in &serials {
+                if !seen_serials.insert(serial.clone()) {
+                    return Err(AppError::custom(
+                        axum::http::StatusCode::CONFLICT,
+                        codes::SERIAL_ALREADY_EXISTS,
+                        format!("Serial number '{serial}' appears more than once on this receipt"),
+                    ));
                 }
-                for serial in &serials {
-                    if !seen_serials.insert(serial.clone()) {
-                        return Err(AppError::custom(
-                            axum::http::StatusCode::CONFLICT,
-                            codes::SERIAL_ALREADY_EXISTS,
-                            format!(
-                                "Serial number '{serial}' appears more than once on this receipt"
-                            ),
-                        ));
-                    }
-                }
-                inventory_product_serial::ensure_serials_untracked(db, &serials).await?;
-            } else if !serials.is_empty() {
-                return Err(AppError::validation(format!(
-                    "{} is not serialized — remove its serial numbers",
-                    product.name
-                )));
             }
             resolved.push((product, serials));
         }
@@ -410,9 +406,9 @@ pub async fn record_receipt(
         // The description is trimmed once here; blank means none.
         let mut descriptions = Vec::with_capacity(body.charges.len());
         for charge in &body.charges {
-            descriptions.push(clean(
+            descriptions.push(clean_text(
                 "The description",
-                charge.description.clone(),
+                charge.description.as_deref(),
                 CHARGE_DESCRIPTION_MAX,
             )?);
         }
@@ -524,21 +520,8 @@ pub async fn record_receipt(
         }
 
         // Taken before the transaction opens; a failed save leaves a gap in the numbers.
-        let reservation = sequences::service::reserve_sequence(
-            db,
-            "purchase".to_string(),
-            ReserveSequenceRequest {
-                block_size: Some(1),
-                device_id: device_id.clone(),
-            },
-        )
-        .await?;
-        let receipt_number = format!(
-            "{}{:0width$}",
-            reservation.prefix,
-            reservation.start,
-            width = reservation.padding
-        );
+        let receipt_number =
+            sequences::service::next_number(db, "purchase", device_id.clone()).await?;
 
         let now = BsonDateTime::now();
         let date = BsonDateTime::from_chrono(body.date);
@@ -651,147 +634,147 @@ pub async fn record_receipt(
             }
         }
 
-        let mut tx = db.begin().await?;
-        let receipt = repository::receipt::insert_receipt(
-            &mut tx,
-            PurchaseReceiptDocument {
-                id: None,
-                key: receipt_key.clone(),
-                receipt_number,
-                supplier_key: supplier.key.clone(),
-                reference_no: reference_no.clone(),
-                date,
-                notes,
-                version: 1,
-                created_at: now,
-                updated_at: now,
-                updated_by_device: None,
-            },
-        )
-        .await?;
-
-        let mut lines = Vec::with_capacity(resolved.len());
-        for ((line, (product, serials)), share) in
-            body.lines.iter().zip(resolved).zip(&spread.shares)
-        {
-            let purchase_key = generate_id(prefixes::PURCHASE);
-            let inserted = repository::insert_purchase(
+        let (receipt, lines) = retry_conflicts(|| async {
+            let mut tx = db.begin().await?;
+            let receipt = repository::receipt::insert_receipt(
                 &mut tx,
-                PurchaseDocument {
+                PurchaseReceiptDocument {
                     id: None,
-                    key: purchase_key.clone(),
+                    key: receipt_key.clone(),
+                    receipt_number: receipt_number.clone(),
                     supplier_key: supplier.key.clone(),
-                    product_key: product.key.clone(),
-                    quantity: line.quantity,
-                    line_total_cents: line.line_total_cents,
-                    charges_share_cents: *share,
-                    selling_price_cents: line.selling_price_cents,
+                    reference_no: reference_no.clone(),
                     date,
-                    receipt_key: receipt_key.clone(),
+                    notes: notes.clone(),
                     version: 1,
                     created_at: now,
                     updated_at: now,
-                    deleted_at: None,
                     updated_by_device: None,
                 },
             )
             .await?;
 
-            let product_object_id = mongodb::bson::oid::ObjectId::parse_str(&product.id).expect(
-                "Product.id returned from get_product_by_key is always a valid ObjectId hex string",
-            );
-            // The line's landed cost is held as one batch, or two a cent apart when it does not
-            // divide evenly; serial numbers go to the batches in order.
-            let mut remaining_serials = serials.as_slice();
-            for part in charges::split_cost(line.line_total_cents + share, line.quantity) {
-                let batch = inventory_stock_batch::create_batch(
+            let mut lines = Vec::with_capacity(resolved.len());
+            for ((line, (product, serials)), share) in
+                body.lines.iter().zip(&resolved).zip(&spread.shares)
+            {
+                let purchase_key = generate_id(prefixes::PURCHASE);
+                let inserted = repository::insert_purchase(
                     &mut tx,
-                    inventory_stock_batch::NewBatch {
-                        product_id: product_object_id,
+                    PurchaseDocument {
+                        id: None,
+                        key: purchase_key.clone(),
+                        supplier_key: supplier.key.clone(),
                         product_key: product.key.clone(),
-                        source: BatchSource::Purchase,
-                        purchase_key: Some(purchase_key.clone()),
-                        supplier_key: Some(supplier.key.clone()),
-                        quantity: part.quantity,
-                        unit_cost_cents: part.unit_cost_cents,
+                        quantity: line.quantity,
+                        line_total_cents: line.line_total_cents,
+                        charges_share_cents: *share,
                         selling_price_cents: line.selling_price_cents,
-                        received_at: date,
-                        movement_type: StockMovementType::PurchaseReceipt,
-                        reference_id: Some(purchase_key.clone()),
-                        note: reference_no.clone(),
+                        date,
+                        receipt_key: receipt_key.clone(),
+                        version: 1,
+                        created_at: now,
+                        updated_at: now,
+                        deleted_at: None,
+                        updated_by_device: None,
                     },
                 )
                 .await?;
 
-                if product.is_serialized {
-                    let (these, rest) = remaining_serials.split_at(part.quantity as usize);
-                    inventory_product_serial::create_serials_for_purchase(
+                let product_object_id = mongodb::bson::oid::ObjectId::parse_str(&product.id).expect(
+                "Product.id returned from get_product_by_key is always a valid ObjectId hex string",
+            );
+                // The line's landed cost is held as one batch, or two a cent apart when it does not
+                // divide evenly; serial numbers go to the batches in order.
+                let mut remaining_serials = serials.as_slice();
+                for part in charges::split_cost(line.line_total_cents + share, line.quantity) {
+                    let these = if product.is_serialized {
+                        let (these, rest) = remaining_serials.split_at(part.quantity as usize);
+                        remaining_serials = rest;
+                        these
+                    } else {
+                        &[]
+                    };
+                    inventory_stock_batch::create_batch(
                         &mut tx,
-                        &product.key,
-                        &batch.key,
-                        these,
+                        inventory_stock_batch::NewBatch {
+                            product_id: product_object_id,
+                            product_key: product.key.clone(),
+                            source: BatchSource::Purchase,
+                            purchase_key: Some(purchase_key.clone()),
+                            supplier_key: Some(supplier.key.clone()),
+                            quantity: part.quantity,
+                            unit_cost_cents: part.unit_cost_cents,
+                            selling_price_cents: line.selling_price_cents,
+                            received_at: date,
+                            movement_type: StockMovementType::PurchaseReceipt,
+                            reference_id: Some(purchase_key.clone()),
+                            note: reference_no.clone(),
+                            serial_numbers: these.to_vec(),
+                        },
                     )
                     .await?;
-                    remaining_serials = rest;
                 }
+                lines.push(inserted);
             }
-            lines.push(inserted);
-        }
 
-        if let Some((payment, paid_cents)) = goods_payment {
-            let (payment_kind, payment_key) = write_payment(&mut tx, payment).await?;
-            repository::settlement::insert_settlement(
-                &mut tx,
-                ReceiptSettlementDocument {
-                    id: None,
-                    key: generate_id(prefixes::RECEIPT_SETTLEMENT),
-                    receipt_key: receipt_key.clone(),
-                    supplier_key: supplier.key.clone(),
-                    amount_cents: paid_cents,
-                    payment_kind,
-                    payment_key,
-                    version: 1,
-                    created_at: now,
-                    updated_at: now,
-                    updated_by_device: None,
-                },
-            )
-            .await?;
-        }
+            if let Some((payment, paid_cents)) = goods_payment.clone() {
+                let (payment_kind, payment_key) = write_payment(&mut tx, payment).await?;
+                repository::settlement::insert_settlement(
+                    &mut tx,
+                    ReceiptSettlementDocument {
+                        id: None,
+                        key: generate_id(prefixes::RECEIPT_SETTLEMENT),
+                        receipt_key: receipt_key.clone(),
+                        supplier_key: supplier.key.clone(),
+                        amount_cents: paid_cents,
+                        payment_kind,
+                        payment_key,
+                        version: 1,
+                        created_at: now,
+                        updated_at: now,
+                        updated_by_device: None,
+                    },
+                )
+                .await?;
+            }
 
-        for (index, charge) in body.charges.iter().enumerate() {
-            let (payment_kind, payment_key) = match charge_payments.remove(&index) {
-                Some(payment) => {
-                    let (kind, key) = write_payment(&mut tx, payment).await?;
-                    (Some(kind), Some(key))
-                }
-                None => (None, None),
-            };
-            repository::charge::insert_charge(
-                &mut tx,
-                ReceiptChargeDocument {
-                    id: None,
-                    key: generate_id(prefixes::RECEIPT_CHARGE),
-                    receipt_key: receipt_key.clone(),
-                    supplier_key: supplier.key.clone(),
-                    date,
-                    kind: charge.kind,
-                    amount_cents: charge.amount_cents,
-                    billed_by: charge.billed_by,
-                    allocation: charge.allocation,
-                    payee_key: charge.payee_key.clone(),
-                    description: descriptions[index].clone(),
-                    payment_kind,
-                    payment_key,
-                    version: 1,
-                    created_at: now,
-                    updated_at: now,
-                    updated_by_device: None,
-                },
-            )
-            .await?;
-        }
-        tx.commit().await?;
+            for (index, charge) in body.charges.iter().enumerate() {
+                let (payment_kind, payment_key) = match charge_payments.get(&index).cloned() {
+                    Some(payment) => {
+                        let (kind, key) = write_payment(&mut tx, payment).await?;
+                        (Some(kind), Some(key))
+                    }
+                    None => (None, None),
+                };
+                repository::charge::insert_charge(
+                    &mut tx,
+                    ReceiptChargeDocument {
+                        id: None,
+                        key: generate_id(prefixes::RECEIPT_CHARGE),
+                        receipt_key: receipt_key.clone(),
+                        supplier_key: supplier.key.clone(),
+                        date,
+                        kind: charge.kind,
+                        amount_cents: charge.amount_cents,
+                        billed_by: charge.billed_by,
+                        allocation: charge.allocation,
+                        payee_key: charge.payee_key.clone(),
+                        description: descriptions[index].clone(),
+                        payment_kind,
+                        payment_key,
+                        version: 1,
+                        created_at: now,
+                        updated_at: now,
+                        updated_by_device: None,
+                    },
+                )
+                .await?;
+            }
+            tx.commit().await?;
+            Ok((receipt, lines))
+        })
+        .await?;
 
         let mut assembled = assemble(db, vec![(receipt, lines)]).await?;
         Ok(assembled.remove(0))

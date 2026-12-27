@@ -1,8 +1,6 @@
 use super::dates;
-use super::dates::RangeBound;
 use crate::clients::db::Db;
 use crate::core::error::AppResult;
-use crate::core::utils::shop_today_range;
 use crate::domain::reports::{DailySalesQuery, DailySalesReportResponse, PaymentMethodBreakdown};
 use crate::modules::reports::repository;
 
@@ -11,15 +9,12 @@ pub(crate) async fn get_daily_sales_report(
     db: &Db,
     query: DailySalesQuery,
 ) -> AppResult<DailySalesReportResponse> {
-    let (start, end) = if let Some(d) = query.date.filter(|s| !s.trim().is_empty()) {
-        let start = dates::parse_iso_or_ymd(d.trim(), RangeBound::Start)?;
-        let end = dates::parse_iso_or_ymd(d.trim(), RangeBound::End)?;
-        (start, end)
-    } else if query.from.is_some() || query.to.is_some() {
-        dates::parse_date_range(None, query.from.as_deref(), query.to.as_deref())?
-    } else {
-        shop_today_range()
+    let (preset, from, to) = match query.date {
+        Some(day) => (None, Some(day.clone()), Some(day)),
+        None => (query.preset, query.from, query.to),
     };
+    let (start, end) =
+        dates::parse_date_range_tz(preset.as_deref(), from.as_deref(), to.as_deref())?;
 
     let summaries = repository::sales::aggregate_daily_sales(db, start, end).await?;
 

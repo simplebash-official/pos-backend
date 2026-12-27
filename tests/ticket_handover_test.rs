@@ -40,6 +40,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -139,7 +140,9 @@ impl Shop {
             .await
             .expect("the admin is seeded");
         let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+        common::open_shift_as(&app.router, &admin).await;
         let staff = token_for(app, "staff_kamal", Role::Staff, "Cashier Kamal");
+        common::open_shift_as(&app.router, &staff).await;
         let customer = common::register_customer(app, "Nimal Perera", "0771234567").await;
         let (status, category) = send(
             app,
@@ -550,6 +553,24 @@ async fn voiding_removes_the_mark(app: &common::TestApp, shop: &Shop) {
     assert_eq!(job["billedInvoiceKey"], sold["data"]["invoice"]["key"]);
 }
 
+/// Two people handing back one job at the same moment give out its warranties once.
+async fn one_of_two_handbacks_counts(app: &common::TestApp, shop: &Shop) {
+    let repair = shop.repair(app, false).await;
+    let (status, sold) = shop
+        .bill(app, json!([line("repair", &repair, Some("later"))]), false)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sold}");
+    let hand_back = || shop.patch(app, "repairs", &repair, json!({ "status": "delivered" }));
+    let (first, second) = tokio::join!(hand_back(), hand_back());
+    assert!(
+        first.0 == StatusCode::OK || second.0 == StatusCode::OK,
+        "one of them hands it back: {} {}",
+        first.1,
+        second.1
+    );
+    assert_eq!(shop.warranties_of(app, &repair).await.len(), 1);
+}
+
 async fn print_jobs(app: &common::TestApp, shop: &Shop) {
     let later = shop.print_job(app).await;
     let (status, sold) = shop
@@ -884,6 +905,7 @@ async fn backfill(app: &common::TestApp, shop: &Shop) {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let shop = Shop::open(app).await;
     refusals(app, &shop).await;
     only_ready_jobs_are_billed(app, &shop).await;
@@ -891,6 +913,7 @@ async fn scenario(app: &common::TestApp) {
     now_delivers_at_once(app, &shop).await;
     hand_back_rules(app, &shop).await;
     voiding_removes_the_mark(app, &shop).await;
+    one_of_two_handbacks_counts(app, &shop).await;
     print_jobs(app, &shop).await;
     another_customers_job(app, &shop).await;
     backfill(app, &shop).await;

@@ -1,0 +1,578 @@
+use crate::clients::db::Db;
+use crate::clients::mongo::i64_from_facet_branch;
+use crate::clients::sqlite::{SqlFilter, bson_to_iso, like_pattern, now_utc_iso};
+use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::clients::uow::{Backend, Unit};
+use crate::core::error::{AppError, AppResult};
+use crate::modules::job_tickets::JobTicket;
+use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
+use mongodb::bson::oid::ObjectId;
+use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
+use mongodb::options::ReturnDocument;
+use sqlx::Row;
+
+fn tickets<T: JobTicket>(db: &TenantDatabase) -> ScopedCollection<T> {
+    db.collection(T::TABLE)
+}
+
+/// What `count_jobs` found.
+#[derive(Debug)]
+pub(in crate::modules::job_tickets) struct JobCounts {
+    /// Jobs created in `[today_start, today_end)`.
+    pub today_job_count: u64,
+    /// What those jobs charge.
+    pub today_revenue_cents: i64,
+    /// Every job, of any day, that is neither delivered nor cancelled.
+    pub pending_job_count: u64,
+}
+
+/// Counts today's jobs, adds up their prices and counts the ones still open, in one round trip.
+pub(in crate::modules::job_tickets) async fn count_jobs<T: JobTicket>(
+    db: &Db,
+    today_start: DateTime<Utc>,
+    today_end: DateTime<Utc>,
+) -> AppResult<JobCounts> {
+    match db {
+        Db::Mongo(db) => {
+            let pipeline = vec![doc! {
+                "$facet": {
+                    "today": [
+                        {
+                            "$match": {
+                                "deleted_at": { "$exists": false },
+                                "created_at": {
+                                    "$gte": BsonDateTime::from_chrono(today_start),
+                                    "$lt": BsonDateTime::from_chrono(today_end),
+                                }
+                            }
+                        },
+                        {
+                            "$group": {
+                                "_id": null,
+                                "sum": { "$sum": "$price_cents" },
+                                "count": { "$sum": 1 },
+                            }
+                        }
+                    ],
+                    "pending": [
+                        {
+                            "$match": {
+                                "deleted_at": { "$exists": false },
+                                "status": { "$nin": ["delivered", "cancelled"] },
+                            }
+                        },
+                        { "$count": "count" }
+                    ],
+                }
+            }];
+
+            let mut cursor = tickets::<T>(db).aggregate(pipeline).await?;
+            let Some(result) = cursor.try_next().await? else {
+                return Ok(JobCounts {
+                    today_job_count: 0,
+                    today_revenue_cents: 0,
+                    pending_job_count: 0,
+                });
+            };
+
+            let today_job_count = i64_from_facet_branch(&result, "today", "count")? as u64;
+            let today_revenue_cents = i64_from_facet_branch(&result, "today", "sum")?;
+            let pending_job_count = i64_from_facet_branch(&result, "pending", "count")? as u64;
+
+            Ok(JobCounts {
+                today_job_count,
+                today_revenue_cents,
+                pending_job_count,
+            })
+        }
+        Db::Sqlite(pool) => {
+            let start_iso = today_start.to_rfc3339();
+            let end_iso = today_end.to_rfc3339();
+
+            let row = sqlx::query(&format!(
+                r#"
+                SELECT
+                    COUNT(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE NULL END) as today_job_count,
+                    COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN price_cents ELSE 0 END), 0) as today_revenue_cents,
+                    COUNT(CASE WHEN status NOT IN ('delivered', 'cancelled') THEN 1 ELSE NULL END) as pending_job_count
+                FROM {}
+                WHERE deleted_at IS NULL
+                "#,
+                T::TABLE
+            ))
+            .bind(&start_iso)
+            .bind(&end_iso)
+            .bind(&start_iso)
+            .bind(&end_iso)
+            .fetch_one(pool)
+            .await?;
+
+            let today_job_count: i64 = row.get("today_job_count");
+            let today_revenue_cents: i64 = row.get("today_revenue_cents");
+            let pending_job_count: i64 = row.get("pending_job_count");
+
+            Ok(JobCounts {
+                today_job_count: today_job_count as u64,
+                today_revenue_cents,
+                pending_job_count: pending_job_count as u64,
+            })
+        }
+    }
+}
+
+pub(in crate::modules::job_tickets) async fn delete<T: JobTicket>(
+    db: &Db,
+    id: ObjectId,
+    device_id: Option<String>,
+) -> AppResult<Option<T>> {
+    match db {
+        Db::Mongo(db) => {
+            let now = BsonDateTime::now();
+            let mut set_doc = doc! { "deleted_at": now, "updated_at": now };
+            if let Some(device) = device_id {
+                set_doc.insert("updated_by_device", device);
+            }
+            Ok(tickets::<T>(db)
+                .find_one_and_update(
+                    doc! { "_id": id, "deleted_at": { "$exists": false } },
+                    doc! { "$set": set_doc, "$inc": { "version": 1 } },
+                )
+                .return_document(ReturnDocument::After)
+                .await?)
+        }
+        Db::Sqlite(pool) => {
+            let now_iso = now_utc_iso();
+            let id_hex = id.to_hex();
+            let res = sqlx::query(
+                &format!("UPDATE {} SET deleted_at = ?, updated_at = ?, updated_by_device = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL", T::TABLE),
+            )
+            .bind(&now_iso)
+            .bind(&now_iso)
+            .bind(device_id)
+            .bind(&id_hex)
+            .execute(pool)
+            .await?;
+
+            if res.rows_affected() == 0 {
+                return Ok(None);
+            }
+
+            let row_opt = sqlx::query(&format!("SELECT * FROM {} WHERE id = ?", T::TABLE))
+                .bind(&id_hex)
+                .fetch_optional(pool)
+                .await?;
+
+            row_opt.map(|row| T::from_row(&row)).transpose()
+        }
+    }
+}
+
+pub(in crate::modules::job_tickets) async fn find_by_id<T: JobTicket>(
+    unit: impl Into<Unit<'_>>,
+    id: ObjectId,
+) -> AppResult<Option<T>> {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => Ok(crate::in_session!(
+            tickets::<T>(db).find_one(doc! { "_id": id, "deleted_at": { "$exists": false } }),
+            session
+        )?),
+        Backend::Sqlite(mut conn) => {
+            let row_opt = sqlx::query(&format!(
+                "SELECT * FROM {} WHERE id = ? AND deleted_at IS NULL",
+                T::TABLE
+            ))
+            .bind(id.to_hex())
+            .fetch_optional(&mut *conn)
+            .await?;
+
+            row_opt.map(|row| T::from_row(&row)).transpose()
+        }
+    }
+}
+
+pub(in crate::modules::job_tickets) async fn find_by_id_or_key<T: JobTicket>(
+    db: &Db,
+    id_or_key: &str,
+) -> AppResult<Option<T>> {
+    if let Ok(object_id) = ObjectId::parse_str(id_or_key)
+        && let Some(doc) = find_by_id(db, object_id).await?
+    {
+        return Ok(Some(doc));
+    }
+    find_by_key(db, id_or_key).await
+}
+
+pub(in crate::modules::job_tickets) async fn find_by_key<T: JobTicket>(
+    db: &Db,
+    key: &str,
+) -> AppResult<Option<T>> {
+    match db {
+        Db::Mongo(db) => Ok(tickets::<T>(db)
+            .find_one(doc! { "key": key, "deleted_at": { "$exists": false } })
+            .await?),
+        Db::Sqlite(pool) => {
+            let row_opt = sqlx::query(&format!(
+                "SELECT * FROM {} WHERE key = ? AND deleted_at IS NULL",
+                T::TABLE
+            ))
+            .bind(key)
+            .fetch_optional(pool)
+            .await?;
+
+            row_opt.map(|row| T::from_row(&row)).transpose()
+        }
+    }
+}
+
+pub(in crate::modules::job_tickets) async fn list<T: JobTicket>(
+    db: &Db,
+    filter: Document,
+    skip: u64,
+    limit: u64,
+) -> AppResult<(Vec<T>, u64)> {
+    match db {
+        Db::Mongo(db) => {
+            let mut effective_filter = filter;
+            if !effective_filter.contains_key("deleted_at") {
+                effective_filter.insert("deleted_at", doc! { "$exists": false });
+            }
+
+            let total = tickets::<T>(db)
+                .count_documents(effective_filter.clone())
+                .await?;
+
+            let mut cursor = tickets::<T>(db)
+                .find(effective_filter)
+                .sort(doc! { "updated_at": -1, "key": -1 })
+                .skip(skip)
+                .limit(limit as i64)
+                .await?;
+
+            let mut items = Vec::new();
+            while let Some(document) = cursor.try_next().await? {
+                items.push(document);
+            }
+            Ok((items, total))
+        }
+        Db::Sqlite(pool) => {
+            let SqlFilter {
+                clause: where_clause,
+                bindings,
+            } = where_clause_of(&filter);
+
+            let count_sql = format!(
+                "SELECT COUNT(*) as total FROM {} WHERE {where_clause}",
+                T::TABLE
+            );
+            let mut count_query = sqlx::query(&count_sql);
+            for b in &bindings {
+                count_query = count_query.bind(b);
+            }
+            let count_row = count_query.fetch_one(pool).await?;
+            let total: i64 = count_row.get("total");
+
+            let select_sql = format!(
+                "SELECT * FROM {} WHERE {where_clause} ORDER BY updated_at DESC, key DESC LIMIT ? OFFSET ?",
+                T::TABLE
+            );
+            let mut select_query = sqlx::query(&select_sql);
+            for b in &bindings {
+                select_query = select_query.bind(b);
+            }
+            select_query = select_query.bind(limit as i64).bind(skip as i64);
+
+            let rows = select_query.fetch_all(pool).await?;
+            let mut items = Vec::with_capacity(rows.len());
+            for row in rows {
+                items.push(T::from_row(&row)?);
+            }
+            Ok((items, total as u64))
+        }
+    }
+}
+
+/// Marks the job as billed by one invoice, in one write: sets the invoice key and number and,
+/// when `handed_back` is given, hands the job back at that moment (billing with an immediate
+/// hand-over): status `delivered` and its time.
+/// Only a job that is not billed yet is changed, so of two sales racing for the same job one gets
+/// `None` back. `None` also means the job does not exist.
+pub(in crate::modules::job_tickets) async fn stamp_billed<T: JobTicket>(
+    db: &Db,
+    key: &str,
+    invoice_key: &str,
+    invoice_number: &str,
+    handed_back: Option<BsonDateTime>,
+) -> AppResult<Option<T>> {
+    match db {
+        Db::Mongo(db) => {
+            let mut set = doc! {
+                "billed_invoice_key": invoice_key,
+                "billed_invoice_number": invoice_number,
+                "updated_at": BsonDateTime::now(),
+            };
+            if let Some(at) = handed_back {
+                set.insert("status", "delivered");
+                set.insert("delivered_at", at);
+            }
+            Ok(tickets::<T>(db)
+                .find_one_and_update(
+                    doc! {
+                        "key": key,
+                        "deleted_at": { "$exists": false },
+                        "billed_invoice_key": Bson::Null,
+                    },
+                    doc! { "$set": set, "$inc": { "version": 1 } },
+                )
+                .return_document(ReturnDocument::After)
+                .await?)
+        }
+        Db::Sqlite(pool) => {
+            let mut sql = format!(
+                "UPDATE {} SET billed_invoice_key = ?, billed_invoice_number = ?",
+                T::TABLE
+            );
+            if handed_back.is_some() {
+                sql.push_str(", status = 'delivered', delivered_at = ?");
+            }
+            sql.push_str(
+                ", version = version + 1, updated_at = ? \
+                 WHERE key = ? AND deleted_at IS NULL AND billed_invoice_key IS NULL",
+            );
+            let mut query = sqlx::query(&sql).bind(invoice_key).bind(invoice_number);
+            if let Some(at) = &handed_back {
+                query = query.bind(bson_to_iso(at));
+            }
+            let res = query.bind(now_utc_iso()).bind(key).execute(pool).await?;
+            if res.rows_affected() == 0 {
+                return Ok(None);
+            }
+            find_by_key(db, key).await
+        }
+    }
+}
+
+/// While the job still names `invoice_key` (so voiding an old invoice never touches the mark of a
+/// newer one), removes the billing mark and, when the job was handed back, makes it `ready` with no
+/// hand-back time, in one write. Does nothing to a deleted job or one that names another invoice.
+pub(in crate::modules::job_tickets) async fn undo_billing<T: JobTicket>(
+    db: &Db,
+    key: &str,
+    invoice_key: &str,
+) -> AppResult<()> {
+    match db {
+        Db::Mongo(db) => {
+            let handed_back = doc! { "$eq": ["$status", "delivered"] };
+            let reopen = vec![doc! {
+                "$set": {
+                    "status": { "$cond": [handed_back.clone(), "ready", "$status"] },
+                    "delivered_at": { "$cond": [handed_back, Bson::Null, "$delivered_at"] },
+                    "billed_invoice_key": Bson::Null,
+                    "billed_invoice_number": Bson::Null,
+                    "updated_at": BsonDateTime::now(),
+                    "version": { "$add": ["$version", 1] },
+                },
+            }];
+            tickets::<T>(db)
+                .find_one_and_update(
+                    doc! {
+                        "key": key,
+                        "deleted_at": { "$exists": false },
+                        "billed_invoice_key": invoice_key,
+                    },
+                    reopen,
+                )
+                .await?;
+        }
+        Db::Sqlite(pool) => {
+            // Every right-hand side reads the row as it was before this statement.
+            sqlx::query(&format!(
+                "UPDATE {} SET billed_invoice_key = NULL, billed_invoice_number = NULL, \
+                 status = CASE WHEN status = 'delivered' THEN 'ready' ELSE status END, \
+                 delivered_at = CASE WHEN status = 'delivered' THEN NULL ELSE delivered_at END, \
+                 version = version + 1, updated_at = ? \
+                 WHERE key = ? AND deleted_at IS NULL AND billed_invoice_key = ?",
+                T::TABLE
+            ))
+            .bind(now_utc_iso())
+            .bind(key)
+            .bind(invoice_key)
+            .execute(pool)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Writes the change if nobody changed the job since `expected_version`. `None` when it had
+/// changed or is gone.
+pub(in crate::modules::job_tickets) async fn update<T: JobTicket>(
+    unit: impl Into<Unit<'_>>,
+    id: ObjectId,
+    expected_version: i64,
+    set_doc: Document,
+) -> AppResult<Option<T>> {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => Ok(crate::in_session!(
+            tickets::<T>(db)
+                .find_one_and_update(
+                    doc! {
+                        "_id": id,
+                        "version": expected_version,
+                        "deleted_at": { "$exists": false },
+                    },
+                    doc! { "$set": set_doc, "$inc": { "version": 1 } },
+                )
+                .return_document(ReturnDocument::After),
+            session
+        )?),
+        Backend::Sqlite(mut conn) => {
+            let id_hex = id.to_hex();
+            let mut assignments = vec![
+                "version = version + 1".to_string(),
+                "updated_at = ?".to_string(),
+            ];
+            let now_iso = now_utc_iso();
+            let mut bindings: Vec<Option<String>> = vec![Some(now_iso)];
+
+            for (k, v) in set_doc.iter() {
+                if k == "updated_at" {
+                    continue;
+                }
+                match v {
+                    Bson::Null => {
+                        assignments.push(format!("{k} = NULL"));
+                    }
+                    Bson::String(s) => {
+                        assignments.push(format!("{k} = ?"));
+                        bindings.push(Some(s.clone()));
+                    }
+                    Bson::Int32(i) => {
+                        assignments.push(format!("{k} = ?"));
+                        bindings.push(Some(i.to_string()));
+                    }
+                    Bson::Int64(i) => {
+                        assignments.push(format!("{k} = ?"));
+                        bindings.push(Some(i.to_string()));
+                    }
+                    Bson::Double(f) => {
+                        assignments.push(format!("{k} = ?"));
+                        bindings.push(Some(f.to_string()));
+                    }
+                    Bson::Array(_) | Bson::Document(_) => {
+                        // `items`, `frames` and `one_line` are JSON columns.
+                        assignments.push(format!("{k} = ?"));
+                        bindings.push(Some(serde_json::to_string(v).map_err(|err| {
+                            AppError::internal(format!(
+                                "{} {k} does not serialize: {err}",
+                                T::TABLE
+                            ))
+                        })?));
+                    }
+                    Bson::DateTime(at) => {
+                        assignments.push(format!("{k} = ?"));
+                        bindings.push(Some(bson_to_iso(at)));
+                    }
+                    other => {
+                        return Err(AppError::internal(format!(
+                            "{} {k} cannot store {other:?}",
+                            T::TABLE
+                        )));
+                    }
+                }
+            }
+
+            let sql = format!(
+                "UPDATE {} SET {} WHERE id = ? AND version = ? AND deleted_at IS NULL",
+                T::TABLE,
+                assignments.join(", ")
+            );
+            let mut query = sqlx::query(&sql);
+            for b in bindings {
+                query = query.bind(b);
+            }
+            let res = query
+                .bind(&id_hex)
+                .bind(expected_version)
+                .execute(&mut *conn)
+                .await?;
+
+            if res.rows_affected() == 0 {
+                return Ok(None);
+            }
+
+            drop(conn);
+            find_by_id(&mut unit, id).await
+        }
+    }
+}
+
+/// The SQL form of the filters `service::list_filter` builds.
+fn where_clause_of(filter: &Document) -> SqlFilter {
+    let mut conditions = vec!["deleted_at IS NULL".to_string()];
+    let mut bindings = Vec::new();
+    for clause in filter.get_array("$and").into_iter().flatten() {
+        let clause = clause.as_document().expect("a filter clause is a document");
+        add_condition(clause, &mut conditions, &mut bindings);
+    }
+    SqlFilter {
+        clause: conditions.join(" AND "),
+        bindings,
+    }
+}
+
+fn add_condition(clause: &Document, conditions: &mut Vec<String>, bindings: &mut Vec<String>) {
+    if let Ok(alternatives) = clause.get_array("$or") {
+        let mut matches = Vec::new();
+        for alternative in alternatives.iter().filter_map(Bson::as_document) {
+            for (column, wanted) in alternative {
+                if let Bson::String(exact) = wanted {
+                    matches.push(format!("{column} = ?"));
+                    bindings.push(exact.clone());
+                } else if let Some(pattern) = wanted.as_document().and_then(like_pattern) {
+                    matches.push(format!("{column} LIKE ? ESCAPE '\\'"));
+                    bindings.push(pattern);
+                }
+            }
+        }
+        conditions.push(format!("({})", matches.join(" OR ")));
+        return;
+    }
+    for (column, wanted) in clause {
+        if let Bson::String(exact) = wanted {
+            conditions.push(format!("{column} = ?"));
+            bindings.push(exact.clone());
+            continue;
+        }
+        let range = wanted
+            .as_document()
+            .expect("a list filter compares with a text or a range");
+        for (operator, bound) in range {
+            match (operator.as_str(), bound) {
+                ("$nin", Bson::Array(excluded)) => {
+                    conditions.push(format!(
+                        "{column} NOT IN ({})",
+                        vec!["?"; excluded.len()].join(", ")
+                    ));
+                    let excluded = excluded.iter().filter_map(Bson::as_str);
+                    bindings.extend(excluded.map(str::to_string));
+                }
+                ("$gte", Bson::DateTime(at)) => {
+                    conditions.push(format!("{column} >= ?"));
+                    bindings.push(bson_to_iso(at));
+                }
+                ("$lt", Bson::DateTime(at)) => {
+                    conditions.push(format!("{column} < ?"));
+                    bindings.push(bson_to_iso(at));
+                }
+                ("$lt", Bson::String(day)) => {
+                    conditions.push(format!("{column} < ?"));
+                    bindings.push(day.clone());
+                }
+                _ => unreachable!("a job list never filters with {operator}"),
+            }
+        }
+    }
+}

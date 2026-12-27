@@ -51,6 +51,7 @@ const RAW_TYPES_ALLOWED: &[&str] = &[
     "src/bin/",
     "src/modules/stored_shape/",
     "src/modules/cash_categories/migration/cash_categories_migration.rs",
+    "src/modules/inventory/migration/serial_status_migration.rs",
     "src/modules/inventory/service/stock_batch_migration/service_stock_batch_migration.rs",
     "src/modules/purchases/service/receipt_migration/service_receipt_migration.rs",
     "src/modules/sessions/migration/drawer_migration.rs",

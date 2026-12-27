@@ -2,9 +2,10 @@ use crate::app::AppState;
 use crate::core::constants::{modules, permissions as perm};
 use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
+use crate::core::middleware::sync_headers::{DeviceId, IfMatch};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::domain::repairs::{
-    CreateRepairRequest, CreatedRepair, Repair, RepairListQuery, RepairListResponse, RepairStats,
+    CreateRepairRequest, CreatedRepair, Repair, RepairListQuery, RepairListResponse,
     UpdateRepairRequest,
 };
 use crate::modules::advances::service::{IntakeAdvance, Receiver};
@@ -28,7 +29,7 @@ use utoipa_axum::routes;
 pub(super) async fn create_repair(
     user: CurrentUser,
     State(state): State<AppState>,
-    device_id: crate::core::middleware::sync_headers::DeviceId,
+    device_id: DeviceId,
     Json(mut body): Json<CreateRepairRequest>,
 ) -> AppResult<Json<ApiResponse<CreatedRepair>>> {
     user.require_permission(perm::REPAIRS_WRITE)?;
@@ -48,9 +49,7 @@ pub(super) async fn create_repair(
         None => None,
     };
     let repair = service::create_repair(&state.db, body, device_id.0, intake).await?;
-    if repair.advance.is_some() {
-        state.reports_engine.invalidate_active();
-    }
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         repair,
         "Repair ticket created successfully",
@@ -70,11 +69,12 @@ pub(super) async fn create_repair(
 pub(super) async fn delete_repair(
     user: CurrentUser,
     State(state): State<AppState>,
-    device_id: crate::core::middleware::sync_headers::DeviceId,
+    device_id: DeviceId,
     Path(id): Path<String>,
 ) -> AppResult<Json<ApiResponse<Repair>>> {
     user.require_permission(perm::REPAIRS_WRITE)?;
     let repair = service::delete_repair(&state.db, &id, device_id.0).await?;
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         repair,
         "Repair ticket deleted successfully",
@@ -102,24 +102,6 @@ pub(super) async fn get_repair(
     )))
 }
 
-#[utoipa::path(get, path = "/stats", tag = modules::REPAIRS,
-    security(("bearerAuth" = [])),
-    responses(
-        (status = 200, description = "Repair Jobs KPI cards: today's job count, today's revenue, open ticket count, and average job value", body = ApiResponse<RepairStats>),
-        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
-    )
-)]
-pub(super) async fn get_repair_stats(
-    _user: CurrentUser,
-    State(state): State<AppState>,
-) -> AppResult<Json<ApiResponse<RepairStats>>> {
-    let stats = service::get_repair_stats(&state.db).await?;
-    Ok(Json(ApiResponse::success(
-        stats,
-        "Repair stats retrieved successfully",
-    )))
-}
-
 #[utoipa::path(get, path = "/", tag = modules::REPAIRS, params(RepairListQuery),
     security(("bearerAuth" = [])),
     responses(
@@ -143,12 +125,14 @@ pub(super) async fn list_repairs(
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_repairs, create_repair))
-        .routes(routes!(get_repair_stats))
         .routes(routes!(get_repair, update_repair, delete_repair))
 }
 
 #[utoipa::path(patch, path = "/{id}", tag = modules::REPAIRS,
-    params(("id" = String, Path, description = "Repair ticket ID or prefixed key")),
+    params(
+        ("id" = String, Path, description = "Repair ticket ID or prefixed key"),
+        ("If-Match" = i64, Header, description = "The version of the job the change was made on"),
+    ),
     request_body = UpdateRepairRequest,
     security(("bearerAuth" = [])),
     responses(
@@ -157,12 +141,14 @@ pub fn router() -> OpenApiRouter<AppState> {
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
         (status = 404, description = "Repair ticket not found", body = ErrorResponse),
+        (status = 409, description = "The job changed since that version (`VERSION_CONFLICT`), or its work is locked", body = ErrorResponse),
     )
 )]
 pub(super) async fn update_repair(
     user: CurrentUser,
     State(state): State<AppState>,
-    device_id: crate::core::middleware::sync_headers::DeviceId,
+    device_id: DeviceId,
+    if_match: IfMatch,
     Path(id): Path<String>,
     Json(body): Json<UpdateRepairRequest>,
 ) -> AppResult<Json<ApiResponse<Repair>>> {
@@ -171,7 +157,16 @@ pub(super) async fn update_repair(
         user_id: user.user_id.clone(),
         name: user.resolve_name(&state.db).await?,
     };
-    let repair = service::update_repair(&state.db, &id, body, device_id.0, &actor).await?;
+    let repair = service::update_repair(
+        &state.db,
+        &id,
+        if_match.required()?,
+        body,
+        device_id.0,
+        &actor,
+    )
+    .await?;
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         repair,
         "Repair ticket updated successfully",

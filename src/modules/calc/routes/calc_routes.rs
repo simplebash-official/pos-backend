@@ -3,6 +3,7 @@ use crate::core::constants::{modules, permissions as perm};
 use crate::core::error::AppResult;
 use crate::core::middleware::auth::{AdminUser, CurrentUser};
 use crate::core::response::{ApiResponse, ErrorResponse};
+use crate::core::utils::shop_today;
 use crate::domain::users::Role;
 use crate::modules::calc::cash::{
     CalcCashCountReply, CalcCashCountRequest, CalcCashMovementReply, CalcCashMovementRequest,
@@ -79,8 +80,9 @@ pub(super) async fn calc_cash_movement(
         user.require_permission(perm::CASH_MOVEMENTS_CREATE_MANAGED)?;
     }
     let db = &state.db;
-    let cash_in_drawer_cents =
+    let drawer =
         sessions::service::cash_in_drawer(db, body.session_key.as_deref(), &user.user_id).await?;
+    let cash_in_drawer_cents = drawer.cents;
     let category_limit_cents = match &body.category_key {
         Some(key) => {
             cash_categories::service::category_for_movement(db, key, body.movement_type)
@@ -238,7 +240,7 @@ pub(super) async fn calc_quotation(
     Json(body): Json<CalcQuotationRequest>,
 ) -> AppResult<Json<ApiResponse<CalcQuotationReply>>> {
     user.require_permission(perm::QUOTATIONS_MANAGE)?;
-    let reply = quotation::compute(&body, chrono::Utc::now().date_naive())?;
+    let reply = quotation::compute(&body, shop_today())?;
     Ok(Json(ApiResponse::success(reply, "Calculated")))
 }
 
@@ -334,20 +336,12 @@ pub(super) async fn calc_shift_count(
     State(state): State<AppState>,
     Json(body): Json<CalcShiftCountRequest>,
 ) -> AppResult<Json<ApiResponse<CalcShiftCountReply>>> {
-    use crate::core::constants::codes;
     use crate::modules::sessions;
 
     user.require_permission(perm::REGISTER_SESSIONS_MANAGE)?;
     let (expected, opening_float) = match (&body.session_key, &body.terminal_id) {
         (Some(key), None) => {
-            let session = sessions::repository::sessions::find_session_by_key(&state.db, key)
-                .await?
-                .ok_or_else(|| {
-                    crate::core::error::AppError::not_found_with_code(
-                        "Register session not found",
-                        codes::SESSION_NOT_FOUND,
-                    )
-                })?;
+            let session = sessions::service::find_session(&state.db, key).await?;
             (
                 session.calculate_expected_cash(),
                 Some(session.opening_float_cents),
@@ -395,21 +389,13 @@ pub(super) async fn calc_shift_totals(
     State(state): State<AppState>,
     Json(body): Json<CalcShiftTotalsRequest>,
 ) -> AppResult<Json<ApiResponse<CalcShiftTotalsReply>>> {
-    use crate::core::constants::codes;
     use crate::modules::sessions;
 
     user.require_permission(perm::REGISTER_SESSIONS_VIEW)?;
     shift_totals::check(&body)?;
     let mut shifts = Vec::with_capacity(body.session_keys.len());
     for key in &body.session_keys {
-        let session = sessions::repository::sessions::find_session_by_key(&state.db, key)
-            .await?
-            .ok_or_else(|| {
-                crate::core::error::AppError::not_found_with_code(
-                    "Register session not found",
-                    codes::SESSION_NOT_FOUND,
-                )
-            })?;
+        let session = sessions::service::find_session(&state.db, key).await?;
         shifts.push(ShiftFigures {
             status: session.status,
             cash_sales_cents: session.total_cash_sales_cents,

@@ -1,6 +1,7 @@
 //! One part found in stock for a job, and the planning of a job's parts together.
 
 use crate::clients::db::Db;
+use crate::clients::uow::Unit;
 use crate::core::error::{AppError, AppResult};
 use crate::domain::inventory::{BatchAllocation, StockMovementType};
 use crate::modules::inventory::model::ProductSerialDocument;
@@ -197,15 +198,16 @@ pub(crate) async fn plan_job_parts(
 /// Takes planned parts out of stock: one movement per batch, tagged with `movement_type` and
 /// `reference`, and a serialized unit marked sold against that same reference.
 pub(crate) async fn take_job_parts(
-    db: &Db,
-    parts: Vec<PlannedPart>,
+    unit: impl Into<Unit<'_>>,
+    parts: &[PlannedPart],
     movement_type: StockMovementType,
     reference: &str,
     note: &str,
 ) -> AppResult<()> {
+    let mut unit = unit.into();
     for part in parts {
         stock_batch::move_allocations(
-            db,
+            &mut unit,
             &part.product_key,
             &part.allocations,
             -1,
@@ -214,14 +216,14 @@ pub(crate) async fn take_job_parts(
             note,
         )
         .await?;
-        if let Some(serial) = part.serial {
+        if let Some(serial) = &part.serial {
             let serial_id = serial.id.ok_or_else(|| {
                 AppError::internal(format!(
                     "serial {} of {} has no stored id",
                     serial.serial_number, part.product_name
                 ))
             })?;
-            product_serial::mark_serial_sold(db, serial_id, reference).await?;
+            product_serial::mark_serial_sold(&mut unit, serial_id, reference).await?;
         }
     }
     Ok(())

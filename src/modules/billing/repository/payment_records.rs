@@ -15,26 +15,6 @@ use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{DateTime as BsonDateTime, doc};
 use sqlx::Row;
 
-/// Used by `service::sale::cancel_invoice`'s guard (D8): cancellation is
-/// blocked once more than the original sale-time payment(s) exist.
-pub(crate) async fn count_payments_for_invoice(db: &Db, invoice_key: &str) -> AppResult<u64> {
-    match db {
-        Db::Mongo(db) => Ok(payments(db)
-            .count_documents(doc! { "invoice_key": invoice_key })
-            .await?),
-        Db::Sqlite(pool) => {
-            let row = sqlx::query(
-                "SELECT COUNT(*) as cnt FROM payments WHERE invoice_key = ? AND deleted_at IS NULL",
-            )
-            .bind(invoice_key)
-            .fetch_one(pool)
-            .await?;
-            let cnt: i64 = row.get("cnt");
-            Ok(cnt as u64)
-        }
-    }
-}
-
 /// Looks up a single payment by its unique model key (`pay_...`) — used by
 /// `service::credit_notes::void_credit_note` to read back the original
 /// amount/method of a refund leg it's about to reverse.
@@ -153,8 +133,9 @@ fn shop_day_start(since: &str) -> AppResult<chrono::DateTime<chrono::Utc>> {
 }
 
 /// What customers paid, by method, from the start of shop day `since` (`YYYY-MM-DD`) on, as
-/// `(method, received, refunded)`. A refund is a negative payment row; payments on voided invoices
-/// and deleted payments are left out, like the shift totals.
+/// `(method, received, refunded)`. A refund is a negative payment row; deleted payments are left out.
+/// What a void hands back is a refund on the day of the void. A bill voided before voids wrote that
+/// row has only the sale's money, which nobody kept, so it is left out.
 ///
 /// shortcut: the Mongo side sums in memory over the payments of the range; a shop's payments fit,
 /// upgrade to a `$group` pipeline when a shop passes hundreds of thousands.
@@ -179,32 +160,48 @@ pub(crate) async fn payment_totals_by_method(
     };
     match db {
         Db::Mongo(db) => {
-            let voided: std::collections::HashSet<String> = {
-                let mut cursor = invoices(db)
-                    .find(
-                        doc! { "$or": [{ "status": "voided" }, { "voided_at": { "$ne": null } }] },
-                    )
-                    .await?;
-                let mut keys = std::collections::HashSet::new();
-                while let Some(invoice) = cursor.try_next().await? {
-                    keys.insert(invoice.key);
-                }
-                keys
-            };
+            let voided: Vec<String> = invoices(db)
+                .find(doc! { "$or": [{ "status": "voided" }, { "voided_at": { "$ne": null } }] })
+                .await?
+                .map_ok(|invoice| invoice.key)
+                .try_collect()
+                .await?;
+            // A bill with a return cannot be voided, so money back on a voided bill is the void's.
+            let handed_back: std::collections::HashSet<Option<String>> = payments(db)
+                .find(doc! {
+                    "invoice_key": { "$in": &voided },
+                    "amount_cents": { "$lt": 0 },
+                    "deleted_at": null,
+                })
+                .await?
+                .map_ok(|payment| payment.invoice_key)
+                .try_collect()
+                .await?;
+            let left_out: std::collections::HashSet<Option<String>> = voided
+                .into_iter()
+                .map(Some)
+                .filter(|key| !handed_back.contains(key))
+                .collect();
             let mut cursor = payments(db)
                 .find(doc! { "deleted_at": null, "recorded_at": { "$gte": BsonDateTime::from_chrono(from) } })
                 .await?;
             while let Some(p) = cursor.try_next().await? {
-                if !voided.contains(&p.invoice_key) {
+                if !left_out.contains(&p.invoice_key) {
                     add(p.payment_method, p.amount_cents);
                 }
             }
         }
         Db::Sqlite(pool) => {
             let rows = sqlx::query(
-                "SELECT payment_method, amount_cents FROM payments
-                 WHERE deleted_at IS NULL AND recorded_at >= ?
-                   AND invoice_key NOT IN (SELECT key FROM invoices WHERE status = 'voided' OR voided_at IS NOT NULL)",
+                // A bill with a return cannot be voided, so money back on a voided bill is the void's.
+                "SELECT p.payment_method, p.amount_cents FROM payments p
+                 WHERE p.deleted_at IS NULL AND p.recorded_at >= ?
+                   AND NOT EXISTS (
+                        SELECT 1 FROM invoices i
+                        WHERE i.key = p.invoice_key AND (i.status = 'voided' OR i.voided_at IS NOT NULL)
+                          AND NOT EXISTS (
+                               SELECT 1 FROM payments b WHERE b.invoice_key = i.key
+                                 AND b.amount_cents < 0 AND b.deleted_at IS NULL))",
             )
             .bind(from.to_rfc3339())
             .fetch_all(pool)
@@ -239,7 +236,10 @@ pub(crate) async fn applied_by_advance(
             while let Some(payment) = cursor.try_next().await? {
                 rows.push(payment);
             }
-            let invoice_keys: Vec<&str> = rows.iter().map(|p| p.invoice_key.as_str()).collect();
+            let invoice_keys: Vec<&str> = rows
+                .iter()
+                .filter_map(|p| p.invoice_key.as_deref())
+                .collect();
             let mut voided = std::collections::HashSet::new();
             let mut cursor = invoices(db)
                 .find(doc! {
@@ -250,10 +250,11 @@ pub(crate) async fn applied_by_advance(
             while let Some(invoice) = cursor.try_next().await? {
                 voided.insert(invoice.key);
             }
-            for payment in rows
-                .into_iter()
-                .filter(|p| !voided.contains(&p.invoice_key))
-            {
+            for payment in rows.into_iter().filter(|p| {
+                p.invoice_key
+                    .as_ref()
+                    .is_none_or(|key| !voided.contains(key))
+            }) {
                 let key = payment
                     .advance_key
                     .expect("the query matched on advance_key");
@@ -295,7 +296,10 @@ pub(crate) async fn payments_applying_advance(
                 .await?
                 .try_collect()
                 .await?;
-            let invoice_keys: Vec<&str> = rows.iter().map(|p| p.invoice_key.as_str()).collect();
+            let invoice_keys: Vec<&str> = rows
+                .iter()
+                .filter_map(|p| p.invoice_key.as_deref())
+                .collect();
             let mut voided = std::collections::HashSet::new();
             let mut cursor = invoices(db)
                 .find(doc! {
@@ -308,7 +312,11 @@ pub(crate) async fn payments_applying_advance(
             }
             Ok(rows
                 .into_iter()
-                .filter(|p| !voided.contains(&p.invoice_key))
+                .filter(|p| {
+                    p.invoice_key
+                        .as_ref()
+                        .is_none_or(|key| !voided.contains(key))
+                })
                 .collect())
         }
         Db::Sqlite(pool) => {

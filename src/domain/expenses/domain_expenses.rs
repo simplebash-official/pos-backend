@@ -15,6 +15,9 @@ pub struct CreateExpensePaymentRequest {
     pub paid_on: String,
     pub reference_no: Option<String>,
     pub note: Option<String>,
+    /// Set to pay a rent or bill whose month another payment already covers.
+    #[serde(default)]
+    pub confirm_duplicate: bool,
 }
 
 /// Body for `PUT /expenses/{key}`: the whole of what an expense says, so a field left out is
@@ -35,6 +38,9 @@ pub struct UpdateExpenseRequest {
     pub due_date: Option<String>,
     pub reference_no: Option<String>,
     pub note: Option<String>,
+    /// Set to move a rent or bill to a month another payment already covers.
+    #[serde(default)]
+    pub confirm_duplicate: bool,
 }
 
 /// Body for `PUT /expenses/{key}/payments/{paymentKey}`: the whole of what a payment says.
@@ -89,6 +95,9 @@ pub struct CreateExpenseRequest {
     /// much of it each.
     #[serde(default)]
     pub settlements: Vec<crate::domain::purchase_receipts::ReceiptSettlementRequest>,
+    /// Set to record a rent or bill cost for a month that is already paid.
+    #[serde(default)]
+    pub confirm_duplicate: bool,
 }
 
 /// A ledger expense with its payments.

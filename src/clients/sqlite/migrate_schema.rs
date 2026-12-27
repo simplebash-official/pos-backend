@@ -1,5 +1,6 @@
 use super::clients_sqlite::derive_username;
 use super::clients_sqlite::migrate_cash_movements;
+use super::clients_sqlite::migrate_payments_without_invoice;
 use super::clients_sqlite::migrate_to_stock_batches;
 use super::clients_sqlite::table_columns;
 
@@ -384,6 +385,17 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     if !shop_profile_cols.is_empty()
         && !shop_profile_cols
             .iter()
+            .any(|n| n == "print_outstanding_bills")
+    {
+        tracing::info!("Migrating 'shop_profiles' table: adding 'print_outstanding_bills' column");
+        pool.execute(
+            "ALTER TABLE shop_profiles ADD COLUMN print_outstanding_bills INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
+    }
+    if !shop_profile_cols.is_empty()
+        && !shop_profile_cols
+            .iter()
             .any(|n| n == "job_receipt_terms_text")
     {
         tracing::info!("Migrating 'shop_profiles' table: adding 'job_receipt_terms_text' column");
@@ -532,6 +544,10 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
                 "has_out_of_stock_items",
                 "ALTER TABLE quotations ADD COLUMN has_out_of_stock_items INTEGER NOT NULL DEFAULT 0",
             ),
+            (
+                "reopened_count",
+                "ALTER TABLE quotations ADD COLUMN reopened_count INTEGER NOT NULL DEFAULT 0",
+            ),
         ] {
             if !quotation_cols.iter().any(|(_, name)| name == column) {
                 tracing::info!("Migrating 'quotations' table: adding '{column}' column");
@@ -542,6 +558,7 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 
     migrate_to_stock_batches(pool).await?;
     migrate_cash_movements(pool).await?;
+    migrate_payments_without_invoice(pool).await?;
     // Reversals and manager overrides arrived after typed movements did.
     let movement_columns = table_columns(pool, "cash_movements").await?;
     if !movement_columns.is_empty() {
@@ -581,6 +598,8 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     }
     migrate_drawer_state_to_users(pool).await?;
     migrate_drawer_state_sync_columns(pool).await?;
+    // First-time setup used to store a key here that nothing ever read.
+    pool.execute("DROP TABLE IF EXISTS api_keys").await?;
 
     Ok(())
 }

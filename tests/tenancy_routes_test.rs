@@ -247,7 +247,7 @@ async fn seed_tenant_a(app: &common::TestApp, token: &str) -> Seed {
         Some(json!({
             "staff": { "cashierName": format!("CashierA-{uniq}") },
             "items": [{ "productKey": product_key, "sellingPriceCents": 2000, "quantity": 1, "discountCents": 0, "sourceType": "retail" }],
-            "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 2000 },
+            "payment": { "paymentMethod": "card", "advances": [], "isCredit": false, "amountReceivedCents": 2000 },
             "shopProfileSnapshot": { "tradingName": format!("ShopA-{uniq}") },
         })),
     )
@@ -455,9 +455,9 @@ async fn cross_tenant_mutations_fail_with_404_and_leave_data_intact() {
         ),
         ("DELETE", product.clone(), None),
         (
-            "PATCH",
+            "PUT",
             format!("/api/customers/{}", seed.customer_id),
-            Some(json!({ "name": "HACKED" })),
+            Some(json!({ "name": "HACKED", "primaryPhone": "0770000000" })),
         ),
         (
             "DELETE",
@@ -610,19 +610,9 @@ async fn aggregates_and_cached_reports_are_tenant_scoped() {
     // (route, JSON pointer to a counter, tenant A's expected value)
     let checks = [
         ("/api/inventory/stats", "/data/totalItems", 1),
-        (
-            "/api/inventory/overview?page=1&limit=10",
-            "/data/metrics/totalItems",
-            1,
-        ),
         ("/api/billing/invoices/stats", "/data/todayInvoiceCount", 1),
         ("/api/billing/invoices/stats", "/data/todaySalesCents", 2000),
         ("/api/customers/stats", "/data/totalCustomers", 1),
-        (
-            "/api/reports/dashboard?preset=all_time",
-            "/data/totalRevenueCents",
-            2000,
-        ),
         (
             "/api/reports/engine/feed?section=overview&preset=all_time",
             "/data/overview/summary/current/totalRevenueCents",

@@ -4,34 +4,85 @@ use crate::domain::settings::{
     DesignOption, DesignOptionType, DocumentDesignFamily, DocumentKindSettings,
 };
 use crate::modules::documents::kinds;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 /// Ends every stored cache key. Raise it when the same data must draw a different PDF (`r2`:
 /// printed times in the shop's time zone), so the next print renders afresh while every file
 /// printed before stays as the original.
-pub(crate) const RENDER_REVISION: &str = "--r3";
+const RENDER_REVISION: &str = "--r3";
+
+/// Comes before the digest of the printed data in a cache key.
+const DATA_MARK: &str = "--data-";
+
+/// The hexadecimal digits of a data digest: the first 8 bytes of a SHA-256.
+const DATA_DIGEST_LEN: usize = 16;
+
+/// Whether what a document says can change after it was first printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PrintData {
+    /// The print variant alone settles what is printed, so its stored PDF is always right.
+    Fixed,
+    /// The figures move on (a bill is paid, returned or voided), so a stored PDF is only served
+    /// while the data is exactly what it was drawn from.
+    Live,
+}
 
 /// The `generated_documents` cache key for a print: the variant's own key for the built-in
 /// default design; any other template gets its own key (per design *version*, because the name
 /// is immutable), so a design is never served from another's cache. A design with options also
 /// carries a digest of the option values, so changing a setting renders afresh instead of serving
-/// the PDF cached under the old values.
-pub(crate) fn cache_key(legacy_key: &str, resolved: &ResolvedTemplate) -> String {
-    let design = if resolved.is_default {
+/// the PDF cached under the old values. [`PrintData::Live`] adds a digest of `data`.
+pub(crate) fn cache_key(
+    legacy_key: &str,
+    resolved: &ResolvedTemplate,
+    print_data: PrintData,
+    data: &Value,
+) -> String {
+    let mut key = if resolved.is_default {
         legacy_key.to_string()
     } else if resolved.option_values.is_empty() {
         format!("{legacy_key}--{}", resolved.info.name)
     } else {
-        use sha2::{Digest, Sha256};
-        let digest = Sha256::digest(
-            serde_json::Value::Object(resolved.option_values.clone())
-                .to_string()
-                .as_bytes(),
-        );
-        let short: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-        format!("{legacy_key}--{}--{short}", resolved.info.name)
+        let options = digest(&Value::Object(resolved.option_values.clone()), 8);
+        format!("{legacy_key}--{}--{options}", resolved.info.name)
     };
-    format!("{design}{RENDER_REVISION}")
+    if print_data == PrintData::Live {
+        key.push_str(DATA_MARK);
+        key.push_str(&digest(data, DATA_DIGEST_LEN));
+    }
+    key + RENDER_REVISION
+}
+
+/// The first `hex_digits` hexadecimal digits of the SHA-256 of `value` as JSON.
+fn digest(value: &Value, hex_digits: usize) -> String {
+    Sha256::digest(value.to_string().as_bytes())
+        .iter()
+        .take(hex_digits / 2)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The part of a stored cache key that names the design: without the render revision and the
+/// digest of the printed data, neither of which every older key has.
+pub(crate) fn design_key(cache_key: &str) -> &str {
+    let unrevised = match cache_key.rsplit_once("--r") {
+        Some((key, revision))
+            if !revision.is_empty() && revision.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            key
+        }
+        _ => cache_key,
+    };
+    match unrevised.rsplit_once(DATA_MARK) {
+        Some((key, digest))
+            if digest.len() == DATA_DIGEST_LEN && digest.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            key
+        }
+        _ => unrevised,
+    }
 }
 
 /// The kind's built-in default template.

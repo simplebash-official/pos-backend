@@ -178,6 +178,7 @@ async fn sqlite_search_filters_the_contact_lists() {
 #[tokio::test]
 async fn sqlite_search_filters_the_sales_documents() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
 
     let mut customers = Vec::new();
@@ -288,6 +289,7 @@ async fn customer_order(ctx: &SqliteTestContext, token: &str, query: &str) -> Ve
 #[tokio::test]
 async fn sqlite_sorts_customers_by_every_offered_field() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let mut keys = Vec::new();
     for (name, phone) in [

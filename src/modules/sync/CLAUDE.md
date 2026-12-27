@@ -6,8 +6,7 @@ Loaded automatically when working under `src/modules/sync/`. Two generations liv
   Desktop side: `outbox`, `apply`, `state`, `routes_local` (driven by the desktop shell's
   agent, `pos-desktop/src-tauri/src/sync/`). Cloud side: `push`, `pull`, `snapshot`,
   `cloud_capture`, `cloud_store`, `routes_v2`. Realtime notifications: `live`.
-- **Legacy `/sync/changes` + `/sync/status`** (`routes`, `service`, `cursor`): the old
-  per-resource cursor feed, kept for compatibility; see the rules further down.
+- **`/sync/status`** (`routes`): the server time and the shop's two setup flags.
 
 ## Sync v2: how a change travels (and must stay fast)
 
@@ -67,47 +66,34 @@ Rules that keep it correct:
   Polling remains the safety net (desktop timer 60 s while both streams are up, 15 s otherwise).
   nginx must not buffer `/api/sync/events` (see `pos-compose` `nginx/conf.d/default.conf`).
 
-## Legacy `/sync/changes` feed
+## What a synced record looks like
 
-**The one rule that matters: `/sync/changes` items must be byte-identical to what the REST read
-endpoints return.** The client merges the delta feed and the REST snapshot feed into the *same*
-local table, so a row that arrives one way must be indistinguishable from the same row arriving
-the other way. Serializing the raw Mongo `Document` breaks this — it produces snake_case fields,
-`{"$oid"}`/`{"$date"}` wrappers, and omits everything the service layer resolves at read time
-(a product's `category`/`subcategory` names; a category's `subcategories`, which live in their own
-collection). Each module therefore exposes a `pub(crate) hydrate_sync_documents` that deserializes
-into its `*Document` model and runs the existing `into_*` conversion; `sync::service::hydrate`
-dispatches to them. `tests/sync_test.rs::sync_changes_items_match_the_rest_dto_shape` is the guard.
+**A payload must be byte-identical to what the REST read endpoints return**, because a device keeps
+both in one table. Serializing the raw Mongo `Document` breaks this: it gives snake_case fields and
+`{"$oid"}`/`{"$date"}` wrappers, and leaves out what the service layer resolves at read time (a
+product's `category`/`subcategory` names; a category's `subcategories`). Each module therefore
+exposes a `pub(crate) hydrate_sync_documents` that reads into its `*Document` model and runs the
+existing `into_*` conversion; `sync::service::hydrate` dispatches to them. Guards:
+`tests/sync_test.rs::synced_*_match_the_rest_dto_shape`. The old `GET /sync/changes` feed is gone;
+devices use `pull`/`snapshot`, and `/sync/status` returns the server time and the two setup flags.
 
-- **Cursors** (`modules::sync::cursor`) are URL-safe unpadded base64 of `millis|key`. URL-safe is
-  not cosmetic: cursors travel in a query string, and standard base64's `+` is decoded as a space
-  by every form-urlencoded parser, which silently corrupts roughly half of all cursors. Standard
-  base64 is still accepted on decode so cursors minted before the switch keep working. Anything
-  older than `TOMBSTONE_RETENTION_DAYS` is rejected with `CURSOR_INVALID`, since a delta from
-  before the retention window would miss deletions.
-- **Paging is oldest-first** (`updated_at`, then `key`), which is what makes the cursor resumable.
-  It also means `next_cursor` after a one-row read is the *oldest* row, not the newest — so
-  `/sync/status` exposes the newest cursor per resource separately. A client adopts that after
-  taking a snapshot; deriving one from `/sync/changes` would replay the whole collection.
-- **Soft delete only.** A hard-deleted row cannot appear in a delta, so the client would never
-  learn it was removed and would resurrect it on the next push. Cursored reads deliberately
-  include tombstoned rows (they become the `deleted` key list); cursorless snapshot reads exclude
-  them, since the client has nothing to delete yet.
+- **Soft delete only.** A hard-deleted row cannot travel as a deletion, so a device would never
+  learn it was removed and would bring it back on its next push. The snapshot leaves deleted rows
+  out, since a new device has nothing to delete.
 - **Append-only / Lifecycle resources are exempt from `deleted_at`.** `stock_movements`, `invoices`,
   `payments`, and `quotations` have no delete route at all — a cancelled invoice or quotation flips `status`, it is never removed
   — so their documents never populate `deleted_at` by design, not by oversight. Quotations follow `Lifecycle` merge
   (order 135, immutable body, monotonic status active -> cancelled). This isn't a gap in
-  the rule above: the snapshot/delta filters already treat a permanently-absent field as "not
-  deleted," so these collections simply never produce a `deleted` entry. Don't add a tombstone path
+  the rule above: the snapshot filter already treats a permanently-absent field as "not
+  deleted," so these collections simply never produce a deletion. Don't add a tombstone path
   for a resource in this category; add it to `SYNC_RESOURCES` with `ResourceSpec::lifecycle` and its `hydrate` arm the way `invoices`/
   `quotations` were.
 - **`subcategories` is not a syncable resource.** It is folded into each `categories` item, because
   that is how the client's `Category` type is shaped.
-- **Indexes are ensured at startup** (`clients::indexes`). `(updated_at, key)` per syncable
-  collection is the exact sort the cursor scan uses — without it every sync call is a collection
-  scan, and MongoDB aborts an unindexed in-memory sort past 32 MB, so sync starts failing outright
-  as a shop's history grows. The unique `(key, user_id)` on `idempotency_keys` is what makes the
-  duplicate-insert branch in `core::middleware::idempotency` reachable at all; without it
+- **Indexes are ensured at startup** (`clients::indexes`). `(updated_at, key)` per synced
+  collection is what `cloud_capture` reads by when it catches up on writes it missed; without it
+  that is a scan of the whole collection. The unique `(key, user_id)` on `idempotency_keys` is what
+  makes the duplicate-insert branch in `core::middleware::idempotency` reachable at all; without it
   `insert_one` always succeeds and the replay guard silently does nothing.
 - **`Idempotency-Key`** is handled globally by `core::middleware::idempotency`. `/api/auth/*` is exempt from capture (`is_idempotency_exempt`): a login response body *is* the issued JWT, so storing it would leave bearer tokens in plaintext in `idempotency_keys.response_body` for anyone replaying the key to read back. A present-but-unverifiable Bearer token is rejected with 401 rather than falling back to the device or `"anonymous"` bucket, so a forged token can't land in a bucket it has no claim to. A concurrent retry
   gets `409 IDEMPOTENCY_IN_PROGRESS` with `Retry-After` — the client treats that as transient, not

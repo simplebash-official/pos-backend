@@ -73,6 +73,7 @@ async fn expenses(ctx: &SqliteTestContext, token: &str) -> Vec<Value> {
 #[tokio::test]
 async fn a_drawer_cost_is_one_movement_and_profit_counts_it_once() {
     let ctx = shop().await;
+    common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let drawer = json!({ "paidFrom": "drawer", "terminalId": "till-1" });
 
@@ -113,6 +114,7 @@ async fn a_drawer_cost_is_one_movement_and_profit_counts_it_once() {
 #[tokio::test]
 async fn a_ledger_cost_is_an_expense_and_an_already_paid_one_writes_nothing() {
     let ctx = shop().await;
+    common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
 
     for paid_from in ["cash", "bank", "card", "online", "unpaid"] {
@@ -168,6 +170,7 @@ async fn staff_cannot_overdraw_the_drawer_or_enter_an_expense_and_nothing_is_sol
 #[tokio::test]
 async fn a_charge_cannot_be_given_in_exchange() {
     let ctx = shop().await;
+    common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let (status, sale) = sell(&ctx, &token, "cash", json!({ "paidFrom": "already_paid" })).await;
     assert_eq!(status, StatusCode::OK, "{sale}");

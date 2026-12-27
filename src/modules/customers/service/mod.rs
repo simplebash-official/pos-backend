@@ -16,4 +16,3 @@ pub use customers_service::get_customer_tags;
 pub(crate) use customers_service::hydrate_sync_documents;
 pub use customers_service::list_customers;
 pub use customers_service::replace_customer;
-pub use customers_service::update_customer;

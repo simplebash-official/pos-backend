@@ -4,3 +4,4 @@ mod credit;
 mod helpers;
 mod migration;
 mod payment;
+mod product_intake;

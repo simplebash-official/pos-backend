@@ -9,7 +9,7 @@ use crate::domain::incomes::{
 };
 use crate::modules::incomes::service;
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -39,30 +39,6 @@ pub(super) async fn create_income(
         StatusCode::CREATED,
         Json(ApiResponse::success(income, "Income recorded successfully")),
     ))
-}
-
-#[utoipa::path(
-    get,
-    path = "/{key}",
-    params(("key" = String, Path, description = "Income key")),
-    responses(
-        (status = 200, description = "The income", body = ApiResponse<IncomeRow>),
-        (status = 404, description = "Income not found", body = ErrorResponse)
-    ),
-    security(("bearerAuth" = [])),
-    tag = "Income"
-)]
-pub(super) async fn get_income(
-    State(state): State<AppState>,
-    current_user: CurrentUser,
-    Path(key): Path<String>,
-) -> AppResult<Json<ApiResponse<IncomeRow>>> {
-    current_user.require_permission(perm::INCOME_VIEW)?;
-    let income = service::get_income(&state.db, &key).await?;
-    Ok(Json(ApiResponse::success(
-        income,
-        "Income retrieved successfully",
-    )))
 }
 
 #[utoipa::path(
@@ -111,7 +87,6 @@ pub fn router() -> OpenApiRouter<AppState> {
         // Reads
         .routes(routes!(list_incomes))
         .routes(routes!(get_income_stats))
-        .routes(routes!(get_income))
         // Writes
         .routes(routes!(create_income))
 }

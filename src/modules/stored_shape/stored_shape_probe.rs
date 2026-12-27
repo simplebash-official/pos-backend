@@ -172,6 +172,7 @@ const BACKFILLABLE: &[(&str, &[&str])] = &[
             "created_at",
             "discount_cents",
             "has_out_of_stock_items",
+            "reopened_count",
             "updated_at",
             "version",
         ],
@@ -226,6 +227,7 @@ const BACKFILLABLE: &[(&str, &[&str])] = &[
             "legal_name",
             "logo_base64",
             "primary_phone",
+            "print_outstanding_bills",
             "job_receipt_terms_text",
             "receipt_footer_text",
             "secondary_phone",
@@ -307,6 +309,7 @@ fn backfill_value(field: &str, object: &Document) -> Option<Bson> {
         | "is_serialized"
         | "is_service"
         | "no_receipt"
+        | "print_outstanding_bills"
         | "recorded_late" => Bson::Boolean(false),
         "account_name"
         | "account_number"
@@ -352,7 +355,8 @@ fn backfill_value(field: &str, object: &Document) -> Option<Bson> {
         | "total_owner_withdrawals_cents"
         | "total_pay_in_cents"
         | "total_pay_out_cents"
-        | "total_purchases_cents" => Bson::Int64(0),
+        | "total_purchases_cents"
+        | "reopened_count" => Bson::Int64(0),
         _ => return None,
     };
     Some(value)

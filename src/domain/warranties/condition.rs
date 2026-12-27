@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-/// Starter fallbacks provided when a shop has no conditions in its database yet.
+/// The conditions every shop starts with. A shop hides one by removing it.
 pub const DEFAULT_CONDITIONS: &[&str] = &[
     "Physical damage / cracks",
     "Liquid damage",

@@ -1,13 +1,13 @@
 use super::super::dates::{parse_date_range_tz, report_tz};
 use crate::clients::db::Db;
 use crate::core::error::AppResult;
-use crate::core::utils::shop_local;
+use crate::core::utils::{money, shop_local};
 use crate::domain::reports::{
-    AnalyticsKpiDeltas, AnalyticsKpis, AnalyticsRangeQuery, Granularity, ReceivablesAgingQuery,
+    AnalyticsKpiDeltas, AnalyticsKpis, AnalyticsRangeQuery, ReceivablesAgingQuery,
     SalesByCategoryQuery, TopCustomersQuery, TopProductsQuery,
 };
 use crate::modules::reports::service;
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde_json::{Value, json};
 
 fn delta_kpi(label: &str, value: String, delta_bps: Option<i64>) -> Value {
@@ -65,31 +65,6 @@ fn kpi_cards(cur: &AnalyticsKpis, deltas: Option<&AnalyticsKpiDeltas>) -> Vec<Va
     ]
 }
 
-fn granularity_from(
-    q: &AnalyticsRangeQuery,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
-) -> Granularity {
-    match q.granularity.as_deref().map(str::to_lowercase).as_deref() {
-        Some("day") => Granularity::Day,
-        Some("week") => Granularity::Week,
-        Some("month") => Granularity::Month,
-        Some("year") => Granularity::Year,
-        _ => {
-            let days = (end - start).num_days();
-            if days <= 31 {
-                Granularity::Day
-            } else if days <= 366 {
-                Granularity::Week
-            } else if days <= 1096 {
-                Granularity::Month
-            } else {
-                Granularity::Year
-            }
-        }
-    }
-}
-
 fn range_query(q: &AnalyticsRangeQuery) -> AnalyticsRangeQuery {
     AnalyticsRangeQuery {
         preset: q.preset.clone(),
@@ -109,7 +84,7 @@ pub(crate) async fn build_analytics_report_data(
         query.from.as_deref(),
         query.to.as_deref(),
     )?;
-    let gran = granularity_from(&query, start, end);
+    let gran = service::analytics::resolve_granularity(query.granularity.as_deref(), start, end)?;
     let tz = report_tz();
     let start_local = start.with_timezone(&tz);
     // `end` is exclusive — show the last included day.
@@ -195,6 +170,7 @@ pub(crate) async fn build_analytics_report_data(
             { "label": "Card", "amountCents": payments.breakdown.card_cents },
             { "label": "Online", "amountCents": payments.breakdown.online_cents },
             { "label": "Credit", "amountCents": payments.breakdown.credit_cents },
+            { "label": "Advance", "amountCents": payments.breakdown.advance_cents },
         ],
         "salesByCategory": by_category.rows.iter().take(12).map(|r| json!({
             "name": r.category_name,
@@ -248,24 +224,6 @@ pub(crate) async fn build_analytics_report_data(
             })).collect::<Vec<_>>(),
         },
     }))
-}
-
-/// `12345` -> `"Rs. 123.45"`, `-500000` -> `"-Rs. 5,000.00"`.
-pub(super) fn money(cents: i64) -> String {
-    let neg = cents < 0;
-    let abs = cents.unsigned_abs();
-    let rupees = abs / 100;
-    let paisa = abs % 100;
-    // Group the integer part with thousands separators.
-    let digits = rupees.to_string();
-    let mut grouped = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(ch);
-    }
-    format!("{}Rs. {}.{:02}", if neg { "-" } else { "" }, grouped, paisa)
 }
 
 /// bps -> `"12.3%"`.

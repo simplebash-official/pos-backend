@@ -1,9 +1,9 @@
 use crate::clients::db::Db;
 use crate::core::calculations::share_basis_points;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{shop_day, shop_midnight};
+use crate::core::utils::{parse_day, shop_midnight, shop_today};
 use crate::domain::accounts::AccountKind;
-use crate::domain::cash_categories::{ReportGroup, category_key};
+use crate::domain::cash_categories::ReportGroup;
 use crate::domain::expenses::PaidFrom;
 use crate::domain::finance_reports::{
     AccountCashFlow, CashFlowLine, CashFlowResponse, CategoryBreakdown, CategoryTotal, ChartSeries,
@@ -13,16 +13,12 @@ use crate::domain::finance_reports::{
 use crate::domain::incomes::ReceivedInto;
 use crate::domain::purchase_receipts::ReceiptListQuery;
 use crate::domain::sessions::CashMovementType;
+use crate::modules::cash_categories::service::BankTransferKeys;
 use crate::modules::{
     advances, balances, billing, cash_categories, expenses, incomes, purchases, reports, sessions,
 };
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate};
 use std::collections::{BTreeMap, HashMap};
-
-/// The cash drop that takes cash to the bank, and the add-cash that brings it back (see the accounts).
-const BANK_DEPOSIT: &str = "To bank deposit";
-
-const BANK_WITHDRAWAL: &str = "Bank withdrawal to drawer";
 
 /// A cumulative figure between two days: what it was from `from` on, less what it was from the day after `to` on.
 async fn between<T, F, Fut>(from: &str, after_to: &str, read: F) -> AppResult<(T, T)>
@@ -116,16 +112,10 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
     };
 
     // The drawer's own movements, and the bank deposits among them.
-    let deposit = cash_categories::service::keys_including_merged(
-        db,
-        &category_key(CashMovementType::CashDrop, BANK_DEPOSIT),
-    )
-    .await?;
-    let withdrawal = cash_categories::service::keys_including_merged(
-        db,
-        &category_key(CashMovementType::AddCash, BANK_WITHDRAWAL),
-    )
-    .await?;
+    let BankTransferKeys {
+        deposit,
+        withdrawal,
+    } = cash_categories::service::bank_transfer_keys(db).await?;
     let (mut cash_added, mut paid_out, mut owner, mut to_bank_or_safe) = (0, 0, 0, 0);
     let (mut deposited, mut withdrawn) = (0, 0);
     for m in sessions::service::movements_between(db, &from_day, &day(end)).await? {
@@ -147,12 +137,13 @@ pub async fn cash_flow(db: &Db, from: &str, to: &str) -> AppResult<CashFlowRespo
         }
     }
 
-    let advance_flows = advances::service::flows_between(
-        db,
-        shop_midnight(start),
-        Some(shop_midnight(end.succ_opt().expect("checked above"))),
-    )
-    .await?;
+    let period_start = shop_midnight(start);
+    let period_end = shop_midnight(end.succ_opt().expect("checked above"));
+    // Closing a shift puts cash in the safe without a drawer movement of its own.
+    to_bank_or_safe += sessions::service::safe_drops_between(db, period_start, period_end).await?;
+
+    let advance_flows =
+        advances::service::flows_between(db, period_start, Some(period_end)).await?;
     let advance_in_out = |method: &str| -> (i64, i64) {
         advance_flows
             .iter()
@@ -336,11 +327,6 @@ pub async fn expense_breakdown(
 /// The longest range a report covers, so one request cannot read years of records.
 const MAX_DAYS: i64 = 732;
 
-fn parse_day(label: &str, value: &str) -> AppResult<NaiveDate> {
-    NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
-        .map_err(|_| AppError::validation(format!("Please pick a valid {label}.")))
-}
-
 /// Checks a `from`..`to` range of days and returns it as dates.
 pub(super) fn parse_range(from: &str, to: &str) -> AppResult<(NaiveDate, NaiveDate)> {
     let (start, end) = (parse_day("start date", from)?, parse_day("end date", to)?);
@@ -442,7 +428,7 @@ pub async fn payables(db: &Db) -> AppResult<PayablesResponse> {
     let suppliers_cents = suppliers.iter().map(|s| s.balance_cents).sum::<i64>();
 
     Ok(PayablesResponse {
-        as_of: shop_day(Utc::now()).format("%Y-%m-%d").to_string(),
+        as_of: shop_today().to_string(),
         bills,
         bills_cents,
         overdue_cents,

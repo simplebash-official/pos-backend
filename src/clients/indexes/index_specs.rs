@@ -5,7 +5,7 @@ use mongodb::bson::{Document, doc};
 
 use std::time::Duration;
 
-/// Collections that participate in `GET /sync/changes`.
+/// Collections whose missed writes are found again by `updated_at` (see `modules::sync::cloud_capture`).
 const SYNCED_COLLECTIONS: &[&str] = &[
     "products",
     "categories",

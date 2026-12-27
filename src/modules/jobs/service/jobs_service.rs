@@ -7,7 +7,7 @@
 use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{calculate_pagination, shop_day};
+use crate::core::utils::{calculate_pagination, shop_today};
 use crate::domain::jobs::{
     DEFAULT_PAGE_LIMIT, JobDatePreset, JobFilter, JobKind, JobListItem, JobListQuery,
     JobListResponse, JobStage, JobStats, JobStatsQuery, MAX_PAGE_LIMIT, MAX_WINDOW,
@@ -35,7 +35,7 @@ pub(in crate::modules::jobs) async fn list_jobs(
         ));
     }
     let filter = check_filter(&query)?;
-    let today = shop_day(Utc::now());
+    let today = shop_today();
 
     let (repair_rows, print_rows) = match query.kind {
         Some(JobKind::Repair) => (read_repairs(db, &filter, today, window).await?, empty()),
@@ -72,7 +72,7 @@ pub(in crate::modules::jobs) async fn get_job_stats(
     db: &Db,
     query: JobStatsQuery,
 ) -> AppResult<JobStats> {
-    let today = shop_day(Utc::now());
+    let today = shop_today();
     let mut stats = JobStats {
         today_job_count: 0,
         today_revenue_cents: 0,
@@ -81,7 +81,7 @@ pub(in crate::modules::jobs) async fn get_job_stats(
         ready_job_count: 0,
     };
     if query.kind != Some(JobKind::PrintJob) {
-        let day = repairs::service::get_repair_stats(db).await?;
+        let day = repairs::service::day_stats(db).await?;
         stats.today_job_count += day.today_job_count;
         stats.today_revenue_cents += day.today_revenue_cents;
         stats.open_job_count += day.pending_job_count;
@@ -93,7 +93,7 @@ pub(in crate::modules::jobs) async fn get_job_stats(
             .1;
     }
     if query.kind != Some(JobKind::Repair) {
-        let day = print_jobs::service::get_print_job_stats(db).await?;
+        let day = print_jobs::service::day_stats(db).await?;
         stats.today_job_count += day.today_job_count;
         stats.today_revenue_cents += day.today_revenue_cents;
         stats.open_job_count += day.pending_job_count;

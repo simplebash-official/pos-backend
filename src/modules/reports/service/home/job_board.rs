@@ -7,7 +7,6 @@
 
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::shop_day;
 use crate::domain::print_jobs::{PrintJob, PrintJobListQuery, print_job_title};
 use crate::domain::repairs::{Repair, RepairListQuery};
 use crate::domain::reports::{HomeJobKind, HomeOpenJob, HomeStageBoard, HomeStageCount};
@@ -214,11 +213,6 @@ fn promised_day(ticket: &str, stored: Option<&str>) -> AppResult<Option<NaiveDat
             })
         })
         .transpose()
-}
-
-/// The shop's calendar day right now.
-pub(super) fn shop_today() -> NaiveDate {
-    shop_day(Utc::now())
 }
 
 /// Counts the jobs of `stages` (in that order) and totals them. Jobs in another stage are not

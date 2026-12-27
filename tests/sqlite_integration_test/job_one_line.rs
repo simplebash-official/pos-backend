@@ -66,6 +66,7 @@ async fn warranties(ctx: &SqliteTestContext, token: &str, invoice: &str) -> Valu
 #[tokio::test]
 async fn a_one_line_repair_bills_one_name_with_one_warranty() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let customer = customer(&ctx, &token).await;
     // The fee has no cover of its own and the part has a year: one warranty replaces both.
@@ -186,6 +187,7 @@ async fn a_one_line_repair_bills_one_name_with_one_warranty() {
 #[tokio::test]
 async fn a_one_line_print_job_handed_back_later_gets_one_warranty() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let customer = customer(&ctx, &token).await;
     let line = |description: &str, cents: i64| {

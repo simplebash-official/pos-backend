@@ -3,7 +3,9 @@
 mod customers;
 mod ledger_records;
 mod mock_document_server;
+mod payees;
 mod return_balances;
+mod shifts;
 mod spawn_app;
 mod test_app;
 mod test_config;
@@ -17,7 +19,11 @@ pub use ledger_records::{LEDGER_RESOURCES, create_ledger_records};
 #[allow(unused_imports)]
 pub use mock_document_server::*;
 #[allow(unused_imports)]
+pub use payees::save_vendor;
+#[allow(unused_imports)]
 pub use return_balances::ReturnBalances;
+#[allow(unused_imports)]
+pub use shifts::{open_shift, open_shift_as};
 #[allow(unused_imports)]
 pub use spawn_app::*;
 #[allow(unused_imports)]
@@ -27,4 +33,4 @@ pub use test_config::{mongo_overrides, mongo_uri, set_config_override, test_conf
 #[allow(unused_imports)]
 pub use tokens::*;
 #[allow(unused_imports)]
-pub use versioned::put_versioned;
+pub use versioned::{on_loaded_job, put_versioned};

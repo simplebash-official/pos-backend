@@ -51,7 +51,7 @@ pub(super) async fn receive_advance(
         },
     )
     .await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         advance,
         "Advance recorded successfully",
@@ -179,7 +179,7 @@ pub(super) async fn refund_advance(
         },
     )
     .await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(settlement, "Advance paid back")))
 }
 
@@ -215,7 +215,7 @@ pub(super) async fn forfeit_advance(
         },
     )
     .await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         settlement,
         "Advance kept by the shop",
@@ -255,7 +255,7 @@ pub(super) async fn reverse_advance(
         },
     )
     .await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(settlement, "Advance reversed")))
 }
 

@@ -69,15 +69,9 @@ async fn cash_income_is_received_without_moving_any_account() {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["data"]["receivedInto"], "cash");
     assert_eq!(body["data"]["source"], "ledger");
-    let key = body["data"]["key"]
-        .as_str()
-        .expect("the key is a string")
-        .to_string();
-    let stored = get(&ctx, &token, &format!("/api/incomes/{key}")).await;
-    assert_eq!(stored["receivedInto"], "cash");
-    assert_eq!(stored["itemDescription"], "Test income");
     let listed = get(&ctx, &token, "/api/incomes?source=ledger").await;
     assert_eq!(listed["incomes"][0]["receivedInto"], "cash");
+    assert_eq!(listed["incomes"][0]["itemDescription"], "Test income");
 
     // What it was received for must be said.
     let (status, body) = send_authed(

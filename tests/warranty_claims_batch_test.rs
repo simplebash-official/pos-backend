@@ -97,7 +97,7 @@ fn items(body: &Value) -> Vec<Value> {
         .clone()
 }
 
-/// A user of `role` with `pin`, and a token for them.
+/// A user of `role` with `pin` and an open shift, and a token for them.
 async fn user_with_pin(
     app: &common::TestApp,
     admin: &str,
@@ -129,6 +129,7 @@ async fn user_with_pin(
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    common::open_shift_as(&app.router, &token).await;
     token
 }
 
@@ -252,10 +253,12 @@ fn error_of(result: &Value) -> (u64, String) {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     simplebash_pos_backend::seeds::admin::seed_admin(&app.db_handle, &app.config.seed_admin)
         .await
         .expect("the admin is seeded");
     let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
     let manager = user_with_pin(app, &admin, "mgr", (Role::Manager, "manager"), MANAGER_PIN).await;
     let staff = user_with_pin(app, &admin, "kamal", (Role::Staff, "staff"), STAFF_PIN).await;
 

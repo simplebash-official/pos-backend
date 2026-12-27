@@ -1,6 +1,7 @@
 use crate::clients::db::Db;
 use crate::clients::document_server::DocumentServerClient;
-use crate::core::config::Config;
+use crate::core::config::{Config, TenantMode};
+use crate::core::error::{AppError, AppResult};
 use crate::core::response::ApiResponse;
 use crate::domain::HealthResponse;
 use crate::modules;
@@ -21,6 +22,20 @@ pub struct AppState {
     pub db: Db,
     pub document_server: Arc<DocumentServerClient>,
     pub reports_engine: Arc<modules::reports::engine::AnalyticsEngine>,
+}
+
+impl AppState {
+    /// Refuses a route that exists only on the cloud server.
+    pub(crate) fn require_cloud(&self) -> AppResult<()> {
+        if self.config.tenant_mode == TenantMode::Multi {
+            Ok(())
+        } else {
+            Err(AppError::not_found_with_code(
+                "This is only available on the cloud server",
+                "CLOUD_SYNC_DISABLED",
+            ))
+        }
+    }
 }
 
 #[utoipa::path(get, path = "/health", tag = "health", responses(

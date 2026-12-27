@@ -31,18 +31,18 @@ fn from_row(row: &sqlx::sqlite::SqliteRow) -> AppResult<WarrantyConditionDocumen
     })
 }
 
-/// Active condition templates of the shop, by name.
-pub(crate) async fn list_active(db: &Db) -> AppResult<Vec<WarrantyConditionDocument>> {
+/// Every stored condition template of the shop, removed ones too, by name.
+pub(crate) async fn list_all(db: &Db) -> AppResult<Vec<WarrantyConditionDocument>> {
     match db {
         Db::Mongo(db) => Ok(conditions_collection(db)
-            .find(doc! { "active": true })
+            .find(doc! {})
             .sort(doc! { "name": 1 })
             .await?
             .try_collect()
             .await?),
         Db::Sqlite(pool) => {
             let rows = sqlx::query(
-                "SELECT * FROM warranty_condition_templates WHERE active != 0 ORDER BY name COLLATE NOCASE",
+                "SELECT * FROM warranty_condition_templates ORDER BY name COLLATE NOCASE",
             )
             .fetch_all(pool)
             .await?;

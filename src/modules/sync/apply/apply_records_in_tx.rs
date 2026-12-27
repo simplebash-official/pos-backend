@@ -464,7 +464,13 @@ async fn local_payload(db: &Db, spec: &ResourceSpec, key: &str) -> AppResult<Opt
     Ok(hydrate(db, spec.name, vec![document]).await?.pop())
 }
 
-fn add_scope(spec: &ResourceSpec, rec: &ChangeRecord, scope: &mut DerivedScope) {
+/// Adds what a stored change makes the caller recompute.
+fn add_scope(
+    spec: &ResourceSpec,
+    rec: &ChangeRecord,
+    decision: &Decision,
+    scope: &mut DerivedScope,
+) {
     let text = |field: &str| {
         rec.payload
             .as_ref()
@@ -487,7 +493,11 @@ fn add_scope(spec: &ResourceSpec, rec: &ChangeRecord, scope: &mut DerivedScope) 
         "invoices" => {
             scope.invoice_keys.insert(rec.key.clone());
             scope.customer_keys.extend(text("customerKey"));
-            scope.session_keys.extend(text("sessionKey"));
+            // A shift counts a bill as it was made; paying, returning or voiding it later moves the
+            // shift through its own payment row.
+            if matches!(decision, Decision::Apply) {
+                scope.session_keys.extend(text("sessionKey"));
+            }
         }
         "payments" => {
             scope.invoice_keys.extend(text("invoiceKey"));
@@ -512,6 +522,8 @@ fn add_scope(spec: &ResourceSpec, rec: &ChangeRecord, scope: &mut DerivedScope) 
             } else {
                 scope.drawer_keys.insert("shop".to_string());
                 scope.drawer_keys.extend(text("recordedByUserId"));
+                // Undoing a movement moves the drawer of whoever recorded it, not of who undid it.
+                scope.refresh_drawers |= text("reversesKey").is_some();
             }
         }
         "advances" | "advanceSettlements" => {
@@ -773,7 +785,7 @@ pub(super) async fn apply_records_in_tx(
                     rec.version,
                 )
                 .await?;
-                add_scope(spec, rec, scope);
+                add_scope(spec, rec, &decision, scope);
                 counts.applied += 1;
             }
         }
@@ -894,20 +906,28 @@ async fn extra_shared_session_conflict(
 }
 
 /// A serial claimed by two different invoices is kept as recorded on both
-/// sides; the owner is told (the earlier sale stays the serial's state).
+/// sides; the owner is told (the earlier sale stays the serial's state). A unit that came back on
+/// a credit note between the two sales was rightly sold twice.
 async fn serial_conflict(
     conn: &mut SqliteConnection,
     key: &str,
     incoming: &Map<String, Value>,
 ) -> AppResult<Option<NewConflict>> {
-    let Some(local) =
-        sqlx::query("SELECT serial_number, invoice_key, status FROM product_serials WHERE key = ?")
-            .bind(key)
-            .fetch_optional(&mut *conn)
-            .await?
+    let Some(local) = sqlx::query(
+        "SELECT serial_number, invoice_key, status, credit_note_key \
+         FROM product_serials WHERE key = ?",
+    )
+    .bind(key)
+    .fetch_optional(&mut *conn)
+    .await?
     else {
         return Ok(None);
     };
+    let returned_on = incoming.get("creditNoteKey").and_then(Value::as_str);
+    let local_return: Option<String> = local.get("credit_note_key");
+    if returned_on.is_some() && returned_on != local_return.as_deref() {
+        return Ok(None);
+    }
     let local_invoice: Option<String> = local.get("invoice_key");
     let incoming_invoice = incoming.get("invoiceKey").and_then(Value::as_str);
     match (local_invoice, incoming_invoice) {

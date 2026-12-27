@@ -108,7 +108,10 @@ pub(crate) async fn distinct_supplied_categories(db: &Db) -> AppResult<Vec<Strin
     match db {
         Db::Mongo(db) => {
             let values = suppliers(db)
-                .distinct("supplied_categories", doc! {})
+                .distinct(
+                    "supplied_categories",
+                    doc! { "deleted_at": { "$exists": false } },
+                )
                 .await?;
 
             Ok(values

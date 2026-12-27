@@ -2,18 +2,16 @@ use crate::clients::db::Db;
 use crate::core::constants::prefixes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
-use crate::core::utils::shop_day;
+use crate::core::utils::parse_opening_day;
 use crate::domain::accounts::{
     AccountActivity, AccountKind, AccountSummary, AccountsResponse, SetAccountOpeningRequest,
 };
-use crate::domain::cash_categories::category_key;
 use crate::domain::expenses::PaidFrom;
 use crate::domain::incomes::ReceivedInto;
-use crate::domain::sessions::CashMovementType;
 use crate::modules::accounts::model::AccountOpeningDocument;
 use crate::modules::accounts::repository;
+use crate::modules::cash_categories::service::BankTransferKeys;
 use crate::modules::{advances, billing, cash_categories, expenses, incomes, sessions};
-use chrono::{NaiveDate, Utc};
 use mongodb::bson::DateTime as BsonDateTime;
 
 /// What an account holds: where it started, plus what came in, less what went out.
@@ -60,12 +58,7 @@ pub async fn set_opening(
                 "The drawer is counted from the shifts. Only the bank, card and online accounts start from an opening balance.",
             ));
         }
-        let as_of = NaiveDate::parse_from_str(body.as_of_date.trim(), "%Y-%m-%d")
-            .map_err(|_| AppError::validation("Please pick a valid date."))?;
-        if as_of > shop_day(Utc::now()) {
-            return Err(AppError::validation("The date cannot be in the future."));
-        }
-        let as_of_date = as_of.format("%Y-%m-%d").to_string();
+        let as_of_date = parse_opening_day(&body.as_of_date)?.format("%Y-%m-%d").to_string();
         let key = opening_key(kind);
         let now = BsonDateTime::now();
         match repository::find_by_key(db, &key).await? {
@@ -100,12 +93,6 @@ pub async fn set_opening(
     })
     .await
 }
-
-/// The cash drop that takes cash to the bank.
-const BANK_DEPOSIT: &str = "To bank deposit";
-
-/// The add-cash that brings cash back from the bank.
-const BANK_WITHDRAWAL: &str = "Bank withdrawal to drawer";
 
 fn summary_of(
     kind: AccountKind,
@@ -178,16 +165,10 @@ async fn activity_since(db: &Db, kind: AccountKind, since: &str) -> AppResult<Ac
             }
         }
         AccountKind::Bank => {
-            let deposit = cash_categories::service::keys_including_merged(
-                db,
-                &category_key(CashMovementType::CashDrop, BANK_DEPOSIT),
-            )
-            .await?;
-            let withdrawal = cash_categories::service::keys_including_merged(
-                db,
-                &category_key(CashMovementType::AddCash, BANK_WITHDRAWAL),
-            )
-            .await?;
+            let BankTransferKeys {
+                deposit,
+                withdrawal,
+            } = cash_categories::service::bank_transfer_keys(db).await?;
             let (deposited, withdrawn) =
                 sessions::service::bank_cash_moves(db, since, &deposit, &withdrawal).await?;
             activity.deposits_cents = deposited;

@@ -102,7 +102,6 @@ async fn main() {
             "password_reset_tokens",
             "login_sessions",
             "users",
-            "api_keys",
             "employees",
             "sequence_counters",
             "sequence_blocks",
@@ -172,7 +171,6 @@ async fn main() {
                 summary.inventory.subcategories_created,
                 summary.inventory.products_created
             );
-            println!("🔑 API Key: key={}", summary.api_key.key);
         }
         Err(err) => panic!("❌ Failed to seed database: {err}"),
     }

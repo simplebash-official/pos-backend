@@ -2,11 +2,13 @@ use crate::clients::db::Db;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
+use crate::core::utils::validate_phone;
 use crate::domain::cash_categories::{
     CreatePayeeRequest, Payee, PayeeListQuery, PayeeType, UpdatePayeeRequest, normalize_name,
     payee_key,
 };
 use crate::domain::employees::{EmployeeListQuery, EmployeeStatus};
+use crate::domain::sessions::CashMovementType;
 use crate::domain::suppliers::SupplierListQuery;
 use crate::modules::payees::model::PayeeDocument;
 use crate::modules::payees::repository;
@@ -28,11 +30,13 @@ pub(super) fn clean_name(raw: &str) -> AppResult<String> {
     Ok(name)
 }
 
-/// A blank phone means none.
-pub(super) fn clean_phone(raw: Option<&str>) -> Option<String> {
-    raw.map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
+/// A phone as typed, trimmed; blank means none.
+pub(super) fn clean_phone(raw: Option<&str>) -> AppResult<Option<String>> {
+    let Some(phone) = raw.map(str::trim).filter(|phone| !phone.is_empty()) else {
+        return Ok(None);
+    };
+    validate_phone("Phone", phone)?;
+    Ok(Some(phone.to_string()))
 }
 
 /// Adds a landlord, utility company or other payee on purpose (a manager's job).
@@ -44,7 +48,7 @@ pub async fn create_payee(db: &Db, body: CreatePayeeRequest) -> AppResult<Payee>
             ));
         }
         let name = clean_name(&body.name)?;
-        let phone = clean_phone(body.phone.as_deref());
+        let phone = clean_phone(body.phone.as_deref())?;
         let document = new_document(body.payee_type, name, phone);
         if let Some(existing) = repository::list_all(db)
             .await?
@@ -236,6 +240,75 @@ pub(crate) struct ResolvedPayee {
     pub name: String,
 }
 
+/// Who a payment is recorded as going to; both are absent when nobody was named.
+#[derive(Debug, Default)]
+pub(crate) struct PaidTo {
+    pub key: Option<String>,
+    pub name: Option<String>,
+}
+
+/// The kind of payee a payment must name, and what to say when it does not. `None` when the
+/// payment may go to anyone, or to nobody.
+fn required_payee(movement_type: CashMovementType) -> Option<(PayeeType, &'static str)> {
+    match movement_type {
+        CashMovementType::StaffPayment => Some((PayeeType::Staff, "Please pick the staff member.")),
+        CashMovementType::SupplierPayment => {
+            Some((PayeeType::Supplier, "Please pick the supplier."))
+        }
+        CashMovementType::RentAndBills => {
+            Some((PayeeType::Vendor, "Please pick who is being paid."))
+        }
+        CashMovementType::AddCash
+        | CashMovementType::PettyExpense
+        | CashMovementType::ShopSupplies
+        | CashMovementType::OwnerWithdrawal
+        | CashMovementType::CashDrop
+        | CashMovementType::NoSale => None,
+    }
+}
+
+/// Who a payment of this kind goes to, the same whether the drawer or an account pays. Staff,
+/// supplier, and rent and bill payments must pick a saved payee of that kind. Any other kind also
+/// takes a typed name, which is saved so it is offered next time; the name of who took an owner's
+/// withdrawal is only kept on the payment.
+pub(crate) async fn paid_to(
+    db: &Db,
+    movement_type: CashMovementType,
+    key: Option<&str>,
+    typed_name: Option<String>,
+) -> AppResult<PaidTo> {
+    let required = required_payee(movement_type);
+    if let Some(key) = key {
+        let resolved = resolve_payee(db, key).await?;
+        if required.is_some_and(|(payee_type, _)| payee_type != resolved.payee_type) {
+            return Err(AppError::validation(
+                "This person cannot be paid for this kind of payment.",
+            ));
+        }
+        return Ok(PaidTo {
+            key: Some(key.to_string()),
+            name: Some(resolved.name),
+        });
+    }
+    if let Some((_, ask)) = required {
+        return Err(AppError::validation(ask));
+    }
+    let Some(name) = typed_name else {
+        return Ok(PaidTo::default());
+    };
+    if movement_type == CashMovementType::OwnerWithdrawal {
+        return Ok(PaidTo {
+            key: None,
+            name: Some(name),
+        });
+    }
+    let saved = ensure_other_payee(db, &name).await?;
+    Ok(PaidTo {
+        key: Some(saved.key),
+        name: Some(saved.name),
+    })
+}
+
 async fn require_payee(db: &Db, key: &str) -> AppResult<PayeeDocument> {
     repository::find_by_key(db, key)
         .await?
@@ -272,7 +345,7 @@ pub async fn update_payee(db: &Db, key: &str, body: UpdatePayeeRequest) -> AppRe
             doc.normalized_name = normalized;
         }
         if let Some(raw) = &body.phone {
-            doc.phone = clean_phone(Some(raw));
+            doc.phone = clean_phone(Some(raw))?;
         }
         if let Some(active) = body.active {
             doc.active = active;

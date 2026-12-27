@@ -78,6 +78,7 @@ async fn get_customer(app: &common::TestApp, key: &str) -> Value {
 #[tokio::test]
 async fn credit_note_resalable_restocks_inventory_and_issues_cash_refund() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let (prod_id, prod_key, price_cents) = seed_product(&app, "Refund Test Phone", 5000, 10).await;
@@ -169,6 +170,7 @@ async fn credit_note_resalable_restocks_inventory_and_issues_cash_refund() {
 #[tokio::test]
 async fn credit_note_requires_disposition_when_damaged_and_maps_stock_movement_types() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let (prod_id, prod_key, price_cents) = seed_product(&app, "Damaged Cable", 1500, 10).await;
@@ -266,6 +268,7 @@ async fn credit_note_requires_disposition_when_damaged_and_maps_stock_movement_t
 #[tokio::test]
 async fn credit_note_with_exchange_items_customer_pays_extra() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let (prod_a_id, prod_a_key, prod_a_price) = seed_product(&app, "Product A", 1000, 10).await;
@@ -326,6 +329,7 @@ async fn credit_note_with_exchange_items_customer_pays_extra() {
 #[tokio::test]
 async fn credit_note_with_exchange_items_customer_gets_cashback() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let (prod_a_id, prod_a_key, prod_a_price) = seed_product(&app, "Cheap Item", 1000, 10).await;
@@ -374,6 +378,7 @@ async fn credit_note_with_exchange_items_customer_gets_cashback() {
 #[tokio::test]
 async fn credit_note_refund_is_capped_at_amount_actually_paid_on_partially_paid_invoice() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     // Rs. 250.00 total item, sold on credit (nothing paid at sale time).
@@ -473,6 +478,7 @@ async fn credit_note_refund_is_capped_at_amount_actually_paid_on_partially_paid_
 #[tokio::test]
 async fn credit_note_refund_breakdown_defaults_proportionally_for_split_paid_invoice() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     // Rs. 100.00 total, split 60/40 cash/card.
@@ -576,6 +582,7 @@ async fn credit_note_refund_breakdown_defaults_proportionally_for_split_paid_inv
 async fn credit_note_no_receipt_requires_admin_and_override_reason_priced_at_current_selling_price()
 {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let staff = staff_token(&app.config);
     let admin = admin_token(&app.config);
 
@@ -651,6 +658,7 @@ async fn credit_note_no_receipt_requires_admin_and_override_reason_priced_at_cur
 #[tokio::test]
 async fn credit_note_past_return_window_is_blocked_unless_manager_overrides() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let staff = staff_token(&app.config);
     let admin = admin_token(&app.config);
 
@@ -721,6 +729,7 @@ async fn credit_note_past_return_window_is_blocked_unless_manager_overrides() {
 #[tokio::test]
 async fn charge_line_is_refunded_without_touching_stock_and_voids_cleanly() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let sale = |amount: i64| {
@@ -834,6 +843,7 @@ async fn charge_line_is_refunded_without_touching_stock_and_voids_cleanly() {
 #[tokio::test]
 async fn returning_from_a_free_bill_gives_nothing_back() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let sale = json!({
         "staff": { "cashierName": "Cashier Alice" },

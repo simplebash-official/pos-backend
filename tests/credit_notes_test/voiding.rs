@@ -35,6 +35,7 @@ async fn send_anon(
 #[tokio::test]
 async fn void_credit_note_reverses_restock_payment_and_invoice_counters() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let staff = staff_token(&app.config);
     let admin = admin_token(&app.config);
 
@@ -110,6 +111,7 @@ async fn void_credit_note_reverses_restock_payment_and_invoice_counters() {
 #[tokio::test]
 async fn invoice_close_is_blocked_while_a_credit_note_is_open_and_succeeds_once_voided() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let staff = staff_token(&app.config);
     let admin = admin_token(&app.config);
 
@@ -170,6 +172,7 @@ async fn invoice_close_is_blocked_while_a_credit_note_is_open_and_succeeds_once_
 #[tokio::test]
 async fn credit_note_validates_quantity_and_voided_invoice() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let admin_tok = admin_token(&app.config);
 
@@ -237,6 +240,7 @@ async fn credit_note_validates_quantity_and_voided_invoice() {
 #[tokio::test]
 async fn credit_note_rejects_second_return_after_first_fully_returns_invoice() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let (prod_id, prod_key, price_cents) =
@@ -315,6 +319,7 @@ async fn credit_note_rejects_second_return_after_first_fully_returns_invoice() {
 #[tokio::test]
 async fn void_invoice_requires_reason() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let admin_tok = admin_token(&app.config);
 
@@ -377,6 +382,7 @@ async fn credit_note_list_get_and_auth_guards() {
 #[tokio::test]
 async fn credit_note_document_accepts_a_design_for_one_print() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let (_prod_id, prod_key, price_cents) = seed_product(&app, "Design Test Phone", 5000, 5).await;
@@ -454,6 +460,7 @@ async fn credit_note_document_accepts_a_design_for_one_print() {
 #[tokio::test]
 async fn credit_note_document_returns_pdf() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let (_prod_id, prod_key, price_cents) =
@@ -532,6 +539,7 @@ async fn credit_note_document_returns_pdf() {
 #[tokio::test]
 async fn credit_note_preview_shows_the_refund_the_server_issues_for_a_discounted_line() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     // 3 units at Rs. 4.00 with Rs. 2.00 off the line: Rs. 10.00 net, which is 333 cents a unit
@@ -631,6 +639,7 @@ async fn credit_note_preview_shows_the_refund_the_server_issues_for_a_discounted
 #[tokio::test]
 async fn credit_note_preview_flags_a_sale_past_the_return_window() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_id, prod_key, _price) = seed_product(&app, "Old Sale Item", 1000, 5).await;
     let invoice_key = complete_simple_sale(&app, &token, &prod_key, 1, 1000, None).await;

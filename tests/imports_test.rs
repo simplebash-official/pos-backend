@@ -76,6 +76,14 @@ fn manager_token(config: &Config) -> String {
     )
 }
 
+fn admin_token(config: &Config) -> String {
+    common::mint_token(
+        config,
+        Some(Role::Admin),
+        roles::default_permissions(Role::Admin),
+    )
+}
+
 fn staff_token(config: &Config) -> String {
     common::mint_token(
         config,
@@ -129,7 +137,7 @@ async fn imports_reject_caller_without_inventory_write() {
 #[tokio::test]
 async fn imports_process_valid_inventory_rows_and_record_batch() {
     let app = common::spawn_app().await;
-    let manager = manager_token(&app.config);
+    let admin = admin_token(&app.config);
 
     let unique_suffix = Uuid::new_v4().simple().to_string()[..8].to_string();
     let cat_name = format!("ImportCat {unique_suffix}");
@@ -169,7 +177,7 @@ async fn imports_process_valid_inventory_rows_and_record_batch() {
     });
 
     let (status, body) =
-        send_authed(&app.router, "POST", "/api/imports", Some(payload), &manager).await;
+        send_authed(&app.router, "POST", "/api/imports", Some(payload), &admin).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["success"], true);
 
@@ -190,7 +198,7 @@ async fn imports_process_valid_inventory_rows_and_record_batch() {
         "GET",
         &format!("/api/imports/{batch_key}"),
         None,
-        &manager,
+        &admin,
     )
     .await;
     assert_eq!(detail_status, StatusCode::OK);
@@ -203,7 +211,7 @@ async fn imports_process_valid_inventory_rows_and_record_batch() {
         "GET",
         "/api/imports?target=inventory&page=1&limit=10",
         None,
-        &manager,
+        &admin,
     )
     .await;
     assert_eq!(list_status, StatusCode::OK);
@@ -219,7 +227,7 @@ async fn imports_process_valid_inventory_rows_and_record_batch() {
 #[tokio::test]
 async fn imports_records_row_errors_for_invalid_rows() {
     let app = common::spawn_app().await;
-    let manager = manager_token(&app.config);
+    let admin = admin_token(&app.config);
 
     let unique_suffix = Uuid::new_v4().simple().to_string()[..8].to_string();
     let valid_name = format!("Valid Item {unique_suffix}");
@@ -257,7 +265,7 @@ async fn imports_records_row_errors_for_invalid_rows() {
     });
 
     let (status, body) =
-        send_authed(&app.router, "POST", "/api/imports", Some(payload), &manager).await;
+        send_authed(&app.router, "POST", "/api/imports", Some(payload), &admin).await;
     assert_eq!(status, StatusCode::OK);
 
     let batch = &body["data"];
@@ -270,4 +278,110 @@ async fn imports_records_row_errors_for_invalid_rows() {
     assert_eq!(errors.len(), 2);
     assert_eq!(errors[0]["rowNumber"], 1);
     assert_eq!(errors[1]["rowNumber"], 2);
+}
+
+/// An import has nowhere to name serial numbers, so an item that tracks them comes in with no stock.
+#[tokio::test]
+async fn an_item_with_serial_numbers_is_not_imported_with_stock() {
+    let app = common::spawn_app_sqlite().await;
+    let admin = admin_token(&app.config);
+    let row = |name: &str, stock: i64| {
+        json!({ "name": name, "category": "Phones", "subcategory": "Android",
+                "sellingPrice": 500, "costPrice": 300, "stockQuantity": stock,
+                "isSerialized": "Yes" })
+    };
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/imports",
+        Some(json!({
+            "target": "inventory", "fileName": "phones.csv", "fileType": "csv",
+            "rows": [row("With stock", 5), row("Without stock", 0)],
+            "options": { "autoCreateCategories": true },
+        })),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["successfulRows"], 1, "{body}");
+    assert_eq!(body["data"]["failedRows"], 1, "{body}");
+    assert_eq!(
+        body["data"]["errors"][0]["field"], "stockQuantity",
+        "{body}"
+    );
+
+    let (_, products) =
+        send_authed(&app.router, "GET", "/api/inventory/products", None, &admin).await;
+    let items = products["data"]["items"].as_array().expect("a list");
+    assert_eq!(items.len(), 1, "{products}");
+    assert_eq!(items[0]["name"], "Without stock");
+}
+
+/// Categories are the Admin's to add, by an import as on the category screen. Without the option a
+/// Manager can still import into the categories the shop has.
+#[tokio::test]
+async fn only_an_admin_import_may_add_categories() {
+    let app = common::spawn_app_sqlite().await;
+    let manager = manager_token(&app.config);
+    let admin = admin_token(&app.config);
+    let import = |auto_create: bool| {
+        json!({
+            "target": "inventory", "fileName": "items.csv", "fileType": "csv",
+            "rows": [{ "name": "Case", "category": "Covers", "subcategory": "Clear",
+                       "sellingPrice": 500, "costPrice": 300, "stockQuantity": 0 }],
+            "options": { "autoCreateCategories": auto_create },
+        })
+    };
+
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/imports",
+        Some(import(true)),
+        &manager,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["code"], codes::ADMIN_REQUIRED, "{body}");
+
+    let (_, history) = send_authed(&app.router, "GET", "/api/imports", None, &manager).await;
+    assert_eq!(
+        history["data"]["pagination"]["total"], 0,
+        "a refused import leaves no batch"
+    );
+
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/imports",
+        Some(import(true)),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["successfulRows"], 1, "{body}");
+
+    let (status, body) = send_authed(
+        &app.router,
+        "POST",
+        "/api/imports",
+        Some(import(false)),
+        &manager,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["successfulRows"], 1, "{body}");
+}
+
+/// Import history shows prices and names from the shop's files, so it needs the same permission as
+/// importing.
+#[tokio::test]
+async fn import_history_needs_the_permission_to_import() {
+    let app = common::spawn_app_sqlite().await;
+    let staff = staff_token(&app.config);
+    for uri in ["/api/imports", "/api/imports/imp_any"] {
+        let (status, body) = send_authed(&app.router, "GET", uri, None, &staff).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}: {body}");
+        assert_eq!(body["code"], codes::PERMISSION_DENIED, "{uri}: {body}");
+    }
 }

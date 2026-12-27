@@ -20,4 +20,3 @@ mod apply_records_in_tx;
 mod sync_apply;
 
 pub use sync_apply::apply_batch;
-pub use sync_apply::apply_records;

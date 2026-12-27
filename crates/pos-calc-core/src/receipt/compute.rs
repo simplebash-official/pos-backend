@@ -13,10 +13,10 @@ use crate::error::{CalcError, CalcResult};
 use std::collections::HashSet;
 
 /// The longest a charge description may be, in characters.
-pub const CHARGE_DESCRIPTION_MAX: usize = 200;
+pub const CHARGE_DESCRIPTION_MAX: usize = 80;
 
 /// The longest a receipt reference may be, in characters.
-pub const REFERENCE_MAX: usize = 50;
+pub const REFERENCE_MAX: usize = 60;
 
 const MAX_LINES: usize = 200;
 

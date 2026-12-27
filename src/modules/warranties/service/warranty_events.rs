@@ -1,4 +1,4 @@
-use crate::clients::db::Db;
+use crate::clients::uow::Unit;
 use crate::core::constants::prefixes;
 use crate::core::error::AppResult;
 use crate::core::id::generate_id;
@@ -29,10 +29,10 @@ pub(crate) struct NewEvent<'a> {
 }
 
 /// Appends one line to a warranty's activity log.
-pub(crate) async fn record(db: &Db, event: NewEvent<'_>) -> AppResult<()> {
+pub(crate) async fn record(unit: impl Into<Unit<'_>>, event: NewEvent<'_>) -> AppResult<()> {
     let now = BsonDateTime::now();
     repository::insert_event(
-        db,
+        unit,
         WarrantyEventDocument {
             id: None,
             key: generate_id(prefixes::WARRANTY_EVENT),

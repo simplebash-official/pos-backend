@@ -7,6 +7,7 @@ use super::analytics_shared::{date_match, invoices};
 use crate::clients::db::Db;
 use crate::clients::sqlite::map_sqlite_row_to_document;
 use crate::core::error::AppResult;
+use crate::core::utils::shop_local;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::{Document, doc};
@@ -142,7 +143,7 @@ pub(crate) async fn aggregate_sales_patterns(
             Ok(out)
         }
         Db::Sqlite(pool) => {
-            use chrono::{Datelike, FixedOffset, Timelike};
+            use chrono::{Datelike, Timelike};
             let start_iso = start.to_rfc3339();
             let end_iso = end.to_rfc3339();
             let rows = sqlx::query(
@@ -153,7 +154,6 @@ pub(crate) async fn aggregate_sales_patterns(
             .fetch_all(pool)
             .await?;
 
-            let tz = FixedOffset::east_opt(5 * 3600 + 30 * 60).expect("+05:30 is a valid offset");
             let mut map: std::collections::HashMap<(u8, u8), (u64, i64)> =
                 std::collections::HashMap::new();
 
@@ -164,7 +164,7 @@ pub(crate) async fn aggregate_sales_patterns(
                 } else {
                     continue;
                 };
-                let local = created_at.with_timezone(&tz);
+                let local = shop_local(created_at);
                 let weekday = local.weekday().number_from_monday() as u8;
                 let hour = local.hour() as u8;
                 let rev = get_i64_flexible(&doc, "total_cents")?;

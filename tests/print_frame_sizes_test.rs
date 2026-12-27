@@ -58,6 +58,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -511,6 +512,7 @@ async fn a_handed_back_job_keeps_its_frames(
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let tokens = Tokens::of(app);
     nothing_is_preloaded(app, &tokens).await;
     let (narrow, wide) = add_sizes(app, &tokens).await;

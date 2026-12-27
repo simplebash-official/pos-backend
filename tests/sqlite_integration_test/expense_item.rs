@@ -90,6 +90,22 @@ async fn supplier_and_stock_costs_need_no_description() {
     let ctx = shop().await;
     let token = admin_token(&ctx.config);
 
+    let group = json!({ "name": "Ink", "icon": "box", "color": "blue" });
+    let (_, group) = call(
+        &ctx,
+        &token,
+        "POST",
+        "/api/inventory/categories",
+        Some(group),
+    )
+    .await;
+    let supplier = json!({
+        "name": "Town Ink", "contactPerson": "Nimal", "primaryPhone": "0771234567",
+        "address": "Colombo", "suppliedCategories": [group["data"]["key"]]
+    });
+    let (status, supplier) = call(&ctx, &token, "POST", "/api/suppliers", Some(supplier)).await;
+    assert_eq!(status, StatusCode::CREATED, "{supplier}");
+
     for category in [
         category_key(CashMovementType::SupplierPayment, "Settle credit balance"),
         category_key(
@@ -97,7 +113,9 @@ async fn supplier_and_stock_costs_need_no_description() {
             "Stock purchase (cash on delivery)",
         ),
     ] {
-        let body = Some(expense(&category, json!(null)));
+        let mut body = expense(&category, json!(null));
+        body["payeeKey"] = supplier["data"]["key"].clone();
+        let body = Some(body);
         let (status, reply) = call(&ctx, &token, "POST", "/api/expenses", body).await;
         assert_eq!(status, StatusCode::CREATED, "{category}: {reply}");
         assert!(reply["data"]["expense"].get("itemDescription").is_none());

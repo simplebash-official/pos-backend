@@ -32,6 +32,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -114,7 +115,9 @@ impl Shop {
             .await
             .expect("the admin is seeded");
         let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+        common::open_shift_as(&app.router, &admin).await;
         let staff = token_for(app, "staff_kamal", Role::Staff, "Cashier Kamal");
+        common::open_shift_as(&app.router, &staff).await;
         let customer = common::register_customer(app, "Nimal Perera", "0771234567").await;
         let category = ok(
             app,
@@ -455,6 +458,7 @@ async fn voiding_keeps_any_other_status(app: &common::TestApp, shop: &Shop) {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let shop = Shop::open(app).await;
     voiding_returns_parts_and_reopens_jobs(app, &shop).await;
     voiding_returns_the_parts_of_a_deleted_job(app, &shop).await;

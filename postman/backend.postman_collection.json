@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "4a99e5db-6dab-4289-be33-7994c1253468",
     "name": "backend",
-    "description": "Rust/Axum API backend for simplebash-pos, a point-of-sale system for a repair/retail shop.\n\nAll requests inherit the collection-level Bearer auth (`{{accessToken}}`) — set it once per environment (Development/Production) after obtaining a JWT via Auth > Login (its Tests script auto-populates `{{accessToken}}`/`{{userId}}` for you on success, so nothing to copy/paste). Admin-gated endpoints (inventory category/subcategory writes, Billing > Void Invoice / Close Invoice, and every Suppliers/Supplier Products/Purchases request — reads included) require the token's `role` claim to be `admin`. Permission-gated endpoints (all of Inventory except the module-status stub, Customers writes, Employees CRUD, Billing > Complete Sale/Record Payment/Credit Notes, Repairs writes, Print Jobs writes, Quotations (every route, `quotations:manage` — Admin, Manager and Staff), Reports reads (`reports:view`), Users CRUD, Auth > List Login Sessions) require the token's `permissions` claim to include a specific permission (e.g. `inventory:read`, `inventory:write`, `customers:write`, `employees:read`, `employees:write`, `billing:write`, `repairs:write`, `print_jobs:write`, `quotations:manage`, `reports:view`, `users:manage`, `sessions:view`) — see CLAUDE.md's \"Auth, users & permissions\" section for the full role→permission table; the default seeded Admin (`cargo run --bin seed_all` or `cargo run --bin seed_admin` with credentials `admin@pos.com` / `admin@1234`) has every permission. Users CRUD is additionally scoped by an Admin/Manager hierarchy on top of that permission gate — see the Users folder's description.\n\nOnly these endpoints work without a token at all: Health, Auth > Login, Swagger, and the `GET /` module-status stubs still remaining on Inventory/Billing/Reports (Customers, Repairs, Employees, and Print Jobs have real authenticated `GET /` list endpoints). Everything else returns 401 `UNAUTHORIZED` without a valid Bearer token, and 403 `PERMISSION_DENIED`/`ADMIN_REQUIRED` if the token lacks the required permission or role.\n\nBase URL (`{{backendBaseUrl}}`), and the access token, are environment variables — switch the active Postman environment to point requests at dev vs prod.",
+    "description": "Rust/Axum API backend for simplebash-pos, a point-of-sale system for a repair/retail shop.\n\nAll requests inherit the collection-level Bearer auth (`{{accessToken}}`) \u2014 set it once per environment (Development/Production) after obtaining a JWT via Auth > Login (its Tests script auto-populates `{{accessToken}}`/`{{userId}}` for you on success, so nothing to copy/paste). Admin-gated endpoints (inventory category/subcategory writes, Billing > Void Invoice / Close Invoice, and every Suppliers/Supplier Products/Purchases request \u2014 reads included) require the token's `role` claim to be `admin`. Permission-gated endpoints (all of Inventory except the module-status stub, Customers writes, Employees CRUD, Billing > Complete Sale/Record Payment/Credit Notes, Repairs writes, Print Jobs writes, Quotations (every route, `quotations:manage` \u2014 Admin, Manager and Staff), Reports reads (`reports:view`), Users CRUD, Auth > List Login Sessions) require the token's `permissions` claim to include a specific permission (e.g. `inventory:read`, `inventory:write`, `customers:write`, `employees:read`, `employees:write`, `billing:write`, `repairs:write`, `print_jobs:write`, `quotations:manage`, `reports:view`, `users:manage`, `sessions:view`) \u2014 see CLAUDE.md's \"Auth, users & permissions\" section for the full role\u2192permission table; the default seeded Admin (`cargo run --bin seed_all` or `cargo run --bin seed_admin` with credentials `admin@pos.com` / `admin@1234`) has every permission. Users CRUD is additionally scoped by an Admin/Manager hierarchy on top of that permission gate \u2014 see the Users folder's description.\n\nOnly these endpoints work without a token at all: Health, Auth > Login, Swagger, and the `GET /` module-status stubs still remaining on Inventory/Billing/Reports (Customers, Repairs, Employees, and Print Jobs have real authenticated `GET /` list endpoints). Everything else returns 401 `UNAUTHORIZED` without a valid Bearer token, and 403 `PERMISSION_DENIED`/`ADMIN_REQUIRED` if the token lacks the required permission or role.\n\nBase URL (`{{backendBaseUrl}}`), and the access token, are environment variables \u2014 switch the active Postman environment to point requests at dev vs prod.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "46626151"
   },
@@ -25,7 +25,7 @@
                 "health"
               ]
             },
-            "description": "Liveness check — always returns 200 if the process is up. Doesn't touch MongoDB."
+            "description": "Liveness check \u2014 always returns 200 if the process is up. Doesn't touch MongoDB."
           },
           "response": []
         }
@@ -83,7 +83,7 @@
                 "login"
               ]
             },
-            "description": "Exchanges username/password for a JWT carrying the account's role and its role's default permission set. No auth required. On success, this request's Tests script auto-populates the `{{accessToken}}`/`{{userId}}` environment variables, so every other request's inherited Bearer auth picks it up immediately.\n\nUse `cargo run --bin seed_admin` or `cargo run --bin seed_all` to bootstrap default seed data including the Admin account (admin@pos.com / admin@1234). Registration is admin-provisioned only — there is no public register endpoint.\n\n**`shopCode`** (multi-tenant deployments only, `TENANT_MODE=multi`): the shop's login code from the platform directory (create one with `cargo run --bin create_tenant -- <shop-code> \"<Business name>\"`). Required there (400 if missing; an unknown code returns the same 401 as a wrong password) and it puts the issued token's `tid` claim on that tenant. Single-shop deployments ignore it, so it is safe to leave in the body.\n\n**Staff single-device lock (`allowStaffMultiDeviceSessions = false` in Personal mode):** send the machine's `X-Device-Id`. A Staff account whose Personal register shift is open on another machine is refused with 409 `SESSION_OPEN_ON_OTHER_DEVICE` until that shift is closed there unless `allowStaffMultiDeviceSessions` or `allowSharedUserSessions` is `true`. Admin and Manager can sign in anywhere."
+            "description": "Exchanges username/password for a JWT carrying the account's role and its role's default permission set. No auth required. On success, this request's Tests script auto-populates the `{{accessToken}}`/`{{userId}}` environment variables, so every other request's inherited Bearer auth picks it up immediately.\n\nUse `cargo run --bin seed_admin` or `cargo run --bin seed_all` to bootstrap default seed data including the Admin account (admin@pos.com / admin@1234). Registration is admin-provisioned only \u2014 there is no public register endpoint.\n\n**`shopCode`** (multi-tenant deployments only, `TENANT_MODE=multi`): the shop's login code from the platform directory (create one with `cargo run --bin create_tenant -- <shop-code> \"<Business name>\"`). Required there (400 if missing; an unknown code returns the same 401 as a wrong password) and it puts the issued token's `tid` claim on that tenant. Single-shop deployments ignore it, so it is safe to leave in the body.\n\n**Staff single-device lock (`allowStaffMultiDeviceSessions = false` in Personal mode):** send the machine's `X-Device-Id`. A Staff account whose Personal register shift is open on another machine is refused with 409 `SESSION_OPEN_ON_OTHER_DEVICE` until that shift is closed there unless `allowStaffMultiDeviceSessions` or `allowSharedUserSessions` is `true`. Admin and Manager can sign in anywhere."
           },
           "response": []
         },
@@ -245,12 +245,12 @@
                 }
               ]
             },
-            "description": "Login history audit log — newest first. Each entry snapshots the account's name/username/role at the moment of that login, so it keeps reading the same way even if the account is later renamed. Not paginated the way Suppliers/Products are — this is an append-only log that grows without bound.\n\n**Requires the token's `permissions` claim to include `sessions:view`** (granted to Admin/Manager by default) or the API returns 403 `PERMISSION_DENIED`."
+            "description": "Login history audit log \u2014 newest first. Each entry snapshots the account's name/username/role at the moment of that login, so it keeps reading the same way even if the account is later renamed. Not paginated the way Suppliers/Products are \u2014 this is an append-only log that grows without bound.\n\n**Requires the token's `permissions` claim to include `sessions:view`** (granted to Admin/Manager by default) or the API returns 403 `PERMISSION_DENIED`."
           },
           "response": []
         }
       ],
-      "description": "Login, \"who am I\", and login-session (audit) history. `users` (below) owns account CRUD/role management — see CLAUDE.md's \"Auth, users & permissions\" section."
+      "description": "Login, \"who am I\", and login-session (audit) history. `users` (below) owns account CRUD/role management \u2014 see CLAUDE.md's \"Auth, users & permissions\" section."
     },
     {
       "name": "Billing",
@@ -321,7 +321,7 @@
                 "sales"
               ]
             },
-            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `expectedTotalCents` (optional) is the total the till showed the customer: a sale the server works out to another total is refused with 409 `SALE_TOTAL_CHANGED` (`details {expectedTotalCents, totalCents}`) before any write. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, or a cash sale whose `amountReceivedCents` is less than what is left to pay (leave it out for exact cash), 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
+            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent \u2014 the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional \u2014 omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional \u2014 omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `expectedTotalCents` (optional) is the total the till showed the customer: a sale the server works out to another total is refused with 409 `SALE_TOTAL_CHANGED` (`details {expectedTotalCents, totalCents}`) before any write. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent \u2014 `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment \u2014 see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim \u2014 granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, or a cash sale whose `amountReceivedCents` is less than what is left to pay (leave it out for exact cash), 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` \u2014 one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
           },
           "response": []
         },
@@ -422,7 +422,7 @@
                 "sales"
               ]
             },
-            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent — the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional — omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional — omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent — `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment — see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, or a cash sale whose `amountReceivedCents` is less than what is left to pay (leave it out for exact cash), 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` — one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
+            "description": "Completes a sale: creates the invoice (and, unless `payment.isCredit`, its payment record(s)), decrements stock for any `productKey` line items, and marks any linked repair/print-job ticket (`sourceTicketKey`) as billed by the invoice (`billedInvoiceKey`/`billedInvoiceNumber`), delivering it too when its line says `handover: now`. `cashierId` is never sent \u2014 the completing cashier is always the bearer token's user. There is no tax in this system. The request is grouped into sub-objects: `staff{cashierName}`, `customer{}` (optional \u2014 omit for a walk-in with no linked account; only used as typed when `customerKey` is absent, otherwise resolved from the linked `Customer` record), `items[]`, `pricingAdjustments{}` (optional \u2014 omit for no discount; `discountType` is `\"percentage\"` [0-100, e.g. 7.5] or `\"fixed\"` [a cents amount]; the server computes the actual `discountCents` from this against the resolved subtotal), and `payment{paymentMethod, isCredit, amountReceivedCents, splitPayments, cardLast4, cardRef, onlineRef, onlineNote, dueDate}`. `shopProfileSnapshot`/`notes`/`warrantyTermsSnapshot`/`documentSelection` stay top-level. Line items are resolved server-side, never trusted from the payload: a retail item's `name`/`sku`/`unitPriceCents` come from the product record via `productKey`, a repair/print item's `unitPriceCents`/`assignedEmployeeName`/`sourceTicketNumber` come from the ticket via `sourceTicketKey`, and an item's `totalCents` is always computed as `unitPriceCents * quantity - discountCents`. `name`/`unitPriceCents` are only required on an item when it has no `productKey`/`sourceTicketKey` to resolve from (an ad-hoc line). A repair or print line is named by its job (`oneLine.name`, else the device model or the print type's bill name) and, unless the job prints as one line, carries `jobItems`: one `{key, description, quantity, unitPriceCents, discountCents}` row per service or item. `subtotalCents`/`totalCents`/`changeDueCents` are likewise never sent \u2014 `subtotalCents` is the sum of the resolved items' `totalCents`, `totalCents` is `subtotalCents - discountCents`, and `changeDueCents` (when `payment.amountReceivedCents` is given) is `amountReceivedCents - totalCents`. An unresolvable `productKey`/`sourceTicketKey`/`customerKey` rejects the whole request before any write. `warnings` in the response surfaces any post-write side effect (stock decrement, ticket status, customer balance) that failed without rolling back the already-durable invoice/payment \u2014 see CLAUDE.md's billing module notes.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim \u2014 granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role, 400 for an invalid `pricingAdjustments`/split-leg total, or a cash sale whose `amountReceivedCents` is less than what is left to pay (leave it out for exact cash), 404 if a `productKey`/`sourceTicketKey`/`customerKey` doesn't resolve.\n\nEvery product line (non-serialized) names the price tier it is sold at in `sellingPriceCents` \u2014 one of the product's `priceTiers` (400 when missing, 409 `PRICE_TIER_UNAVAILABLE` when no in-stock batch sells at it, 409 `INSUFFICIENT_STOCK` when the tier holds too few units). The units are drawn from that tier's batches oldest first and recorded on the invoice line as `batchAllocations`; the line's `unitCostCents` is their weighted cost. A serialized line sends `serialNumbers` instead and is priced at its units' batch. One line per product and price. Each retail line may carry `warrantyOverride` (a product warranty profile) to give that line a different warranty than the product's; it needs `warranties:adjust_at_sale` (Admin, Manager), and coverage `none` gives the line no warranty. Warranty records are issued per sold serial (or per non-serialized line) after the invoice is saved; a failure is a warning.\n\nEvery repair or print line that names its ticket must send `handover`: `now` (the customer takes the work with this sale: the ticket becomes `delivered`; a repair's covered items get their warranty from today) or `later` (the work stays in the shop: the ticket keeps its status and is handed back later with `PATCH` `status: delivered`, which is when a repair's warranty starts). It is 400 `HANDOVER_REQUIRED` when missing on such a line, 400 `HANDOVER_NOT_ALLOWED` on any other line, 400 `TICKET_LISTED_TWICE` when a ticket is on the sale twice, and 409 when the ticket cannot be billed: `TICKET_ALREADY_BILLED`, or `INVALID_JOB_STATUS` unless it is `ready` for pickup."
           },
           "response": []
         },
@@ -520,7 +520,7 @@
                 {
                   "key": "paymentStatus",
                   "value": "credit",
-                  "description": "paid | credit — paid means status==paid AND not on credit; credit means isCredit OR status==pending",
+                  "description": "paid | credit \u2014 paid means status==paid AND not on credit; credit means isCredit OR status==pending",
                   "disabled": true
                 },
                 {
@@ -532,7 +532,7 @@
                 {
                   "key": "datePreset",
                   "value": "today",
-                  "description": "Only \"today\" is meaningful — scopes to invoices created today",
+                  "description": "Only \"today\" is meaningful \u2014 scopes to invoices created today",
                   "disabled": true
                 },
                 {
@@ -547,7 +547,7 @@
                 }
               ]
             },
-            "description": "List invoices with free-text search, status/customer filtering, and pagination.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "List invoices with free-text search, status/customer filtering, and pagination.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -568,7 +568,7 @@
                 "stats"
               ]
             },
-            "description": "Sales & Invoices History KPI cards: today's sales, today's invoice count, outstanding credit, and average basket value.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "Sales & Invoices History KPI cards: today's sales, today's invoice count, outstanding credit, and average basket value.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -589,7 +589,7 @@
                 "{{invoiceKey}}"
               ]
             },
-            "description": "Fetch a single invoice by its Mongo ObjectId or prefixed `key`.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "Fetch a single invoice by its Mongo ObjectId or prefixed `key`.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -625,7 +625,7 @@
                 "void"
               ]
             },
-            "description": "Voids an invoice — reverses stock and customer balance where applicable, with a mandatory `reason` for the audit trail. Blocked with 409 `INVOICE_ALREADY_VOIDED` if already voided, `INVOICE_HAS_RETURN_CANNOT_VOID` if the bill has a return that has not been voided (an exchange with no money counts too), or `INVOICE_HAS_PAYMENTS_CANNOT_VOID` if any payment beyond the original sale-time one has been recorded. A repair or print job the invoice billed loses its billing mark and can be billed again: the stock parts the invoice took go back to their batches (serial numbers too), and a `delivered` job returns to `ready`. Anything of that which fails is named in the response message.\n\n**Requires Admin JWT** (`role: admin` claim) or the API returns 403 `ADMIN_REQUIRED`. Requires a non-empty `reason` or 400."
+            "description": "Voids an invoice \u2014 reverses stock and customer balance where applicable, with a mandatory `reason` for the audit trail. Blocked with 409 `INVOICE_ALREADY_VOIDED` if already voided, `INVOICE_HAS_RETURN_CANNOT_VOID` if the bill has a return that has not been voided (an exchange with no money counts too), or `INVOICE_HAS_PAYMENTS_CANNOT_VOID` if any payment beyond the original sale-time one has been recorded. A repair or print job the invoice billed loses its billing mark and can be billed again: the stock parts the invoice took go back to their batches (serial numbers too), and a `delivered` job returns to `ready`. Anything of that which fails is named in the response message.\n\n**Requires Admin JWT** (`role: admin` claim) or the API returns 403 `ADMIN_REQUIRED`. Requires a non-empty `reason` or 400.\n\nA quotation the bill was made from becomes active again."
           },
           "response": []
         },
@@ -647,7 +647,7 @@
                 "close"
               ]
             },
-            "description": "Manually marks a fully paid invoice as `closed` — done, nothing more expected to happen to it. Blocked with 409 `INVOICE_NOT_CLOSABLE` unless the invoice is `paid` and has no open (non-voided) credit note against it.\n\n**Requires Admin JWT** (`role: admin` claim) or the API returns 403 `ADMIN_REQUIRED`."
+            "description": "Manually marks a fully paid invoice as `closed` \u2014 done, nothing more expected to happen to it. Blocked with 409 `INVOICE_NOT_CLOSABLE` unless the invoice is `paid` and has no open (non-voided) credit note against it.\n\n**Requires Admin JWT** (`role: admin` claim) or the API returns 403 `ADMIN_REQUIRED`."
           },
           "response": []
         },
@@ -683,7 +683,7 @@
                 }
               ]
             },
-            "description": "Renders (or returns the cached) PDF for an invoice. `documentType` in the path is `a4-invoice` or `thermal-receipt` — this request is the A4 variant; duplicate it and change the last path segment for the receipt, which also accepts the `paperWidthMm` query param (58 or 80, default 80). Which design prints is the shop's choice for that kind (Settings → Document Designs, `GET/PUT /api/settings/document-templates`), or the standard design when nothing was chosen; add `?template=<design id>` to use a different design for this one print (422 `TEMPLATE_UNAVAILABLE` if it does not exist or is for another kind of document). Response is `application/pdf` bytes, not the usual JSON envelope.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "Renders (or returns the cached) PDF for an invoice. `documentType` in the path is `a4-invoice` or `thermal-receipt` \u2014 this request is the A4 variant; duplicate it and change the last path segment for the receipt, which also accepts the `paperWidthMm` query param (58 or 80, default 80). Which design prints is the shop's choice for that kind (Settings \u2192 Document Designs, `GET/PUT /api/settings/document-templates`), or the standard design when nothing was chosen; add `?template=<design id>` to use a different design for this one print (422 `TEMPLATE_UNAVAILABLE` if it does not exist or is for another kind of document). Response is `application/pdf` bytes, not the usual JSON envelope.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -760,7 +760,7 @@
                 }
               ]
             },
-            "description": "Thermal-receipt variant of Get Invoice Document — see that request's description for the shared behavior. Response is `application/pdf` bytes, not the usual JSON envelope.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "Thermal-receipt variant of Get Invoice Document \u2014 see that request's description for the shared behavior. Response is `application/pdf` bytes, not the usual JSON envelope.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -796,7 +796,7 @@
                 "payments"
               ]
             },
-            "description": "Records a payment against an invoice (e.g. partial credit repayment). Blocked with 409 if the invoice is already cancelled or the amount exceeds the outstanding balance.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role."
+            "description": "Records a payment against an invoice (e.g. partial credit repayment). Blocked with 409 if the invoice is already cancelled or the amount exceeds the outstanding balance.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim \u2014 granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role."
           },
           "response": []
         },
@@ -818,7 +818,7 @@
                 "payments"
               ]
             },
-            "description": "List every payment recorded against an invoice.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "List every payment recorded against an invoice.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -869,7 +869,7 @@
                 "credit-notes"
               ]
             },
-            "description": "Creates a credit note against an existing invoice (or, with `noReceipt: true` + `overrideReason` + an Admin token, without one): adjusts stock per returned line's `condition`/`disposition`, calculates net cashback or extra amount due (capped at what was actually paid, allocated across payment methods via `refundBreakdown` for a split-paid invoice), updates customer financials, and updates the invoice's returned quantity / `refundedCents` / `creditNoteCount`.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim. No-receipt and past-return-window requests additionally require the caller to hold `Role::Admin`, with a non-empty `overrideReason`. Returns 401 without token, 403 `PERMISSION_DENIED`/`MANAGER_OVERRIDE_REQUIRED`, 400 if return quantity exceeds purchased quantity or a `damaged` line has no `disposition`, 404 if invoice/product not found, 409 `INVOICE_NOT_ELIGIBLE_FOR_CREDIT_NOTE` if the invoice is voided, `RETURN_WINDOW_EXPIRED` if past the window without override.\n\nReturned units go back into the stock batches the invoice line sold them from (newest first). A product sold at two prices is on two invoice lines; send the line's price as `sellingPriceCents` so the return lands on the right one (a price the invoice never sold it at is a 400). A no-receipt product line must also send `sellingPriceCents` (the price it was sold at); it is valued at that price and restocked into the newest batch ever sold at it (409 `PRICE_TIER_UNAVAILABLE` if none). Exchange items are priced and drawn from batches exactly like sale lines. Optional `warrantyClaimKey` refunds a warranty claim decided as `refund`: the claim must be on this invoice and its serial must be among the returned ones, the return window does not apply, and creating the note resolves the claim and ends the warranty.\n\nExchange items cannot be a repair or print job (400 `EXCHANGE_JOB_NOT_ALLOWED`): bill the job on a new sale."
+            "description": "Creates a credit note against an existing invoice (or, with `noReceipt: true` + `overrideReason` + an Admin token, without one): adjusts stock per returned line's `condition`/`disposition`, calculates net cashback or extra amount due (capped at what was actually paid, allocated across payment methods via `refundBreakdown` for a split-paid invoice), updates customer financials, and updates the invoice's returned quantity / `refundedCents` / `creditNoteCount`.\n\n**Requires the `billing:write` permission** in the token's `permissions` claim. No-receipt and past-return-window requests additionally require the caller to hold `Role::Admin`, with a non-empty `overrideReason`. Returns 401 without token, 403 `PERMISSION_DENIED`/`MANAGER_OVERRIDE_REQUIRED`, 400 if return quantity exceeds purchased quantity or a `damaged` line has no `disposition`, 404 if invoice/product not found, 409 `INVOICE_NOT_ELIGIBLE_FOR_CREDIT_NOTE` if the invoice is voided, `RETURN_WINDOW_EXPIRED` if past the window without override.\n\nReturned units go back into the stock batches the invoice line sold them from (newest first). A product sold at two prices is on two invoice lines; send the line's price as `sellingPriceCents` so the return lands on the right one (a price the invoice never sold it at is a 400). A no-receipt product line must also send `sellingPriceCents` (the price it was sold at); it is valued at that price and restocked into the newest batch ever sold at it (409 `PRICE_TIER_UNAVAILABLE` if none). Exchange items are priced and drawn from batches exactly like sale lines. Optional `warrantyClaimKey` refunds a warranty claim decided as `refund`: the claim must be on this invoice and its serial must be among the returned ones, the return window does not apply, and creating the note resolves the claim and ends the warranty.\n\nExchange items cannot be a repair or print job (400 `EXCHANGE_JOB_NOT_ALLOWED`): bill the job on a new sale. A replacement gets its own product's warranty (`warrantyOverride` is refused). With `noReceipt`, a replacement that has a warranty or a serial number is refused, and so is returning a product tracked by serial number.\n\n`paymentMethod` (`cash`, `card` or `online`) is required whenever money changes hands and there is no earlier payment to go by: a no-receipt return, or a customer paying more for a dearer item."
           },
           "response": []
         },
@@ -925,7 +925,7 @@
                 }
               ]
             },
-            "description": "List credit note records with search, date/invoice/customer filtering, and pagination.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "List credit note records with search, date/invoice/customer filtering, and pagination.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -946,7 +946,7 @@
                 "{{creditNoteKey}}"
               ]
             },
-            "description": "Fetch a single credit note record by its Mongo ObjectId or prefixed `key` (`cn_...`).\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "Fetch a single credit note record by its Mongo ObjectId or prefixed `key` (`cn_...`).\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -982,7 +982,7 @@
                 "void"
               ]
             },
-            "description": "Reverses a credit note's stock/payment/customer-balance effects and marks it `voided`, with a mandatory `reason` for the audit trail. Reverses `return_restock` movements (deducts the quantity back out); does not attempt to reverse `return_write_off`/`return_supplier_rma` (audit-only) or re-credit exchange stock.\n\n**Requires Admin JWT** (`role: admin` claim) or the API returns 403 `ADMIN_REQUIRED`. Requires a non-empty `reason` or 400."
+            "description": "Reverses a credit note's stock/payment/customer-balance effects and marks it `voided`, with a mandatory `reason` for the audit trail. Reverses `return_restock` movements (deducts the quantity back out); `return_write_off`/`return_supplier_rma` moved no stock, so there is nothing to reverse. Exchange goods go back into stock, a returned serial is sold to the same invoice again, the warranties the return cancelled are back in force and the exchange goods' own are cancelled, and a warranty claim refunded by the note is open for another refund. The refund's money comes back into the open shift.\n\n409 `CREDIT_NOTE_EXCHANGE_REPLACED` when an exchanged item was already replaced under its own warranty, 409 `SERIAL_ALREADY_SOLD` when a returned unit was sold again since.\n\n**Requires Admin JWT** (`role: admin` claim) or the API returns 403 `ADMIN_REQUIRED`. Requires a non-empty `reason` or 400."
           },
           "response": []
         },
@@ -1129,7 +1129,7 @@
           "response": []
         }
       ],
-      "description": "Sale completion (invoice + payment creation), invoice reads, payment recording/history, invoice cancellation, and on-demand invoice PDF documents (A4 invoice / thermal receipt, rendered via the external document-server and cached). `/invoices` is the real \"list\" entry point — `GET /` stays the placeholder module-status stub since billing's root has no natural single-collection meaning the way `/invoices` does."
+      "description": "Sale completion (invoice + payment creation), invoice reads, payment recording/history, invoice cancellation, and on-demand invoice PDF documents (A4 invoice / thermal receipt, rendered via the external document-server and cached). `/invoices` is the real \"list\" entry point \u2014 `GET /` stays the placeholder module-status stub since billing's root has no natural single-collection meaning the way `/invoices` does."
     },
     {
       "name": "Calc",
@@ -1692,7 +1692,7 @@
                 }
               ]
             },
-            "description": "List customers with keyword search, tag filtering, sorting, and pagination.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+            "description": "List customers with keyword search, tag filtering, sorting, and pagination.\n\n**Requires a valid Bearer token** (any role) \u2014 401 otherwise."
           },
           "response": []
         },
@@ -1712,7 +1712,7 @@
                 "tags"
               ]
             },
-            "description": "Distinct tags currently in use across customers — the suggestion list behind the tag picker on the customer form.\n\n**Requires a valid Bearer token** (any role)."
+            "description": "Distinct tags currently in use across customers \u2014 the suggestion list behind the tag picker on the customer form.\n\n**Requires a valid Bearer token** (any role)."
           },
           "response": []
         },
@@ -1732,7 +1732,7 @@
                 "stats"
               ]
             },
-            "description": "Customers screen KPI cards: total customers, total balance due, and active-debtor count.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "Customers screen KPI cards: total customers, total balance due, and active-debtor count.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -1773,7 +1773,7 @@
                 "ledger"
               ]
             },
-            "description": "What the customer owes now: the balance due, the overdue part of it, how many bills are unpaid, and the next due date.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+            "description": "What the customer owes now: the balance due, the overdue part of it, how many bills are unpaid, and the next due date.\n\n**Requires a valid Bearer token** (any role) \u2014 401 otherwise."
           },
           "response": []
         },
@@ -1807,7 +1807,7 @@
                 }
               ]
             },
-            "description": "Bills, payments on credit bills and returns, newest first, each with how it changed what the customer owes and the balance after it. The newest balance equals `balanceDueCents`.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+            "description": "Bills, payments on credit bills and returns, newest first, each with how it changed what the customer owes and the balance after it. The newest balance equals `balanceDueCents`.\n\n**Requires a valid Bearer token** (any role) \u2014 401 otherwise."
           },
           "response": []
         },
@@ -1846,7 +1846,7 @@
                 }
               ]
             },
-            "description": "Unpaid bills, or every bill, with what was paid, returned and is left to pay.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+            "description": "Unpaid bills, or every bill, with what was paid, returned and is left to pay.\n\n**Requires a valid Bearer token** (any role) \u2014 401 otherwise."
           },
           "response": []
         },
@@ -1880,7 +1880,7 @@
                 }
               ]
             },
-            "description": "What the customer has bought and kept, over all bills that were not voided.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+            "description": "What the customer has bought and kept, over all bills that were not voided.\n\n**Requires a valid Bearer token** (any role) \u2014 401 otherwise."
           },
           "response": []
         },
@@ -1914,7 +1914,7 @@
                 }
               ]
             },
-            "description": "Every payment on the customer's bills, newest first. Money handed back is negative.\n\n**Requires a valid Bearer token** (any role) — 401 otherwise."
+            "description": "Every payment on the customer's bills, newest first. Money handed back is negative.\n\n**Requires a valid Bearer token** (any role) \u2014 401 otherwise."
           },
           "response": []
         },
@@ -1963,7 +1963,7 @@
                 "customers"
               ]
             },
-            "description": "Create a customer profile. Only `name` and `primaryPhone` are required; omitted optional fields stay empty. The server mints `id`/`key` — the test script copies both into collection variables.\n\n**Requires `customers:write` permission** (Admin and Manager roles): staff tokens get 403 `PERMISSION_DENIED`, no token gets 401."
+            "description": "Create a customer profile. Only `name` and `primaryPhone` are required; omitted optional fields stay empty. The server mints `id`/`key` \u2014 the test script copies both into collection variables.\n\n**Requires `customers:write` permission** (Admin and Manager roles): staff tokens get 403 `PERMISSION_DENIED`, no token gets 401."
           },
           "response": []
         },
@@ -1979,7 +1979,7 @@
               {
                 "key": "If-Match",
                 "value": "1",
-                "description": "Current version of the customer — mismatch returns 409 VERSION_CONFLICT"
+                "description": "Current version of the customer \u2014 mismatch returns 409 VERSION_CONFLICT"
               }
             ],
             "body": {
@@ -2002,41 +2002,7 @@
                 "{{customerKey}}"
               ]
             },
-            "description": "Full replace — any optional field omitted from the body is cleared, unlike Update Customer (PATCH) which leaves omitted fields untouched. Send the row's current `version` in `If-Match`; a stale value returns 409 `VERSION_CONFLICT`.\n\n**Requires `customers:write` permission** (Admin and Manager roles)."
-          },
-          "response": []
-        },
-        {
-          "name": "Update Customer",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              },
-              "raw": "{\n  \"secondaryPhone\": \"011 555 1212\",\n  \"notes\": \"Prefers evening calls.\"\n}"
-            },
-            "url": {
-              "raw": "{{backendBaseUrl}}/api/customers/{{customerKey}}",
-              "host": [
-                "{{backendBaseUrl}}"
-              ],
-              "path": [
-                "api",
-                "customers",
-                "{{customerKey}}"
-              ]
-            },
-            "description": "Partial update — send only what changed; omitted fields keep their current values (an explicit `null` clears a field).\n\n**Requires `customers:write` permission** (Admin and Manager roles)."
+            "description": "Full replace \u2014 any optional field omitted from the body is cleared, unlike Update Customer (PATCH) which leaves omitted fields untouched. Send the row's current `version` in `If-Match`; a stale value returns 409 `VERSION_CONFLICT`.\n\n**Requires `customers:write` permission** (Admin and Manager roles)."
           },
           "response": []
         },
@@ -2056,7 +2022,7 @@
                 "{{customerKey}}"
               ]
             },
-            "description": "Soft-delete one customer. Blocked with 409 while the customer still has an outstanding credit balance — settle those first.\n\n**Requires `customers:write` permission** (Admin and Manager roles)."
+            "description": "Soft-delete one customer. Blocked with 409 while the customer still has an outstanding credit balance \u2014 settle those first.\n\n**Requires `customers:write` permission** (Admin and Manager roles)."
           },
           "response": []
         },
@@ -2134,7 +2100,7 @@
                 }
               ]
             },
-            "description": "List all employees (not paginated). Requires `employees:read` — held by every role (Admin/Manager/Staff), since Staff needs to browse employees when assigning a repair/print job."
+            "description": "List all employees (not paginated). Requires `employees:read` \u2014 held by every role (Admin/Manager/Staff), since Staff needs to browse employees when assigning a repair/print job."
           },
           "response": []
         },
@@ -2183,7 +2149,7 @@
                 "employees"
               ]
             },
-            "description": "Create a new employee HR/commission profile. `key` is server-generated, never client-supplied. Requires `employees:write` (Admin/Manager only). This is a profile only — no login is created; use Users > Create User with `employeeKey` set to give this employee a login."
+            "description": "Create a new employee HR/commission profile. `key` is server-generated, never client-supplied. Requires `employees:write` (Admin/Manager only). This is a profile only \u2014 no login is created; use Users > Create User with `employeeKey` set to give this employee a login."
           },
           "response": []
         },
@@ -2307,7 +2273,7 @@
                 "{{employeeId}}"
               ]
             },
-            "description": "Soft-deletes an employee. Requires `employees:write`. Blocked with 409 `EMPLOYEE_HAS_LOGIN` while a Manager or Staff login is linked to the employee — remove the login first (Users > Delete User). The owner's own profile (linked to the Admin login) can be deleted by the Admin only (403 `ADMIN_REQUIRED` otherwise); the Admin login is unlinked in the same step and can make a new profile."
+            "description": "Soft-deletes an employee. Requires `employees:write`. Blocked with 409 `EMPLOYEE_HAS_LOGIN` while a Manager or Staff login is linked to the employee \u2014 remove the login first (Users > Delete User). The owner's own profile (linked to the Admin login) can be deleted by the Admin only (403 `ADMIN_REQUIRED` otherwise); the Admin login is unlinked in the same step and can make a new profile.\n\nAn employee who still owes an advance is 409 `EMPLOYEE_OWES_ADVANCE`."
           },
           "response": []
         },
@@ -2341,7 +2307,7 @@
                 "batch"
               ]
             },
-            "description": "Delete multiple employees at once. Ids that fail (invalid, not found, linked to a Manager or Staff login, or the owner's own profile when the caller is not the Admin) are silently skipped. Requires `employees:write`."
+            "description": "Delete multiple employees at once. Ids that fail (invalid, not found, linked to a Manager or Staff login, owing an advance, or the owner's own profile when the caller is not the Admin) are kept, and `skipped` lists each with its `code` and `message`. Requires `employees:write`."
           },
           "response": []
         }
@@ -2994,7 +2960,7 @@
                 "movements"
               ]
             },
-            "description": "Record one drawer cash event. `movementType` is one of petty_expense | rent_and_bills | staff_payment | supplier_payment | owner_withdrawal | add_cash | cash_drop | no_sale. The category must belong to that kind of payment and be visible; `customLabel` is only for the type's Other category. Each type asks for its own fields and refuses the rest: rent_and_bills needs a vendor `payeeKey` and `periodStart`/`periodEnd` (YYYY-MM-DD); staff_payment a staff `payeeKey`; supplier_payment a supplier `payeeKey`; owner_withdrawal a `payeeName`; no_sale has `amountCents` 0 and no payee. A name typed on a petty_expense is saved to the payee list. A manager or owner `managerPin` is required for owner_withdrawal, staff_payment and any payout above the category's `requiresApprovalOverCents`. `sessionKey` may be omitted only for cash taken out between shifts.\n\n**Requires `cash_movements:create`**; rent_and_bills, staff_payment and supplier_payment also need `cash_movements:create:managed` (Admin and Manager).\n\nA payout (any outgoing kind or a cash drop) bigger than the cash the drawer holds (the open shift's expected cash, or the drawer's running balance between shifts) is refused with 409 `DRAWER_CASH_EXCEEDED` unless a manager or owner `managerPin` and an `overrideReason` are sent; both are kept on the entry (`approvedBy…`, `approvalReason`).\n\nA rent_and_bills payment for a month that is already paid (a regular bill paid in full, or anything recorded for that category and payee when there is no regular bill) is refused with 409 `PERIOD_ALREADY_PAID` unless `confirmDuplicate` is true.\n\n`settlements` (supplier_payment only): the supplier receipts this payment pays and how much of it goes to each; the parts may not exceed the amount and each may not exceed what its receipt still owes (409 `RECEIPT_OVERPAID`). What is not allocated stays on the supplier's account. Reversing a payment recorded with a receipt also reverses the owner's capital recorded with it. A signed-in Admin or Manager approves it themselves: send NO `approval`/`managerPin`/`overrideReason` (400 if sent). Only Staff send a manager or owner PIN (and a reason where the example shows one).\n\nReturns `409 SESSION_CLOSING` if the target/active register shift is in `closing` (blind-count) status.",
+            "description": "Record one drawer cash event. `movementType` is one of petty_expense | rent_and_bills | staff_payment | supplier_payment | owner_withdrawal | add_cash | cash_drop | no_sale. The category must belong to that kind of payment and be visible; `customLabel` is only for the type's Other category. Each type asks for its own fields and refuses the rest: rent_and_bills needs a vendor `payeeKey` and `periodStart`/`periodEnd` (YYYY-MM-DD); staff_payment a staff `payeeKey`; supplier_payment a supplier `payeeKey`; owner_withdrawal a `payeeName`; no_sale has `amountCents` 0 and no payee. A name typed on a petty_expense is saved to the payee list. A manager or owner `managerPin` is required for owner_withdrawal, staff_payment and any payout above the category's `requiresApprovalOverCents`. `sessionKey` may be omitted only for cash taken out between shifts.\n\n**Requires `cash_movements:create`**; rent_and_bills, staff_payment and supplier_payment also need `cash_movements:create:managed` (Admin and Manager).\n\nA payout (any outgoing kind or a cash drop) bigger than the cash the drawer holds (the open shift's expected cash, or the drawer's running balance between shifts) is refused with 409 `DRAWER_CASH_EXCEEDED` unless a manager or owner `managerPin` and an `overrideReason` are sent; both are kept on the entry (`approvedBy\u2026`, `approvalReason`).\n\nA rent_and_bills payment for a month that is already paid (a regular bill paid in full, or anything recorded for that category and payee when there is no regular bill) is refused with 409 `PERIOD_ALREADY_PAID` unless `confirmDuplicate` is true.\n\n`settlements` (supplier_payment only): the supplier receipts this payment pays and how much of it goes to each; the parts may not exceed the amount and each may not exceed what its receipt still owes (409 `RECEIPT_OVERPAID`). What is not allocated stays on the supplier's account. Reversing a payment recorded with a receipt also reverses the owner's capital recorded with it. A signed-in Admin or Manager approves it themselves: send NO `approval`/`managerPin`/`overrideReason` (400 if sent). Only Staff send a manager or owner PIN (and a reason where the example shows one).\n\nReturns `409 SESSION_CLOSING` if the target/active register shift is in `closing` (blind-count) status.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"movementType\": \"petty_expense\",\n  \"amountCents\": 1500,\n  \"sessionKey\": \"{{sessionKey}}\",\n  \"terminalId\": \"term_front\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"customLabel\": null,\n  \"payeeKey\": null,\n  \"payeeName\": \"Corner shop\",\n  \"periodStart\": null,\n  \"periodEnd\": null,\n  \"referenceNo\": null,\n  \"note\": \"Biscuits\",\n  \"managerPin\": null,\n  \"overrideReason\": null,\n  \"confirmDuplicate\": false,\n  \"settlements\": [\n    {\n      \"receiptKey\": \"{{receiptKey}}\",\n      \"amountCents\": 800000\n    }\n  ]\n}",
@@ -3411,10 +3377,10 @@
                 "expenses"
               ]
             },
-            "description": "`itemDescription` (what exactly the money went on, at most 100 characters) is required unless the category is a supplier payment or counts as stock purchases (400). Enter a cost paid in cash that did not come from the drawer, from the bank, a card or online (`paidFrom` cash | bank | card | online, paid in full on `expenseDate`) or a bill still to pay (`paidFrom: unpaid`, optional `dueDate`). Cash from the drawer is a cash movement, not an entry here (400). The category must count as a business cost. A typed `payeeName` is saved to the payee list.\n\n**Requires `expenses:manage`** (Admin and Manager).\n\n`settlements`: for a supplier payment paid on entry (cash, bank, card or online), the supplier receipts it pays and how much of it each.",
+            "description": "`itemDescription` (what exactly the money went on, at most 100 characters) is required unless the category is a supplier payment or counts as stock purchases (400). Enter a cost paid in cash that did not come from the drawer, from the bank, a card or online (`paidFrom` cash | bank | card | online, paid in full on `expenseDate`) or a bill still to pay (`paidFrom: unpaid`, optional `dueDate`). Cash from the drawer is a cash movement, not an entry here (400). The category must count as a business cost. Staff, supplier and rent-and-bills costs must name a saved payee (`payeeKey`, of the right type, 400 otherwise); the other kinds may type a `payeeName`, which is saved to the payee list. A rent or bill for a month already paid is 409 `PERIOD_ALREADY_PAID` unless `confirmDuplicate` is true.\n\n**Requires `expenses:manage`** (Admin and Manager).\n\n`settlements`: for a supplier payment paid on entry (cash, bank, card or online), the supplier receipts it pays and how much of it each.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"expenseDate\": \"2026-10-23\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeKey\": null,\n  \"itemDescription\": \"Shop meter electricity\",\n  \"payeeName\": \"Ceylon Electricity Board\",\n  \"amountCents\": 1200000,\n  \"paidFrom\": \"unpaid\",\n  \"dueDate\": \"2026-11-10\",\n  \"referenceNo\": \"BILL-77\",\n  \"note\": \"October\",\n  \"settlements\": [\n    {\n      \"receiptKey\": \"{{receiptKey}}\",\n      \"amountCents\": 800000\n    }\n  ]\n}",
+              "raw": "{\n  \"expenseDate\": \"2026-10-23\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"payeeKey\": \"{{payeeKey}}\",\n  \"itemDescription\": \"Shop meter electricity\",\n  \"amountCents\": 1200000,\n  \"paidFrom\": \"unpaid\",\n  \"dueDate\": \"2026-11-10\",\n  \"referenceNo\": \"BILL-77\",\n  \"note\": \"October\",\n  \"settlements\": [\n    {\n      \"receiptKey\": \"{{receiptKey}}\",\n      \"amountCents\": 800000\n    }\n  ],\n  \"confirmDuplicate\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3464,7 +3430,7 @@
             "description": "Pay a bill, or part of it, in cash that did not come from the drawer, from the bank, a card or online (`paidFrom` cash | bank | card | online). Never more than is still owed (409 `EXPENSE_OVERPAID`). When it is paid in full it is no longer overdue.\n\n**Requires `expenses:manage`** (Admin and Manager).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"amountCents\": 400000,\n  \"paidFrom\": \"bank\",\n  \"paidOn\": \"2026-10-24\",\n  \"referenceNo\": \"TXN-1\",\n  \"note\": null\n}",
+              "raw": "{\n  \"amountCents\": 400000,\n  \"paidFrom\": \"bank\",\n  \"paidOn\": \"2026-10-24\",\n  \"referenceNo\": \"TXN-1\",\n  \"note\": null,\n  \"confirmDuplicate\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3500,10 +3466,10 @@
                 "{{expenseKey}}"
               ]
             },
-            "description": "Edit a ledger expense (full replace; an absent optional field is cleared). The amount can never go below what is already paid (409 `EXPENSE_BELOW_PAID`). A due date only applies while a balance remains. When a payment settled supplier receipts, the amount, category and payee are locked (409 `EXPENSE_PAYMENT_SETTLES_RECEIPTS`). Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).",
+            "description": "Edit a ledger expense (full replace; an absent optional field is cleared). The amount can never go below what is already paid (409 `EXPENSE_BELOW_PAID`). A due date only applies while a balance remains. When a payment settled supplier receipts, the amount, category and payee are locked (409 `EXPENSE_PAYMENT_SETTLES_RECEIPTS`). Needs `If-Match`.\n\n**Requires `expenses:manage`** (Admin and Manager).\n\nWho was paid follows the same rule as on create: staff, supplier and rent-and-bills costs need a `payeeKey`.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"expenseDate\": \"2026-10-24\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"itemDescription\": \"Black toner\",\n  \"payeeName\": \"Office Mart\",\n  \"amountCents\": 120000,\n  \"dueDate\": \"2026-11-01\",\n  \"referenceNo\": \"INV-9\",\n  \"note\": null\n}",
+              "raw": "{\n  \"expenseDate\": \"2026-10-24\",\n  \"categoryKey\": \"{{cashCategoryKey}}\",\n  \"itemDescription\": \"Black toner\",\n  \"payeeName\": \"Office Mart\",\n  \"amountCents\": 120000,\n  \"dueDate\": \"2026-11-01\",\n  \"referenceNo\": \"INV-9\",\n  \"note\": null,\n  \"confirmDuplicate\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3725,26 +3691,6 @@
               ]
             },
             "description": "This month's and last month's other income, and how much of this month's went into the drawer.\n\n**Requires `income:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`)."
-          },
-          "response": []
-        },
-        {
-          "name": "Get Income",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{backendBaseUrl}}/api/incomes/{{incomeKey}}",
-              "host": [
-                "{{backendBaseUrl}}"
-              ],
-              "path": [
-                "api",
-                "incomes",
-                "{{incomeKey}}"
-              ]
-            },
-            "description": "One ledger income by key (404 `INCOME_NOT_FOUND`).\n\n**Requires `income:view`** (Admin and Manager; a cashier gets 403 `PERMISSION_DENIED`)."
           },
           "response": []
         },
@@ -4382,76 +4328,7 @@
         },
         {
           "name": "Overview",
-          "item": [
-            {
-              "name": "Get Inventory Overview",
-              "request": {
-                "method": "GET",
-                "header": [],
-                "url": {
-                  "raw": "{{backendBaseUrl}}/api/inventory/overview?page=1&limit=10",
-                  "host": [
-                    "{{backendBaseUrl}}"
-                  ],
-                  "path": [
-                    "api",
-                    "inventory",
-                    "overview"
-                  ],
-                  "query": [
-                    {
-                      "key": "search",
-                      "value": "screen",
-                      "description": "Free-text search across product name/sku/barcode and category/subcategory names",
-                      "disabled": true
-                    },
-                    {
-                      "key": "categoryKey",
-                      "value": "{{categoryKey}}",
-                      "description": "Filter by exact category key",
-                      "disabled": true
-                    },
-                    {
-                      "key": "subcategoryKey",
-                      "value": "{{subcategoryKey}}",
-                      "description": "Filter by exact subcategory key",
-                      "disabled": true
-                    },
-                    {
-                      "key": "lowStock",
-                      "value": "true",
-                      "description": "Only products at/below their min stock threshold",
-                      "disabled": true
-                    },
-                    {
-                      "key": "page",
-                      "value": "1",
-                      "description": "1-based page number applied to every subcategory's product table"
-                    },
-                    {
-                      "key": "limit",
-                      "value": "10",
-                      "description": "Page size per subcategory table (frontend default/max is 10)"
-                    },
-                    {
-                      "key": "sortBy",
-                      "value": "updatedAt",
-                      "description": "Whitelisted sort field",
-                      "disabled": true
-                    },
-                    {
-                      "key": "sortOrder",
-                      "value": "desc",
-                      "description": "asc | desc",
-                      "disabled": true
-                    }
-                  ]
-                },
-                "description": "Hierarchical Inventory & Stock overview for the frontend accordion page: dashboard metrics (total items, category/subcategory counts, low-stock alerts), every category paired with its subcategories, and — per subcategory — a paginated (max 10/page) product data table. Backed by a single MongoDB `$facet` aggregation pipeline over `products` (see CLAUDE.md's \"MongoDB Aggregation Pipelines\" section) rather than one query per subcategory, so `page`/`limit` here apply uniformly to every subcategory table in the response.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
-              },
-              "response": []
-            }
-          ]
+          "item": []
         },
         {
           "name": "Products",
@@ -4520,7 +4397,7 @@
                     }
                   ]
                 },
-                "description": "List products with search, filters, pagination and sorting.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
+                "description": "List products with search, filters, pagination and sorting.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
               },
               "response": []
             },
@@ -4541,7 +4418,7 @@
                     "{{productId}}"
                   ]
                 },
-                "description": "Fetch a single product by its Mongo ObjectId.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
+                "description": "Fetch a single product by its Mongo ObjectId.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
               },
               "response": []
             },
@@ -4563,7 +4440,7 @@
                     "barcode"
                   ]
                 },
-                "description": "Gives a product that has **no barcode** a generated shop barcode (13 digits, same numbering as `autoGenerateBarcode` on create; `barcodeSource: generated`). The write bumps the product's version so it syncs. A product that already has a barcode is refused: 409 `PRODUCT_HAS_BARCODE`. **Requires the `inventory:write` permission** — Admin and Manager only; Staff get 403 `PERMISSION_DENIED`."
+                "description": "Gives a product that has **no barcode** a generated shop barcode (13 digits, same numbering as `autoGenerateBarcode` on create; `barcodeSource: generated`). The write bumps the product's version so it syncs. A product that already has a barcode is refused: 409 `PRODUCT_HAS_BARCODE`. **Requires the `inventory:write` permission** \u2014 Admin and Manager only; Staff get 403 `PERMISSION_DENIED`."
               },
               "response": []
             },
@@ -4585,7 +4462,7 @@
                     "4901234567894"
                   ]
                 },
-                "description": "Resolve an exact barcode to the one product that carries it — an anchored equality match (not the substring regex the `search` list param uses), so a scanner gets a single unambiguous result. 404 `PRODUCT_NOT_FOUND` when no product has that barcode.\n\n**Requires the `inventory:read` permission** — held by all three roles. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
+                "description": "Resolve an exact barcode to the one product that carries it \u2014 an anchored equality match (not the substring regex the `search` list param uses), so a scanner gets a single unambiguous result. 404 `PRODUCT_NOT_FOUND` when no product has that barcode.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
               },
               "response": []
             },
@@ -4635,7 +4512,7 @@
                     "products"
                   ]
                 },
-                "description": "Create a new physical product. `categoryKey`/`subcategoryKey` must be a valid pair — the system-generated keys of an existing category/subcategory (see GET /categories/valid), never their display names. Prices are integer cents. `sku` is NOT sent — it's auto-generated server-side from the resolved category/subcategory names (e.g. \"PHO-SCR-0001\"); the request body has no field for it. For barcode generation, either set `autoGenerateBarcode: true` to have the server mint an EAN-13 barcode, or supply a manual `barcode` (8-14 numeric digits) — the two are mutually exclusive, and both may be omitted if the product doesn't need one yet. `suppliers`, if provided as a list of intakes with `supplierKey`, `quantity`, `costPriceCents`, `referenceNo`, and `notes`, will atomically link each supplier, record purchase history receipts, and compute the starting `stockQuantity` as the sum of all intake quantities. Like `sku`, `barcode` is immutable after creation.\n\n**Requires the `inventory:write` permission** — held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent.\n\nA product stores no price: its units arrive as stock batches, each with its own cost and selling price — `openingStock` for units already on hand (an `opening` batch) and one purchase batch per `suppliers` entry. Both are optional; a product created with neither has no stock and no price until its first purchase. Responses carry `priceTiers` (one per selling price in stock; the cost range only for Admin and Manager) and `lastDelivery` (`{sellingPriceCents, unitCostCents}` of the newest delivery when a stocked product is out of stock and was delivered before, else null; `unitCostCents` only for Admin). `warranty` is required: `{coverage, warrantyType, terms}` where coverage is `{kind: none}`, `{kind: lifetime}` or `{kind: limited, value, unit}`; a covered product needs `warrantyType` (shop, manufacturer, both), an uncovered one may not have a type or terms. Every unit sold gets its own warranty record (see the Warranties folder)."
+                "description": "Create a new physical product. `categoryKey`/`subcategoryKey` must be a valid pair \u2014 the system-generated keys of an existing category/subcategory (see GET /categories/valid), never their display names. Prices are integer cents. `sku` is NOT sent \u2014 it's auto-generated server-side from the resolved category/subcategory names (e.g. \"PHO-SCR-0001\"); the request body has no field for it. For barcode generation, either set `autoGenerateBarcode: true` to have the server mint an EAN-13 barcode, or supply a manual `barcode` (8-14 numeric digits) \u2014 the two are mutually exclusive, and both may be omitted if the product doesn't need one yet. `suppliers`, if provided as a list of intakes with `supplierKey`, `quantity`, `costPriceCents`, `referenceNo`, and `notes`, will atomically link each supplier, record purchase history receipts, and compute the starting `stockQuantity` as the sum of all intake quantities. Sending `suppliers` needs an Admin (403 `ADMIN_REQUIRED`), because each entry is a supplier receipt; a cost of 0 is refused. A product tracked by serial number takes neither `openingStock` nor `suppliers`: create it, then receive its units with their serial numbers. Like `sku`, `barcode` is immutable after creation.\n\n**Requires the `inventory:write` permission** \u2014 held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent.\n\nA product stores no price: its units arrive as stock batches, each with its own cost and selling price \u2014 `openingStock` for units already on hand (an `opening` batch) and one purchase batch per `suppliers` entry. Both are optional; a product created with neither has no stock and no price until its first purchase. Responses carry `priceTiers` (one per selling price in stock; the cost range only for Admin and Manager) and `lastDelivery` (`{sellingPriceCents, unitCostCents}` of the newest delivery when a stocked product is out of stock and was delivered before, else null; `unitCostCents` only for Admin). `warranty` is required: `{coverage, warrantyType, terms}` where coverage is `{kind: none}`, `{kind: lifetime}` or `{kind: limited, value, unit}`; a covered product needs `warrantyType` (shop, manufacturer, both), an uncovered one may not have a type or terms. Every unit sold gets its own warranty record (see the Warranties folder)."
               },
               "response": []
             },
@@ -4703,7 +4580,7 @@
                     "{{productId}}"
                   ]
                 },
-                "description": "Partially update a product — omit any field to leave it unchanged. `barcode` may be set or corrected here (8–14 digits; stored as a manual barcode; 409 `BARCODE_ALREADY_EXISTS` if another product already carries it). `sku` stays immutable.\n\n**Requires the `inventory:write` permission** — held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent.\n\nPrices are not edited here — re-price a stock batch with Inventory > Stock > Update Stock Batch."
+                "description": "Partially update a product \u2014 omit any field to leave it unchanged. `barcode` may be set or corrected here (8\u201314 digits; stored as a manual barcode; 409 `BARCODE_ALREADY_EXISTS` if another product already carries it). `sku` stays immutable.\n\n**Requires the `inventory:write` permission** \u2014 held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent.\n\nPrices are not edited here \u2014 re-price a stock batch with Inventory > Stock > Update Stock Batch."
               },
               "response": []
             },
@@ -4724,7 +4601,7 @@
                     "{{productId}}"
                   ]
                 },
-                "description": "Delete a single product by id.\n\n**Requires the `inventory:write` permission** — held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
+                "description": "Delete a single product by id.\n\n**Requires the `inventory:write` permission** \u2014 held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token. The product's cost fields are returned to Admin and Manager; for Staff they are absent."
               },
               "response": []
             },
@@ -4758,7 +4635,7 @@
                     "products"
                   ]
                 },
-                "description": "Delete multiple products at once. Ids that fail to parse as ObjectId are silently skipped.\n\n**Requires the `inventory:write` permission** — held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token."
+                "description": "Delete multiple products at once. Products that cannot be deleted are kept, and `skipped` lists each with its `code` and `message`.\n\n**Requires the `inventory:write` permission** \u2014 held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token."
               },
               "response": []
             }
@@ -4799,7 +4676,7 @@
                     "stock"
                   ]
                 },
-                "description": "Adjust a product's stock by a signed delta. A negative delta takes units out of the batch named by `batchKey`; a positive delta brings units in as a new `adjustment` batch and needs that batch's `unitCostCents` and `sellingPriceCents` (e.g. `{ \"delta\": 5, \"unitCostCents\": 110000, \"sellingPriceCents\": 150000 }`).\n\n**Requires the `inventory:write` permission** — held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token."
+                "description": "Adjust a product's stock by a signed delta. A negative delta takes units out of the batch named by `batchKey`; a positive delta brings units in as a new `adjustment` batch and needs that batch's `unitCostCents` and `sellingPriceCents` (e.g. `{ \"delta\": 5, \"unitCostCents\": 110000, \"sellingPriceCents\": 150000 }`). A product tracked by serial number also needs `serialNumbers`, one per unit: the new units' numbers coming in, or the numbers of the units taken out.\n\n**Requires the `inventory:write` permission** \u2014 held by Admin and Manager only, so a Staff token gets 403 `PERMISSION_DENIED`. Returns 401 without a token."
               },
               "response": []
             },
@@ -4826,7 +4703,7 @@
                     "batches"
                   ]
                 },
-                "description": "Every stock batch (one per delivery) of the product, newest first, empty ones included: source, purchase/supplier, received and remaining quantity, selling price and — for Admin only — unit cost. Use a batch's `key` for Adjust Stock (stock out) and Update Stock Batch.\n\n**Requires the `inventory:read` permission.**"
+                "description": "Every stock batch (one per delivery) of the product, newest first, empty ones included: source, purchase/supplier, received and remaining quantity, selling price and \u2014 for Admin only \u2014 unit cost. Use a batch's `key` for Adjust Stock (stock out) and Update Stock Batch.\n\n**Requires the `inventory:read` permission.**"
               },
               "response": []
             },
@@ -4861,7 +4738,7 @@
                     "{{batchKey}}"
                   ]
                 },
-                "description": "Re-price a stock batch's remaining units (`sellingPriceCents`) and/or correct its `unitCostCents`. Changing the cost is Admin-only (403 `ADMIN_REQUIRED` otherwise).\n\n**Requires the `inventory:write` permission** — held by Admin and Manager."
+                "description": "Re-price a stock batch's remaining units (`sellingPriceCents`) and/or correct its `unitCostCents`. Changing the cost is Admin-only (403 `ADMIN_REQUIRED` otherwise).\n\n**Requires the `inventory:write` permission** \u2014 held by Admin and Manager."
               },
               "response": []
             },
@@ -4882,7 +4759,7 @@
                     "low-stock"
                   ]
                 },
-                "description": "List products at or below their minimum stock threshold.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token."
+                "description": "List products at or below their minimum stock threshold.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token."
               },
               "response": []
             },
@@ -4904,7 +4781,7 @@
                     "movements"
                   ]
                 },
-                "description": "Stock movement (audit trail) history for a single product.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token."
+                "description": "Stock movement (audit trail) history for a single product.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token."
               },
               "response": []
             },
@@ -4929,12 +4806,12 @@
                     {
                       "key": "status",
                       "value": "in_stock",
-                      "description": "Filter by lifecycle status (in_stock, sold, returned_resalable, returned_faulty, under_warranty_claim, written_off). Omit to list every serial for the product.",
+                      "description": "Filter by lifecycle status (in_stock, sold, returned_faulty, under_warranty_claim, written_off). Omit to list every serial for the product.",
                       "disabled": true
                     }
                   ]
                 },
-                "description": "Lists the individually-tracked serial units for a serialized product, optionally filtered by lifecycle status — powers a sale-time \"pick a unit to sell\" picker (`status=in_stock`) and a return-time serial lookup.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token."
+                "description": "Lists the individually-tracked serial units for a serialized product, optionally filtered by lifecycle status \u2014 powers a sale-time \"pick a unit to sell\" picker (`status=in_stock`) and a return-time serial lookup.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token."
               },
               "response": []
             },
@@ -4978,7 +4855,7 @@
                     }
                   ]
                 },
-                "description": "Paginated stock movement (audit trail) history across every product, optionally filtered by product and movement type. Use Product Stock Movements instead for a single product's unpaginated history.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token."
+                "description": "Paginated stock movement (audit trail) history across every product, optionally filtered by product and movement type. Use Product Stock Movements instead for a single product's unpaginated history.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token."
               },
               "response": []
             },
@@ -5000,7 +4877,7 @@
                     "{{serialNumber}}"
                   ]
                 },
-                "description": "Resolves a scanned serial number (any product) to its in-stock unit, product and selling price (its own batch's price) — what the till adds to a sale when a serial label is scanned. 404 `SERIAL_NOT_FOUND`; 409 `SERIAL_ALREADY_SOLD` when the unit is not in stock. Cost fields are Admin-only. **Requires the `inventory:read` permission** — held by all three roles."
+                "description": "Resolves a scanned serial number (any product) to its in-stock unit, product and selling price (its own batch's price) \u2014 what the till adds to a sale when a serial label is scanned. 404 `SERIAL_NOT_FOUND`; 409 `SERIAL_ALREADY_SOLD` when the unit is not in stock. Cost fields are Admin-only. **Requires the `inventory:read` permission** \u2014 held by all three roles."
               },
               "response": []
             }
@@ -5025,7 +4902,7 @@
                     "categories"
                   ]
                 },
-                "description": "List all categories with their subcategories.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token."
+                "description": "List all categories with their subcategories.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token."
               },
               "response": []
             },
@@ -5077,7 +4954,7 @@
                     "categories"
                   ]
                 },
-                "description": "Create a new top-level category with its starter subcategories (by name — each becomes its own subcategory document with a generated key). The response's `key`/`subcategories[].key` are what other requests (Create Product, Update/Delete Category, Add/Remove Subcategory) must use — copy them into the `categoryKey`/`subcategoryKey` collection variables.\n\n**Requires admin JWT** (`role: admin` claim) — inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`. Optional `warrantyTemplate`: the warranty the product form fills in for a new product of this category (coverage `none` on update removes it)."
+                "description": "Create a new top-level category with its starter subcategories (by name \u2014 each becomes its own subcategory document with a generated key). The response's `key`/`subcategories[].key` are what other requests (Create Product, Update/Delete Category, Add/Remove Subcategory) must use \u2014 copy them into the `categoryKey`/`subcategoryKey` collection variables.\n\n**Requires admin JWT** (`role: admin` claim) \u2014 inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`. Optional `warrantyTemplate`: the warranty the product form fills in for a new product of this category (coverage `none` on update removes it)."
               },
               "response": []
             },
@@ -5112,7 +4989,7 @@
                     "{{categoryKey}}"
                   ]
                 },
-                "description": "Partially update a category, looked up by its key. Renaming `name` is a pure display-label change — products reference this category by its immutable key, so nothing else needs to change.\n\n**Requires admin JWT** (`role: admin` claim) — inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`. Optional `warrantyTemplate`: the warranty the product form fills in for a new product of this category (coverage `none` on update removes it)."
+                "description": "Partially update a category, looked up by its key. Renaming `name` is a pure display-label change \u2014 products reference this category by its immutable key, so nothing else needs to change.\n\n**Requires admin JWT** (`role: admin` claim) \u2014 inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`. Optional `warrantyTemplate`: the warranty the product form fills in for a new product of this category (coverage `none` on update removes it)."
               },
               "response": []
             },
@@ -5133,7 +5010,7 @@
                     "{{categoryKey}}"
                   ]
                 },
-                "description": "Delete a category, looked up by its key. Blocked with 409 while any product still references it; on success also deletes every subcategory under it.\n\n**Requires admin JWT** (`role: admin` claim) — inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`."
+                "description": "Delete a category, looked up by its key. Blocked with 409 while any product still references it; on success also deletes every subcategory under it.\n\n**Requires admin JWT** (`role: admin` claim) \u2014 inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`."
               },
               "response": []
             },
@@ -5154,7 +5031,7 @@
                     "valid"
                   ]
                 },
-                "description": "Category/subcategory key+name pairs (nested), for a client-side form that needs to display names while submitting `categoryKey`/`subcategoryKey` on product create/update.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token."
+                "description": "Category/subcategory key+name pairs (nested), for a client-side form that needs to display names while submitting `categoryKey`/`subcategoryKey` on product create/update.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token."
               },
               "response": []
             }
@@ -5181,7 +5058,7 @@
                     "subcategories"
                   ]
                 },
-                "description": "List the subcategories of a single category, looked up by its key.\n\n**Requires the `inventory:read` permission** — held by all three roles, so any logged-in user may call it. Returns 401 without a token."
+                "description": "List the subcategories of a single category, looked up by its key.\n\n**Requires the `inventory:read` permission** \u2014 held by all three roles, so any logged-in user may call it. Returns 401 without a token."
               },
               "response": []
             },
@@ -5232,7 +5109,7 @@
                     "subcategories"
                   ]
                 },
-                "description": "Add a new subcategory to a category (looked up by its key). The response includes the new subcategory's generated `key`.\n\n**Requires admin JWT** (`role: admin` claim) — inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`."
+                "description": "Add a new subcategory to a category (looked up by its key). The response includes the new subcategory's generated `key`.\n\n**Requires admin JWT** (`role: admin` claim) \u2014 inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`."
               },
               "response": []
             },
@@ -5269,7 +5146,7 @@
                     "{{subcategoryKey}}"
                   ]
                 },
-                "description": "Rename a subcategory (looked up by its key). Only the display name changes: the key, the products in it and their SKUs stay the same. The name is trimmed; a blank name returns 400, a name another subcategory of the same category already has returns 409 `SUBCATEGORY_ALREADY_EXISTS` (changing only the letter case is allowed), and sending the current name changes nothing. The response is the whole category with its subcategories.\n\n**Requires admin JWT** (`role: admin` claim) — inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`."
+                "description": "Rename a subcategory (looked up by its key). Only the display name changes: the key, the products in it and their SKUs stay the same. The name is trimmed; a blank name returns 400, a name another subcategory of the same category already has returns 409 `SUBCATEGORY_ALREADY_EXISTS` (changing only the letter case is allowed), and sending the current name changes nothing. The response is the whole category with its subcategories.\n\n**Requires admin JWT** (`role: admin` claim) \u2014 inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`."
               },
               "response": []
             },
@@ -5292,7 +5169,7 @@
                     "{{subcategoryKey}}"
                   ]
                 },
-                "description": "Remove a subcategory (looked up by its key). Blocked with 409 while any product still references it.\n\n**Requires admin JWT** (`role: admin` claim) — inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`."
+                "description": "Remove a subcategory (looked up by its key). Blocked with 409 while any product still references it.\n\n**Requires admin JWT** (`role: admin` claim) \u2014 inherited Bearer token must be an admin token or the API returns 403 `ADMIN_REQUIRED`."
               },
               "response": []
             }
@@ -5324,7 +5201,7 @@
           ]
         }
       ],
-      "description": "Reference module — full product CRUD, stock adjustment/movements, and category/subcategory management."
+      "description": "Reference module \u2014 full product CRUD, stock adjustment/movements, and category/subcategory management."
     },
     {
       "name": "Job Receipts",
@@ -5491,7 +5368,7 @@
                     "templates"
                   ]
                 },
-                "description": "The ready-made designs (`builtIn: true`, keys `starter_*`, read-only) followed by the shop's own designs by name. **Requires the `inventory:read` permission** — held by all three roles."
+                "description": "The ready-made designs (`builtIn: true`, keys `starter_*`, read-only) followed by the shop's own designs by name. **Requires the `inventory:read` permission** \u2014 held by all three roles."
               },
               "response": []
             },
@@ -5516,7 +5393,7 @@
                     "templates"
                   ]
                 },
-                "description": "Save a shop-built label design. A design is a label size plus up to 30 absolutely placed elements (`text`, `barcode`, `qr`, `line`), all in millimetres from the top-left corner; every field is required. Names are unique per shop (case-insensitive, starters included): 409 `LABEL_TEMPLATE_NAME_TAKEN`. Invalid designs are 400. **Requires the `inventory:write` permission** — Admin and Manager only; Staff get 403 `PERMISSION_DENIED`.",
+                "description": "Save a shop-built label design. A design is a label size plus up to 30 absolutely placed elements (`text`, `barcode`, `qr`, `line`), all in millimetres from the top-left corner; every field is required. Names are unique per shop (case-insensitive, starters included): 409 `LABEL_TEMPLATE_NAME_TAKEN`. Invalid designs are 400. **Requires the `inventory:write` permission** \u2014 Admin and Manager only; Staff get 403 `PERMISSION_DENIED`.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"name\": \"Price tag with barcode\",\n  \"widthMm\": 50,\n  \"heightMm\": 30,\n  \"elements\": [\n    {\n      \"id\": \"name\",\n      \"type\": \"text\",\n      \"source\": \"productName\",\n      \"customText\": null,\n      \"xMm\": 2,\n      \"yMm\": 1.5,\n      \"widthMm\": 46,\n      \"heightMm\": 6,\n      \"fontSizePt\": 8,\n      \"bold\": true,\n      \"align\": \"left\"\n    },\n    {\n      \"id\": \"barcode\",\n      \"type\": \"barcode\",\n      \"xMm\": 2,\n      \"yMm\": 8,\n      \"widthMm\": 46,\n      \"heightMm\": 15,\n      \"showValue\": true,\n      \"fontSizePt\": 6\n    },\n    {\n      \"id\": \"price\",\n      \"type\": \"text\",\n      \"source\": \"price\",\n      \"customText\": null,\n      \"xMm\": 2,\n      \"yMm\": 24,\n      \"widthMm\": 46,\n      \"heightMm\": 5,\n      \"fontSizePt\": 9,\n      \"bold\": true,\n      \"align\": \"right\"\n    }\n  ]\n}",
@@ -5551,7 +5428,7 @@
                     "{{labelTemplateKey}}"
                   ]
                 },
-                "description": "Replace a shop design (same body as create). A ready-made design cannot be changed: 409 `LABEL_TEMPLATE_BUILT_IN`; unknown key: 404 `LABEL_TEMPLATE_NOT_FOUND`. **Requires the `inventory:write` permission** — Admin and Manager only; Staff get 403 `PERMISSION_DENIED`.",
+                "description": "Replace a shop design (same body as create). A ready-made design cannot be changed: 409 `LABEL_TEMPLATE_BUILT_IN`; unknown key: 404 `LABEL_TEMPLATE_NOT_FOUND`. **Requires the `inventory:write` permission** \u2014 Admin and Manager only; Staff get 403 `PERMISSION_DENIED`.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"name\": \"Price tag with barcode\",\n  \"widthMm\": 50,\n  \"heightMm\": 30,\n  \"elements\": [\n    {\n      \"id\": \"name\",\n      \"type\": \"text\",\n      \"source\": \"productName\",\n      \"customText\": null,\n      \"xMm\": 2,\n      \"yMm\": 1.5,\n      \"widthMm\": 46,\n      \"heightMm\": 6,\n      \"fontSizePt\": 8,\n      \"bold\": true,\n      \"align\": \"left\"\n    },\n    {\n      \"id\": \"barcode\",\n      \"type\": \"barcode\",\n      \"xMm\": 2,\n      \"yMm\": 8,\n      \"widthMm\": 46,\n      \"heightMm\": 15,\n      \"showValue\": true,\n      \"fontSizePt\": 6\n    },\n    {\n      \"id\": \"price\",\n      \"type\": \"text\",\n      \"source\": \"price\",\n      \"customText\": null,\n      \"xMm\": 2,\n      \"yMm\": 24,\n      \"widthMm\": 46,\n      \"heightMm\": 5,\n      \"fontSizePt\": 9,\n      \"bold\": true,\n      \"align\": \"right\"\n    }\n  ]\n}",
@@ -5581,7 +5458,7 @@
                     "{{labelTemplateKey}}"
                   ]
                 },
-                "description": "Delete a shop design. A ready-made design cannot be deleted: 409 `LABEL_TEMPLATE_BUILT_IN`. **Requires the `inventory:write` permission** — Admin and Manager only; Staff get 403 `PERMISSION_DENIED`."
+                "description": "Delete a shop design. A ready-made design cannot be deleted: 409 `LABEL_TEMPLATE_BUILT_IN`. **Requires the `inventory:write` permission** \u2014 Admin and Manager only; Staff get 403 `PERMISSION_DENIED`."
               },
               "response": []
             }
@@ -5611,7 +5488,7 @@
                     "render"
                   ]
                 },
-                "description": "Returns a PDF with **one page per sticker** (`copies` repeats a sticker), each page exactly the label size. Items are `product` (`productKey`, `copies`, `priceCents` = one of the product's current selling prices, required when the design has a price element) or `serial` (`serialNumber`, `copies`; prints that unit's serial at its own batch's price, in-stock units only). Everything else comes from the stored records. Limits: 200 items, 500 copies per item, 500 stickers per print (400). 422 codes: `LABEL_PRODUCT_WITHOUT_BARCODE`, `LABEL_PRICE_REQUIRED`, `PRICE_TIER_UNAVAILABLE`, `LABEL_BARCODE_TOO_NARROW`, `LABEL_QR_TOO_SMALL`. The print window's **preview**: nothing is recorded (real prints go through *Create Label Print Job*). **Requires the `inventory:write` permission** — Admin and Manager only.",
+                "description": "Returns a PDF with **one page per sticker** (`copies` repeats a sticker), each page exactly the label size. Items are `product` (`productKey`, `copies`, `priceCents` = one of the product's current selling prices, required when the design has a price element) or `serial` (`serialNumber`, `copies`; prints that unit's serial at its own batch's price, in-stock units only). Everything else comes from the stored records. Limits: 200 items, 500 copies per item, 500 stickers per print (400). 422 codes: `LABEL_PRODUCT_WITHOUT_BARCODE`, `LABEL_PRICE_REQUIRED`, `PRICE_TIER_UNAVAILABLE`, `LABEL_BARCODE_TOO_NARROW`, `LABEL_QR_TOO_SMALL`. The print window's **preview**: nothing is recorded (real prints go through *Create Label Print Job*). **Requires the `inventory:write` permission** \u2014 Admin and Manager only.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"templateKey\": \"starter_price_tag_50x30\",\n  \"items\": [\n    {\n      \"kind\": \"product\",\n      \"productKey\": \"{{productKey}}\",\n      \"copies\": 3,\n      \"priceCents\": 150000\n    },\n    {\n      \"kind\": \"serial\",\n      \"serialNumber\": \"{{serialNumber}}\",\n      \"copies\": 1\n    }\n  ]\n}",
@@ -5645,7 +5522,7 @@
                     "preview"
                   ]
                 },
-                "description": "Draws one sticker of an **unsaved** design with example values, as a one-page PDF, for the designer's live preview. Same validation and scannability rules as a real print. **Requires the `inventory:write` permission** — Admin and Manager only; Staff get 403 `PERMISSION_DENIED`.",
+                "description": "Draws one sticker of an **unsaved** design with example values, as a one-page PDF, for the designer's live preview. Same validation and scannability rules as a real print. **Requires the `inventory:write` permission** \u2014 Admin and Manager only; Staff get 403 `PERMISSION_DENIED`.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"template\": {\n    \"name\": \"Price tag with barcode\",\n    \"widthMm\": 50,\n    \"heightMm\": 30,\n    \"elements\": [\n      {\n        \"id\": \"name\",\n        \"type\": \"text\",\n        \"source\": \"productName\",\n        \"customText\": null,\n        \"xMm\": 2,\n        \"yMm\": 1.5,\n        \"widthMm\": 46,\n        \"heightMm\": 6,\n        \"fontSizePt\": 8,\n        \"bold\": true,\n        \"align\": \"left\"\n      },\n      {\n        \"id\": \"barcode\",\n        \"type\": \"barcode\",\n        \"xMm\": 2,\n        \"yMm\": 8,\n        \"widthMm\": 46,\n        \"heightMm\": 15,\n        \"showValue\": true,\n        \"fontSizePt\": 6\n      },\n      {\n        \"id\": \"price\",\n        \"type\": \"text\",\n        \"source\": \"price\",\n        \"customText\": null,\n        \"xMm\": 2,\n        \"yMm\": 24,\n        \"widthMm\": 46,\n        \"heightMm\": 5,\n        \"fontSizePt\": 9,\n        \"bold\": true,\n        \"align\": \"right\"\n      }\n    ]\n  },\n  \"sample\": {\n    \"name\": \"USB-C Cable 1m\",\n    \"sku\": \"CAB-USB-0042\",\n    \"category\": \"Cables\",\n    \"priceCents\": 125000,\n    \"code\": \"2000000000015\"\n  }\n}",
@@ -5715,7 +5592,7 @@
                     }
                   ]
                 },
-                "description": "The print history, newest first: every print and download with its design, method (`system` print window or `direct` printer), printer, dpi, outcome (`rendered` until reported, `sent`, `failed`), who printed and the items as printed. **Requires the `inventory:write` permission** — Admin and Manager only."
+                "description": "The print history, newest first: every print and download with its design, method (`system` print window or `direct` printer), printer, dpi, outcome (`rendered` until reported, `sent`, `failed`), who printed and the items as printed. **Requires the `inventory:write` permission** \u2014 Admin and Manager only."
               },
               "response": []
             },
@@ -5740,7 +5617,7 @@
                     "jobs"
                   ]
                 },
-                "description": "Prints like *Render Labels* and **records the job**. Answers with the PDF; the job key is in the `X-Label-Job-Key` response header. `action` `print` needs `method` (`system` | `direct`) and `dpi` (203/300/600), `printerName` exactly for `direct`; `download` sends all three as `null` and is recorded as `sent`. Nothing is recorded when the items cannot be printed. **Requires the `inventory:write` permission** — Admin and Manager only.",
+                "description": "Prints like *Render Labels* and **records the job**. Answers with the PDF; the job key is in the `X-Label-Job-Key` response header. `action` `print` needs `method` (`system` | `direct`) and `dpi` (203/300/600), `printerName` exactly for `direct`; `download` sends all three as `null` and is recorded as `sent`. Nothing is recorded when the items cannot be printed. **Requires the `inventory:write` permission** \u2014 Admin and Manager only.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"templateKey\": \"starter_price_tag_50x30\",\n  \"items\": [\n    {\n      \"kind\": \"product\",\n      \"productKey\": \"{{productKey}}\",\n      \"copies\": 3,\n      \"priceCents\": 150000\n    }\n  ],\n  \"action\": \"print\",\n  \"method\": \"direct\",\n  \"printerName\": \"Zebra ZD220\",\n  \"dpi\": 203\n}",
@@ -5770,7 +5647,7 @@
                     "{{labelJobKey}}"
                   ]
                 },
-                "description": "One recorded print (404 `LABEL_JOB_NOT_FOUND`). **Requires the `inventory:write` permission** — Admin and Manager only."
+                "description": "One recorded print (404 `LABEL_JOB_NOT_FOUND`). **Requires the `inventory:write` permission** \u2014 Admin and Manager only."
               },
               "response": []
             },
@@ -5796,7 +5673,7 @@
                     "{{labelJobKey}}"
                   ]
                 },
-                "description": "What the computer's printer step did with a job that is still `rendered`: `sent`, or `failed` with an `error` reason (1-500 characters). 409 `LABEL_JOB_ALREADY_REPORTED` for a download or a second report. **Requires the `inventory:write` permission** — Admin and Manager only.",
+                "description": "What the computer's printer step did with a job that is still `rendered`: `sent`, or `failed` with an `error` reason (1-500 characters). 409 `LABEL_JOB_ALREADY_REPORTED` for a download or a second report. **Requires the `inventory:write` permission** \u2014 Admin and Manager only.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"outcome\": \"failed\",\n  \"error\": \"The printer is offline.\"\n}",
@@ -5855,7 +5732,7 @@
                     }
                   ]
                 },
-                "description": "Every product with its label state: `never` (in stock, never labelled), `needed` (labelled before, but units entered since are still in stock: `receivedSinceLabel`), `labelled`, or `null` (never labelled, nothing in stock). Ordered never → needed → labelled, then by name; `counts` gives each state's total for the search. Failed prints do not count. **Requires the `inventory:write` permission** — Admin and Manager only. A Manager never sees cost prices (Admin only), as on the inventory routes."
+                "description": "Every product with its label state: `never` (in stock, never labelled), `needed` (labelled before, but units entered since are still in stock: `receivedSinceLabel`), `labelled`, or `null` (never labelled, nothing in stock). Ordered never \u2192 needed \u2192 labelled, then by name; `counts` gives each state's total for the search. Failed prints do not count. **Requires the `inventory:write` permission** \u2014 Admin and Manager only. A Manager never sees cost prices (Admin only), as on the inventory routes."
               },
               "response": []
             }
@@ -5896,7 +5773,7 @@
                 {
                   "key": "datePreset",
                   "value": "today",
-                  "description": "Only \"today\" is meaningful — scopes to jobs created today",
+                  "description": "Only \"today\" is meaningful \u2014 scopes to jobs created today",
                   "disabled": true
                 },
                 {
@@ -5917,27 +5794,7 @@
                 }
               ]
             },
-            "description": "List print jobs with search, status filtering, and pagination. `GET /` used to be a static module-status placeholder — it is now this real, authenticated list endpoint (see CLAUDE.md's `app::build_router` public-routes note).\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
-          },
-          "response": []
-        },
-        {
-          "name": "Get Print Job Stats",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{backendBaseUrl}}/api/print-jobs/stats",
-              "host": [
-                "{{backendBaseUrl}}"
-              ],
-              "path": [
-                "api",
-                "print-jobs",
-                "stats"
-              ]
-            },
-            "description": "Print Jobs screen KPI cards: today's job count, today's revenue, open job count, and average job value.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "List print jobs with search, status filtering, and pagination. `GET /` used to be a static module-status placeholder \u2014 it is now this real, authenticated list endpoint (see CLAUDE.md's `app::build_router` public-routes note).\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -6037,7 +5894,7 @@
                 "{{printJobKey}}"
               ]
             },
-            "description": "Fetch a single print job by its Mongo ObjectId or prefixed `key`.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "Fetch a single print job by its Mongo ObjectId or prefixed `key`.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -6049,6 +5906,11 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The job's version, from the job itself."
               }
             ],
             "body": {
@@ -6071,7 +5933,7 @@
                 "{{printJobKey}}"
               ]
             },
-            "description": "Changes the fields sent. `items` is the whole list (an item keeps its `key` when sent back with it); omit it to keep the items. `note` omitted keeps the note, blank removes it. Items of a billed or delivered job are locked (409 `PRINT_JOB_ITEMS_LOCKED`). A job is handed back (`delivered`) only once it is billed (400 `TICKET_NOT_BILLED`; a warranty rework is free and needs no bill); a job billed with the hand-over later gets its warranties then. Needs `print_jobs:write`. `frames` (photo-framing jobs only) lists the wanted frames as `{frameSizeKey, quantity}`; the server copies size and width from the frame size list and they change no price. Omit it on an update to keep them, send `[]` to remove them; locked once billed or handed back. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty. On update, omit `oneLine` to keep it and send null to switch it off; it is locked once the job is billed or handed back."
+            "description": "Changes the fields sent. `If-Match` is required: the job's `version` when it was opened (400 without it; an older version is 409 `VERSION_CONFLICT` with the stored job in `details.server`). `items` is the whole list (an item keeps its `key` when sent back with it); omit it to keep the items. `note` omitted keeps the note, blank removes it. Items of a billed or delivered job are locked (409 `PRINT_JOB_ITEMS_LOCKED`). A job is handed back (`delivered`) only once it is billed (400 `TICKET_NOT_BILLED`; a warranty rework is free and needs no bill); a job billed with the hand-over later gets its warranties then. Needs `print_jobs:write`. `frames` (photo-framing jobs only) lists the wanted frames as `{frameSizeKey, quantity}`; the server copies size and width from the frame size list and they change no price. Omit it on an update to keep them, send `[]` to remove them; locked once billed or handed back. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty. On update, omit `oneLine` to keep it and send null to switch it off; it is locked once the job is billed or handed back."
           },
           "response": []
         },
@@ -6091,12 +5953,12 @@
                 "{{printJobKey}}"
               ]
             },
-            "description": "Soft-deletes a print job (sets `deletedAt` so it can still appear as a sync tombstone).\n\n**Requires the `print_jobs:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role."
+            "description": "Soft-deletes a print job (sets `deletedAt` so it can still appear as a sync tombstone).\n\n**Requires the `print_jobs:write` permission** in the token's `permissions` claim \u2014 granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role."
           },
           "response": []
         }
       ],
-      "description": "Print job ticket CRUD. `jobType` is one of `mug`, `t-shirt`, `handbill`, `banner`, `photo-framing`, `photo-copy`, `print-out`, `custom`. `GET /` is now the real list endpoint, not a status stub — see List Print Jobs' description."
+      "description": "Print job ticket CRUD. `jobType` is one of `mug`, `t-shirt`, `handbill`, `banner`, `photo-framing`, `photo-copy`, `print-out`, `custom`. `GET /` is now the real list endpoint, not a status stub \u2014 see List Print Jobs' description."
     },
     {
       "name": "Quotations",
@@ -6194,7 +6056,7 @@
                 "quotations"
               ]
             },
-            "description": "Create a quotation. It is a price offer only: no stock, payment, invoice or report is touched. `quotationNumber` (`QUO-0001`…) is reserved server-side. Every total is recomputed by the server — none is accepted from the client. A line with `productKey` takes its name, SKU and price from the catalog; a line without one is ad hoc and needs `name` + `unitPriceCents`. With `customer.customerKey` the customer's own record is used; without it `customer.customerName` is required (walk-in). `validUntil` is `YYYY-MM-DD`, today or later. The shop profile is read from Settings and frozen on the quotation.\n\n**Requires a valid Bearer token whose `permissions` claim includes `quotations:manage`** (held by Admin, Manager and Staff). Permission-less tokens get 403 `PERMISSION_DENIED`; a missing token gets 401.\n\nA `productKey` line quotes the price in `sellingPriceCents`, which must be one of the product's current `priceTiers` (409 `PRICE_TIER_UNAVAILABLE` otherwise)."
+            "description": "Create a quotation. It is a price offer only: no stock, payment, invoice or report is touched. `quotationNumber` (`QUO-0001`\u2026) is reserved server-side. Every total is recomputed by the server \u2014 none is accepted from the client. A line with `productKey` takes its name, SKU and price from the catalog; a line without one is ad hoc and needs `name` + `unitPriceCents`. With `customer.customerKey` the customer's own record is used; without it `customer.customerName` is required (walk-in). `validUntil` is `YYYY-MM-DD`, today or later. The shop profile is read from Settings and frozen on the quotation.\n\n**Requires a valid Bearer token whose `permissions` claim includes `quotations:manage`** (held by Admin, Manager and Staff). Permission-less tokens get 403 `PERMISSION_DENIED`; a missing token gets 401.\n\nA `productKey` line quotes the price in `sellingPriceCents`, which must be one of the product's current `priceTiers` (409 `PRICE_TIER_UNAVAILABLE` otherwise)."
           },
           "response": []
         },
@@ -6737,7 +6599,7 @@
                 {
                   "key": "datePreset",
                   "value": "today",
-                  "description": "Only \"today\" is meaningful — scopes to tickets created today",
+                  "description": "Only \"today\" is meaningful \u2014 scopes to tickets created today",
                   "disabled": true
                 },
                 {
@@ -6758,27 +6620,7 @@
                 }
               ]
             },
-            "description": "List repair tickets with search, status filtering, and pagination. `GET /` used to be a static module-status placeholder — it is now this real, authenticated list endpoint (see CLAUDE.md's `app::build_router` public-routes note).\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
-          },
-          "response": []
-        },
-        {
-          "name": "Get Repair Stats",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{backendBaseUrl}}/api/repairs/stats",
-              "host": [
-                "{{backendBaseUrl}}"
-              ],
-              "path": [
-                "api",
-                "repairs",
-                "stats"
-              ]
-            },
-            "description": "Repair Jobs screen KPI cards: today's job count, today's revenue, open ticket count, and average job value.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "List repair tickets with search, status filtering, and pagination. `GET /` used to be a static module-status placeholder \u2014 it is now this real, authenticated list endpoint (see CLAUDE.md's `app::build_router` public-routes note).\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -6878,7 +6720,7 @@
                 "{{repairKey}}"
               ]
             },
-            "description": "Fetch a single repair ticket by its Mongo ObjectId or prefixed `key`.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "Fetch a single repair ticket by its Mongo ObjectId or prefixed `key`.\n\n**Requires a valid Bearer token** (any role \u2014 `CurrentUser`, no specific permission) or the API returns 401."
           },
           "response": []
         },
@@ -6890,6 +6732,11 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The job's version, from the job itself."
               }
             ],
             "body": {
@@ -6912,7 +6759,7 @@
                 "{{repairKey}}"
               ]
             },
-            "description": "Changes what is sent. `customer{customerKey}` changes the job's customer (omit it to keep the current one; 404 `CUSTOMER_NOT_FOUND` for an unknown key); the customer name and phone are always read from the customer's record. `items` replaces the whole list: an item sent with the `key` of one already on the job keeps it (400 for a key not on the job); an item's `discount` is kept only when sent again (omit it to remove the discount), and the same goes for `laborCostCents`; omit `items` to leave them. A billed or handed-back job's items cannot change (409 `REPAIR_ITEMS_LOCKED`). `status: delivered` hands a job back, only once it is billed (400 `TICKET_NOT_BILLED` otherwise; a warranty rework is free and needs no bill); a job billed with `handover: later` gets its warranties then, starting today. Setting a warranty rework to `delivered` takes its stock parts out of stock (`warranty_rework_part_consumption`). Needs `repairs:write`. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty. On update, omit `oneLine` to keep it and send null to switch it off; it is locked once the job is billed or handed back."
+            "description": "Changes what is sent. `If-Match` is required: the job's `version` when it was opened (400 without it; an older version is 409 `VERSION_CONFLICT` with the stored job in `details.server`). `customer{customerKey}` changes the job's customer (omit it to keep the current one; 404 `CUSTOMER_NOT_FOUND` for an unknown key); the customer name and phone are always read from the customer's record. `items` replaces the whole list: an item sent with the `key` of one already on the job keeps it (400 for a key not on the job); an item's `discount` is kept only when sent again (omit it to remove the discount), and the same goes for `laborCostCents`; omit `items` to leave them. A billed or handed-back job's items cannot change (409 `REPAIR_ITEMS_LOCKED`). `status: delivered` hands a job back, only once it is billed (400 `TICKET_NOT_BILLED` otherwise; a warranty rework is free and needs no bill); a job billed with `handover: later` gets its warranties then, starting today. Setting a warranty rework to `delivered` takes its stock parts out of stock (`warranty_rework_part_consumption`). Needs `repairs:write`. `oneLine` {name, warranty} prints the job as one named line with one warranty instead of its items; both are required, and coverage kind \"none\" means no warranty. On update, omit `oneLine` to keep it and send null to switch it off; it is locked once the job is billed or handed back."
           },
           "response": []
         },
@@ -6932,12 +6779,12 @@
                 "{{repairKey}}"
               ]
             },
-            "description": "Soft-deletes a repair ticket (sets `deletedAt` so it can still appear as a sync tombstone).\n\n**Requires the `repairs:write` permission** in the token's `permissions` claim — granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role."
+            "description": "Soft-deletes a repair ticket (sets `deletedAt` so it can still appear as a sync tombstone).\n\n**Requires the `repairs:write` permission** in the token's `permissions` claim \u2014 granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role."
           },
           "response": []
         }
       ],
-      "description": "Repair ticket CRUD. `GET /` is now the real list endpoint, not a status stub — see List Repairs' description."
+      "description": "Repair ticket CRUD. `GET /` is now the real list endpoint, not a status stub \u2014 see List Repairs' description."
     },
     {
       "name": "Repair Services",
@@ -7200,7 +7047,7 @@
                 "print-frame-sizes"
               ]
             },
-            "description": "Adds a size and width; a new one is offered. `widthHundredthsInch` 75 is 0.75 inch. 409 `PRINT_FRAME_SIZE_EXISTS` when that size and width is already saved (spaces, case and `×` ignored, hidden ones included). Needs `print_frame_sizes:manage` (Admin, Manager).",
+            "description": "Adds a size and width; a new one is offered. `widthHundredthsInch` 75 is 0.75 inch. 409 `PRINT_FRAME_SIZE_EXISTS` when that size and width is already saved (spaces, case and `\u00d7` ignored, hidden ones included). Needs `print_frame_sizes:manage` (Admin, Manager).",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"size\": \"8x10\",\n  \"widthHundredthsInch\": 75\n}",
@@ -7374,45 +7221,6 @@
           "response": []
         },
         {
-          "name": "Dashboard Overview",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{backendBaseUrl}}/api/reports/dashboard?preset=today",
-              "host": [
-                "{{backendBaseUrl}}"
-              ],
-              "path": [
-                "api",
-                "reports",
-                "dashboard"
-              ],
-              "query": [
-                {
-                  "key": "preset",
-                  "value": "today",
-                  "description": "Date preset: today, yesterday, this_week, this_month, last_month, this_year, all_time, custom"
-                },
-                {
-                  "key": "from",
-                  "value": "2026-08-01",
-                  "description": "Start date for custom range (YYYY-MM-DD)",
-                  "disabled": true
-                },
-                {
-                  "key": "to",
-                  "value": "2026-08-31",
-                  "description": "End date for custom range (YYYY-MM-DD)",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Executive dashboard overview with overall revenue, repair/print/retail revenue streams, gross/net profits, commissions, and outstanding credit.\n\n**Requires reports:view permission** (Admin and Manager roles)."
-          },
-          "response": []
-        },
-        {
           "name": "Daily Sales Report",
           "request": {
             "method": "GET",
@@ -7434,6 +7242,12 @@
                   "description": "Specific calendar day (YYYY-MM-DD). Defaults to today if omitted."
                 },
                 {
+                  "key": "preset",
+                  "value": "last_month",
+                  "description": "Named period (today, this_month, last_month, ...); today when no period is given",
+                  "disabled": true
+                },
+                {
                   "key": "from",
                   "value": "2026-08-01",
                   "description": "Optional start date for multi-day daily report (YYYY-MM-DD)",
@@ -7448,39 +7262,6 @@
               ]
             },
             "description": "Daily sales report with breakdown by stream (retail, repairs, print) and payment methods (cash, card, online, credit).\n\n**Requires reports:view permission** (Admin and Manager roles)."
-          },
-          "response": []
-        },
-        {
-          "name": "Monthly Profit Report",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{backendBaseUrl}}/api/reports/monthly-profit?month=2026-08",
-              "host": [
-                "{{backendBaseUrl}}"
-              ],
-              "path": [
-                "api",
-                "reports",
-                "monthly-profit"
-              ],
-              "query": [
-                {
-                  "key": "month",
-                  "value": "2026-08",
-                  "description": "Target month in YYYY-MM format. Defaults to current month."
-                },
-                {
-                  "key": "year",
-                  "value": "2026",
-                  "description": "Target year if month omitted (YYYY)",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Monthly profit and financial intelligence report with revenue streams, estimated COGS, gross profit, commission payouts, return refunds, and net profit.\n\n**Requires reports:view permission** (Admin and Manager roles).\n\nGross profit is sales less refunds and cost, by the same rule as profit and loss; net is gross less staff commission. `dailyBreakdown` rows are shop days."
           },
           "response": []
         },
@@ -7928,7 +7709,7 @@
           "response": []
         },
         {
-          "name": "Analytics — Summary KPIs",
+          "name": "Analytics \u2014 Summary KPIs",
           "request": {
             "method": "GET",
             "header": [],
@@ -7973,7 +7754,7 @@
           "response": []
         },
         {
-          "name": "Analytics — Time Series",
+          "name": "Analytics \u2014 Time Series",
           "request": {
             "method": "GET",
             "header": [],
@@ -8018,7 +7799,7 @@
           "response": []
         },
         {
-          "name": "Analytics — Payment Methods",
+          "name": "Analytics \u2014 Payment Methods",
           "request": {
             "method": "GET",
             "header": [],
@@ -8058,7 +7839,7 @@
           "response": []
         },
         {
-          "name": "Analytics — Top Customers",
+          "name": "Analytics \u2014 Top Customers",
           "request": {
             "method": "GET",
             "header": [],
@@ -8094,7 +7875,7 @@
                 {
                   "key": "limit",
                   "value": "20",
-                  "description": "1–100"
+                  "description": "1\u2013100"
                 },
                 {
                   "key": "sortBy",
@@ -8108,7 +7889,7 @@
           "response": []
         },
         {
-          "name": "Analytics — Sales by Category",
+          "name": "Analytics \u2014 Sales by Category",
           "request": {
             "method": "GET",
             "header": [],
@@ -8153,7 +7934,7 @@
           "response": []
         },
         {
-          "name": "Analytics — Cashier Performance",
+          "name": "Analytics \u2014 Cashier Performance",
           "request": {
             "method": "GET",
             "header": [],
@@ -8193,7 +7974,7 @@
           "response": []
         },
         {
-          "name": "Analytics — Sales Patterns",
+          "name": "Analytics \u2014 Sales Patterns",
           "request": {
             "method": "GET",
             "header": [],
@@ -8228,12 +8009,12 @@
                 }
               ]
             },
-            "description": "Weekday × hour sales heatmap (168 cells) plus by-weekday / by-hour rollups, shop-local.\n\n**Requires reports:view permission** (Admin and Manager roles)."
+            "description": "Weekday \u00d7 hour sales heatmap (168 cells) plus by-weekday / by-hour rollups, shop-local.\n\n**Requires reports:view permission** (Admin and Manager roles)."
           },
           "response": []
         },
         {
-          "name": "Analytics — Receivables Aging",
+          "name": "Analytics \u2014 Receivables Aging",
           "request": {
             "method": "GET",
             "header": [],
@@ -8252,16 +8033,16 @@
                 {
                   "key": "asOf",
                   "value": "2027-06-30",
-                  "description": "Snapshot date (YYYY-MM-DD), defaults to today"
+                  "description": "Shop day (YYYY-MM-DD) to count days late to, defaults to today"
                 }
               ]
             },
-            "description": "Open credit invoices bucketed current / 1-30 / 31-60 / 61-90 / 90+ with top debtors.\n\n**Requires reports:view permission** (Admin and Manager roles)."
+            "description": "Open credit invoices by days past their due date (current / 1-30 / 31-60 / 61-90 / 90+) with top debtors.\n\n**Requires reports:view permission** (Admin and Manager roles)."
           },
           "response": []
         },
         {
-          "name": "Analytics — Discounts",
+          "name": "Analytics \u2014 Discounts",
           "request": {
             "method": "GET",
             "header": [],
@@ -8301,7 +8082,7 @@
           "response": []
         },
         {
-          "name": "Analytics — Refunds",
+          "name": "Analytics \u2014 Refunds",
           "request": {
             "method": "GET",
             "header": [],
@@ -8380,7 +8161,7 @@
           "response": []
         },
         {
-          "name": "Analytics — PDF Report",
+          "name": "Analytics \u2014 PDF Report",
           "request": {
             "method": "GET",
             "header": [],
@@ -8459,7 +8240,7 @@
                 }
               ]
             },
-            "description": "List all suppliers (not paginated).\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "List all suppliers (not paginated).\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8508,7 +8289,7 @@
                 "suppliers"
               ]
             },
-            "description": "Create a new supplier. `key` is server-generated, never client-supplied. The response's `key` is what Supplier Products/Purchases requests reference — copy it into the `supplierKey` collection variable (and the `id` into `supplierId`).\n\n**Requires the `suppliers:create` permission** (Admin and Manager hold it; Staff do not). This is the one supplier route a Manager may call: list, get, replace, update and delete still require an Admin JWT (`role: admin` claim, 403 `ADMIN_REQUIRED` otherwise). The API returns 401 with no/invalid token, or 403 `PERMISSION_DENIED` without `suppliers:create`. A newly registered supplier appears in `GET /api/payees?payeeType=supplier` at once."
+            "description": "Create a new supplier. `key` is server-generated, never client-supplied. The response's `key` is what Supplier Products/Purchases requests reference \u2014 copy it into the `supplierKey` collection variable (and the `id` into `supplierId`).\n\n**Requires the `suppliers:create` permission** (Admin and Manager hold it; Staff do not). This is the one supplier route a Manager may call: list, get, replace, update and delete still require an Admin JWT (`role: admin` claim, 403 `ADMIN_REQUIRED` otherwise). The API returns 401 with no/invalid token, or 403 `PERMISSION_DENIED` without `suppliers:create`. A newly registered supplier appears in `GET /api/payees?payeeType=supplier` at once."
           },
           "response": []
         },
@@ -8528,7 +8309,7 @@
                 "{{supplierId}}"
               ]
             },
-            "description": "Fetch a single supplier by its Mongo ObjectId.\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Fetch a single supplier by its Mongo ObjectId.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8562,7 +8343,7 @@
                 "{{supplierId}}"
               ]
             },
-            "description": "Full replace — same shape as Create Supplier. Any optional field (secondaryPhone/email/notes) omitted from the body is cleared, unlike Update Supplier (PATCH) which leaves omitted fields untouched.\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Full replace \u2014 same shape as Create Supplier. Any optional field (secondaryPhone/email/notes) omitted from the body is cleared, unlike Update Supplier (PATCH) which leaves omitted fields untouched.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8596,7 +8377,7 @@
                 "{{supplierId}}"
               ]
             },
-            "description": "Partial update — omit any field to leave it unchanged.\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Partial update \u2014 omit any field to leave it unchanged.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8616,7 +8397,7 @@
                 "{{supplierId}}"
               ]
             },
-            "description": "Delete a single supplier by id. Cascades to remove its Supplier Product links. Blocked with 409 `SUPPLIER_HAS_PURCHASES` while any purchase still references it.\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Delete a single supplier by id. Cascades to remove its Supplier Product links. Blocked with 409 `SUPPLIER_HAS_PURCHASES` while any purchase still references it.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8650,7 +8431,7 @@
                 "batch"
               ]
             },
-            "description": "Delete multiple suppliers at once. Ids that fail to parse as ObjectId, don't resolve, or are blocked by the purchase-history guard are silently skipped — the response count reflects only what was actually deleted.\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Delete multiple suppliers at once. Ids that fail to parse as ObjectId, don't resolve, or are blocked by the purchase-history guard are kept: `deletedCount` counts what was deleted and `skipped` lists each one kept with its `code` and `message`.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8670,7 +8451,7 @@
                 "categories"
               ]
             },
-            "description": "Every distinct `suppliedCategories` tag currently in use across all suppliers, for autocomplete.\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Every distinct `suppliedCategories` tag currently in use across all suppliers, for autocomplete.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8695,7 +8476,7 @@
           "response": []
         }
       ],
-      "description": "Supplier CRUD: contact/business info plus the free-text category tags a supplier deals in. Every route (reads included) requires Admin — see the Admin note on each request."
+      "description": "Supplier CRUD: contact/business info plus the free-text category tags a supplier deals in. Every route (reads included) requires Admin \u2014 see the Admin note on each request."
     },
     {
       "name": "Supplier Products",
@@ -8739,7 +8520,7 @@
                 }
               ]
             },
-            "description": "Lists links scoped to a supplier, a product, or their intersection. At least one of supplierKey/productKey is required (400 otherwise).\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Lists links scoped to a supplier, a product, or their intersection. At least one of supplierKey/productKey is required (400 otherwise).\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8772,7 +8553,7 @@
                 "supplier-products"
               ]
             },
-            "description": "Links a supplier to a product. If the (supplierKey, productKey) pair already has a link, updates its costPriceCents/notes in place instead of creating a duplicate. Both keys must reference existing documents (404 otherwise).\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Links a supplier to a product. If the (supplierKey, productKey) pair already has a link, updates its costPriceCents/notes in place instead of creating a duplicate. Both keys must reference existing documents (404 otherwise).\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8793,7 +8574,7 @@
                 "{{productKey}}"
               ]
             },
-            "description": "Removes a supplier-product link. 404 `SUPPLIER_PRODUCT_LINK_NOT_FOUND` if no such link exists.\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Removes a supplier-product link. 404 `SUPPLIER_PRODUCT_LINK_NOT_FOUND` if no such link exists.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },
@@ -8828,12 +8609,12 @@
                 "{{supplierKey}}"
               ]
             },
-            "description": "Replaces every product link for a supplier with the given set of productKeys. Links for product keys that already existed keep their costPriceCents/notes; ones no longer listed are removed.\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Replaces every product link for a supplier with the given set of productKeys. Links for product keys that already existed keep their costPriceCents/notes; ones no longer listed are removed.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         }
       ],
-      "description": "The many-to-many join between suppliers and inventory products. Every route (reads included) requires Admin — see the Admin note on each request."
+      "description": "The many-to-many join between suppliers and inventory products. Every route (reads included) requires Admin \u2014 see the Admin note on each request."
     },
     {
       "name": "Purchases",
@@ -8877,12 +8658,12 @@
                 }
               ]
             },
-            "description": "Purchase history scoped to a supplier, a product, or their intersection — enriched with supplier/product display data. At least one of supplierKey/productKey is required (400 otherwise).\n\n**Requires Admin JWT** (`role: admin` claim) — every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token.\n\nEach line carries `receiptKey`; lines are created only through a purchase receipt (POST /api/purchase-receipts). Admin only."
+            "description": "Purchase history scoped to a supplier, a product, or their intersection \u2014 enriched with supplier/product display data. At least one of supplierKey/productKey is required (400 otherwise).\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token.\n\nEach line carries `receiptKey`; lines are created only through a purchase receipt (POST /api/purchase-receipts). Admin only."
           },
           "response": []
         }
       ],
-      "description": "Supplier purchase / stock-intake history — recording a stock receipt also bumps the referenced product's stock in Inventory. Every route (reads included) requires Admin — see the Admin note on each request."
+      "description": "Supplier purchase / stock-intake history \u2014 recording a stock receipt also bumps the referenced product's stock in Inventory. Every route (reads included) requires Admin \u2014 see the Admin note on each request."
     },
     {
       "name": "Purchase Receipts",
@@ -9087,52 +8868,6 @@
       "name": "Sync",
       "item": [
         {
-          "name": "Get Changes",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{backendBaseUrl}}/api/sync/changes",
-              "host": [
-                "{{backendBaseUrl}}"
-              ],
-              "path": [
-                "api",
-                "sync",
-                "changes"
-              ],
-              "query": [
-                {
-                  "key": "cursors",
-                  "value": "{\"products\":\"<cursor>\",\"suppliers\":\"<cursor>\"}",
-                  "description": "Per-resource cursor map (JSON) or comma-delimited resource=cursor pairs",
-                  "disabled": true
-                },
-                {
-                  "key": "since",
-                  "value": "<cursor>",
-                  "description": "Shorthand single cursor when syncing only one resource (use with resources=)",
-                  "disabled": true
-                },
-                {
-                  "key": "limit",
-                  "value": "500",
-                  "description": "Per-resource item cap, 1-500 (default 500). 0 = cursor-only response.",
-                  "disabled": true
-                },
-                {
-                  "key": "resources",
-                  "value": "products,suppliers",
-                  "description": "Comma-separated resource names to sync (defaults to all syncable resources)",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Delta sync feed for offline-first clients. Pass `cursors` (JSON map or comma-delimited `resource=cursor,...`) to resume per-resource, or `since` as a shorthand single cursor when syncing one resource. `limit=0` returns no items but still reports `nextCursor` pointing at the newest row — use this after taking a snapshot via the plain REST list endpoints to start incremental syncing without replaying the whole collection. Paging is oldest-first by `(updatedAt, key)`, and deleted rows are returned as tombstone keys under each resource's `deleted` list — see CLAUDE.md's \"Offline sync\" section.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
-          },
-          "response": []
-        },
-        {
           "name": "Sync Status",
           "request": {
             "method": "GET",
@@ -9148,7 +8883,7 @@
                 "status"
               ]
             },
-            "description": "Per-resource watermark: the newest `updatedAt` and its cursor for every syncable resource. A client adopts these cursors directly right after taking a full snapshot via the plain REST list endpoints, so its first `GET /sync/changes` call is a true delta — deriving a starting cursor from `/sync/changes` itself isn't possible, since that endpoint pages oldest-first and would hand back the *first* row's cursor instead.\n\n**Requires a valid Bearer token** (any role — `CurrentUser`, no specific permission) or the API returns 401."
+            "description": "The server time and, for a cloud shop, whether it is set up and whether it loaded the sample data.\n\n**Requires a valid Bearer token** (any role) or the API returns 401."
           },
           "response": []
         },
@@ -9238,7 +8973,7 @@
                 }
               ]
             },
-            "description": "List user accounts (not paginated — a shop's staff roster is small). An Admin's list never includes the Admin account; a Manager's list is filtered to Staff accounts only (any `role` query param a Manager sends is ignored in favor of that).\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone — not even by another Admin, and not even by itself — this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
+            "description": "List user accounts (not paginated \u2014 a shop's staff roster is small). An Admin's list never includes the Admin account; a Manager's list is filtered to Staff accounts only (any `role` query param a Manager sends is ignored in favor of that).\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone \u2014 not even by another Admin, and not even by itself \u2014 this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
           },
           "response": []
         },
@@ -9286,7 +9021,7 @@
                 "users"
               ]
             },
-            "description": "Creates a new user account — admin-provisioned only, there is no public self-registration endpoint. `role` must be within what the caller may create (Admin: manager/staff; Manager: staff) — requesting `admin`, or a role outside the caller's scope, is rejected with 403 `PERMISSION_DENIED`, not just 401. Its default permission set is computed fresh at that user's next login, never stored on the account.\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone — not even by another Admin, and not even by itself — this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
+            "description": "Creates a new user account \u2014 admin-provisioned only, there is no public self-registration endpoint. `role` must be within what the caller may create (Admin: manager/staff; Manager: staff) \u2014 requesting `admin`, or a role outside the caller's scope, is rejected with 403 `PERMISSION_DENIED`, not just 401. Its default permission set is computed fresh at that user's next login, never stored on the account.\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone \u2014 not even by another Admin, and not even by itself \u2014 this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
           },
           "response": []
         },
@@ -9306,7 +9041,7 @@
                 "{{userId}}"
               ]
             },
-            "description": "Fetch a single user account by its Mongo ObjectId. Returns 404 (not 403) if `{{userId}}` resolves to an account outside what the caller may manage — including an Admin account, which reads as \"not found\" to every caller, Admin included.\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone — not even by another Admin, and not even by itself — this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
+            "description": "Fetch a single user account by its Mongo ObjectId. Returns 404 (not 403) if `{{userId}}` resolves to an account outside what the caller may manage \u2014 including an Admin account, which reads as \"not found\" to every caller, Admin included.\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone \u2014 not even by another Admin, and not even by itself \u2014 this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
           },
           "response": []
         },
@@ -9340,7 +9075,7 @@
                 "{{userId}}"
               ]
             },
-            "description": "Partial update — omit any field to leave it unchanged. `password` present means rehash to the new value (takes effect on that user's next login); `isActive: false` deactivates the account, blocking both future logins and its already-issued tokens' next `GET /auth/me` call. A `role` change is checked the same way Create User's `role` is — e.g. a Manager can never promote a Staff account to Manager, and no one can ever set `role: admin`.\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone — not even by another Admin, and not even by itself — this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
+            "description": "Partial update \u2014 omit any field to leave it unchanged. `password` present means rehash to the new value (takes effect on that user's next login); `isActive: false` deactivates the account, blocking both future logins and its already-issued tokens' next `GET /auth/me` call. A `role` change is checked the same way Create User's `role` is \u2014 e.g. a Manager can never promote a Staff account to Manager, and no one can ever set `role: admin`.\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone \u2014 not even by another Admin, and not even by itself \u2014 this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
           },
           "response": []
         },
@@ -9360,7 +9095,7 @@
                 "{{userId}}"
               ]
             },
-            "description": "Delete a user account. Returns 404 (not 403) if `{{userId}}` is outside what the caller may manage — since no role is ever able to manage its own role (Admin doesn't manage Admin, Manager doesn't manage Manager), this also means a caller can never delete their own account through this endpoint; it 404s the same as targeting anyone else out of scope.\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone — not even by another Admin, and not even by itself — this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
+            "description": "Delete a user account. Returns 404 (not 403) if `{{userId}}` is outside what the caller may manage \u2014 since no role is ever able to manage its own role (Admin doesn't manage Admin, Manager doesn't manage Manager), this also means a caller can never delete their own account through this endpoint; it 404s the same as targeting anyone else out of scope.\n\n**Requires `users:manage` (Admin) or `users:manage:staff` (Manager)** in the token's `permissions` claim, or the API returns 403 `PERMISSION_DENIED`. Scope beyond that gate is role-based: an Admin may create/view/edit/delete Manager and Staff accounts; a Manager may do the same to Staff accounts only. An Admin account is never reachable through this endpoint by anyone \u2014 not even by another Admin, and not even by itself \u2014 this is a single-shop deployment with exactly one Admin, bootstrapped via `cargo run --bin seed_admin` and otherwise untouchable via the API."
           },
           "response": []
         }
@@ -9406,7 +9141,7 @@
                 "reserve"
               ]
             },
-            "description": "Server-reserves a block of sequential human-facing numbers for one sequence name (`invoice`, `repair`, `printJob`, `purchase`) — how a ticket created offline still gets its number minted by the server instead of guessed client-side. `blockSize` defaults to the server's configured size when omitted; unknown names return 400. Response carries the reserved range.\n\n**Requires a valid Bearer token** (any role)."
+            "description": "Server-reserves a block of sequential human-facing numbers for one sequence name (`invoice`, `repair`, `printJob`, `purchase`) \u2014 how a ticket created offline still gets its number minted by the server instead of guessed client-side. `blockSize` defaults to the server's configured size when omitted; unknown names return 400. Response carries the reserved range.\n\n**Requires a valid Bearer token** (any role)."
           },
           "response": []
         }
@@ -9454,7 +9189,7 @@
                 "imports"
               ]
             },
-            "description": "Submits a batch of extracted spreadsheet rows for server-side validation and database persistence. Requires CurrentUser with write permission for the target module (e.g. inventory:write for inventory).\n\nA row with stock comes in as an `import` stock batch at its `sellingPrice`/`costPrice`; such a row must carry its cost price."
+            "description": "Submits a batch of extracted spreadsheet rows for server-side validation and database persistence. Requires CurrentUser with write permission for the target module (e.g. inventory:write for inventory).\n\nA row with stock comes in as an `import` stock batch at its `sellingPrice`/`costPrice`; such a row must carry its cost price.\n\n`autoCreateCategories` adds categories, which only an Admin may do: 403 `ADMIN_REQUIRED` from anyone else, and nothing is imported."
           },
           "response": []
         },
@@ -9490,7 +9225,7 @@
                 }
               ]
             },
-            "description": "Lists previous import batches with status, counts, and timestamps. Requires CurrentUser."
+            "description": "Lists previous import batches with status, counts, and timestamps. Requires `inventory:write` (Admin and Manager)."
           },
           "response": []
         },
@@ -9510,7 +9245,7 @@
                 "{{importBatchKey}}"
               ]
             },
-            "description": "Retrieves full details of a specific import batch including any row-level error entries. Requires CurrentUser."
+            "description": "Retrieves full details of a specific import batch including any row-level error entries. Requires `inventory:write` (Admin and Manager)."
           },
           "response": []
         }
@@ -9549,7 +9284,7 @@
                 "export"
               ]
             },
-            "description": "Exports a full snapshot of all SQLite tables and optional client settings in JSON format. Desktop-only backup feature.\n\n**Requires Admin JWT** (`role: admin` claim) — returns 401 if unauthenticated or 403 `ADMIN_REQUIRED` for non-admin."
+            "description": "Exports a full snapshot of all SQLite tables and optional client settings in JSON format. Desktop-only backup feature.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 returns 401 if unauthenticated or 403 `ADMIN_REQUIRED` for non-admin."
           },
           "response": []
         },
@@ -9583,7 +9318,7 @@
                 "import"
               ]
             },
-            "description": "Atomically restores all tables from a provided backup JSON payload under an SQLite transaction. Validates foreign keys and clears report caches. Desktop-only restore feature.\n\n**Requires Admin JWT** (`role: admin` claim) — returns 401 if unauthenticated or 403 `ADMIN_REQUIRED` for non-admin."
+            "description": "Atomically restores all tables from a provided backup JSON payload under an SQLite transaction. Validates foreign keys and clears report caches. Desktop-only restore feature.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 returns 401 if unauthenticated or 403 `ADMIN_REQUIRED` for non-admin.\n\nRefused with 409 `RESTORE_WHILE_LINKED` while the desktop is linked to a cloud shop."
           },
           "response": []
         }
@@ -9609,7 +9344,7 @@
                 "shop-profile"
               ]
             },
-            "description": "Returns the shop profile, including `allowSharedUserSessions` (`false` = Personal per-cashier shifts, `true` = SharedShop single shift & `\"shop\"` drawer) and `allowStaffMultiDeviceSessions` (`false` = Staff single-device lock while Personal shift is open, `true` = Staff may use multiple devices for their Personal shift)."
+            "description": "Returns the shop profile, including `allowSharedUserSessions` (`false` = Personal per-cashier shifts, `true` = SharedShop single shift & `\"shop\"` drawer) and `allowStaffMultiDeviceSessions` (`false` = Staff single-device lock while Personal shift is open, `true` = Staff may use multiple devices for their Personal shift). `printOutstandingBills` says whether invoices and receipts list the customer's other unpaid bills."
           },
           "response": []
         },
@@ -9634,10 +9369,10 @@
                 "shop-profile"
               ]
             },
-            "description": "Admin only (`settings:manage`). Updates shop profile fields. Switching `allowSharedUserSessions` is transactional and requires BOTH zero active shifts across `open`/`closing`/`reopened` (`409 ACTIVE_SESSIONS_EXIST`) AND zero total balance across `drawer_state` (`409 DRAWER_BALANCE_NONZERO`). Toggling `allowStaffMultiDeviceSessions` inside Personal mode requires zero active shifts (`409 ACTIVE_SESSIONS_EXIST`) and does NOT require a zero drawer balance; attempting to change `allowStaffMultiDeviceSessions` while staying in `SharedShop` mode returns a 400 validation error. `dailySalesGoalCents` sets the dashboard's daily sales goal (1 to 10,000,000,000 cents); 0 removes it.",
+            "description": "Admin only (`settings:manage`). Updates shop profile fields. Switching `allowSharedUserSessions` is transactional and requires BOTH zero active shifts across `open`/`closing`/`reopened` (`409 ACTIVE_SESSIONS_EXIST`) AND zero total balance across `drawer_state` (`409 DRAWER_BALANCE_NONZERO`). Toggling `allowStaffMultiDeviceSessions` inside Personal mode requires zero active shifts (`409 ACTIVE_SESSIONS_EXIST`) and does NOT require a zero drawer balance; attempting to change `allowStaffMultiDeviceSessions` while staying in `SharedShop` mode returns a 400 validation error. `dailySalesGoalCents` sets the dashboard's daily sales goal (1 to 10,000,000,000 cents); 0 removes it. `printOutstandingBills` lists the customer's other unpaid bills on printed invoices and receipts.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"tradingName\": \"Shop 55\",\n  \"dailySalesGoalCents\": 2500000,\n  \"allowSharedUserSessions\": false,\n  \"allowStaffMultiDeviceSessions\": true\n}",
+              "raw": "{\n  \"tradingName\": \"Shop 55\",\n  \"dailySalesGoalCents\": 2500000,\n  \"allowSharedUserSessions\": false,\n  \"allowStaffMultiDeviceSessions\": true,\n  \"printOutstandingBills\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9823,7 +9558,7 @@
                 "setup"
               ]
             },
-            "description": "Executes initial system setup, bootstrapping the administrator account and optionally loading demo data. Idempotently guarded against duplicate execution."
+            "description": "Executes initial system setup, bootstrapping the administrator account and optionally loading demo data. Idempotently guarded against duplicate execution.\n\nThe password is kept exactly as typed and must pass the same strength rule as any account. The sign-in it returns is in the login history."
           },
           "response": []
         },
@@ -10142,7 +9877,7 @@
       "description": "Server-to-server endpoints (identity service and the admin console). Not for browsers: authenticated by a shared secret, and nginx refuses to forward /api/internal/ from the internet.",
       "item": [
         {
-          "name": "Provision Shop (identity → POS)",
+          "name": "Provision Shop (identity \u2192 POS)",
           "request": {
             "auth": {
               "type": "noauth"
@@ -10179,12 +9914,12 @@
                 "provision"
               ]
             },
-            "description": "Registers a shop created by the identity service and, when `owner` is present, its first Admin login (using the account's existing Argon2id hash, so the same password works in the POS). Idempotent: replaying the same tenant is a no-op; a shop code owned by a different tenant is 409 SHOP_CODE_ALREADY_EXISTS; an existing Admin is left alone. `owner` is omitted for desktop sign-ups."
+            "description": "Registers a shop created by the identity service and, when `owner` is present, its first Admin login (using the account's existing Argon2id hash, so the same password works in the POS). Idempotent: replaying the same tenant only refreshes the Admin's display name (the shop's own settings decide its name); a shop code owned by a different tenant is 409 SHOP_CODE_ALREADY_EXISTS; an existing Admin is left alone. `owner` is omitted for desktop sign-ups."
           },
           "response": []
         },
         {
-          "name": "Set Shop Suspension (identity → POS)",
+          "name": "Set Shop Suspension (identity \u2192 POS)",
           "request": {
             "auth": {
               "type": "noauth"
@@ -10586,7 +10321,7 @@
                 {
                   "key": "q",
                   "value": "WTY-000001",
-                  "description": "Whatever was scanned or typed: a warranty number (WTY-…), an invoice number (INV-…), an exact serial or IMEI, a phone number (matched on its last nine digits), or the start of a serial (4+ characters). The server decides which; `matchedBy` says."
+                  "description": "Whatever was scanned or typed: a warranty number (WTY-\u2026), an invoice number (INV-\u2026), an exact serial or IMEI, a phone number (matched on its last nine digits), or the start of a serial (4+ characters). The server decides which; `matchedBy` says."
                 }
               ]
             },
@@ -11336,85 +11071,85 @@
     {
       "key": "productId",
       "value": "65f1a2b3c4d5e6f7a8b9c0d1",
-      "description": "Sample product ObjectId — replace with a real id from List Products."
+      "description": "Sample product ObjectId \u2014 replace with a real id from List Products."
     },
     {
       "key": "categoryKey",
       "value": "cat_xxxxxxxxxxxxxxxx",
-      "description": "A category's system-generated `key` (seeded via `cargo run --bin seed_providers`) — grab a real value from the List Categories / Create Category / Valid Categories response, never the display name."
+      "description": "A category's system-generated `key` (seeded via `cargo run --bin seed_providers`) \u2014 grab a real value from the List Categories / Create Category / Valid Categories response, never the display name."
     },
     {
       "key": "subcategoryKey",
       "value": "subcat_xxxxxxxxxxxxxxxx",
-      "description": "A subcategory's system-generated `key`, valid under categoryKey — grab a real value from the same responses as categoryKey, never the display name."
+      "description": "A subcategory's system-generated `key`, valid under categoryKey \u2014 grab a real value from the same responses as categoryKey, never the display name."
     },
     {
       "key": "productKey",
       "value": "prod_xxxxxxxxxxxxxxxx",
-      "description": "A product's system-generated `key` (from List/Get/Create Product) — used by Supplier Products/Purchases requests, never the raw productId."
+      "description": "A product's system-generated `key` (from List/Get/Create Product) \u2014 used by Supplier Products/Purchases requests, never the raw productId."
     },
     {
       "key": "customerKey",
       "value": "cus_xxxxxxxxxxxxxxxx",
-      "description": "A customer's system-generated `key` (seeded via `cargo run --bin seed_customers` or created via Create Customer) — used to scope Billing > List Invoices and to link a sale to a customer in Complete Sale."
+      "description": "A customer's system-generated `key` (seeded via `cargo run --bin seed_customers` or created via Create Customer) \u2014 used to scope Billing > List Invoices and to link a sale to a customer in Complete Sale."
     },
     {
       "key": "employeeId",
       "value": "65f1a2b3c4d5e6f7a8b9c0d1",
       "type": "default",
-      "description": "An employee's MongoDB hex ObjectId — Create Employee test script saves it automatically; used by Get/Update/Delete Employee."
+      "description": "An employee's MongoDB hex ObjectId \u2014 Create Employee test script saves it automatically; used by Get/Update/Delete Employee."
     },
     {
       "key": "employeeKey",
       "value": "emp_xxxxxxxxxxxxxxxx",
       "type": "default",
-      "description": "An employee's system-generated business key (e.g. emp_...) — saved by Create Employee test script; used by Create/Update User and Reports > Employee Commission Itemized Lines."
+      "description": "An employee's system-generated business key (e.g. emp_...) \u2014 saved by Create Employee test script; used by Create/Update User and Reports > Employee Commission Itemized Lines."
     },
     {
       "key": "supplierId",
       "value": "65f1a2b3c4d5e6f7a8b9c0d1",
-      "description": "Sample supplier ObjectId — replace with a real id from List Suppliers / Create Supplier."
+      "description": "Sample supplier ObjectId \u2014 replace with a real id from List Suppliers / Create Supplier."
     },
     {
       "key": "supplierKey",
       "value": "sup_xxxxxxxxxxxxxxxx",
-      "description": "A supplier's system-generated `key` (from List/Get/Create Supplier) — used by Supplier Products/Purchases requests, never the raw supplierId."
+      "description": "A supplier's system-generated `key` (from List/Get/Create Supplier) \u2014 used by Supplier Products/Purchases requests, never the raw supplierId."
     },
     {
       "key": "userId",
       "value": "65f1a2b3c4d5e6f7a8b9c0d1",
-      "description": "A user account's Mongo ObjectId (from Login's response, or List/Create User) — used by Get/Update/Delete User and to filter List Login Sessions."
+      "description": "A user account's Mongo ObjectId (from Login's response, or List/Create User) \u2014 used by Get/Update/Delete User and to filter List Login Sessions."
     },
     {
       "key": "invoiceKey",
       "value": "inv_xxxxxxxxxxxxxxxx",
-      "description": "An invoice's system-generated `key` (from Complete Sale / List/Get Invoice) — used by the invoice-scoped Billing requests below."
+      "description": "An invoice's system-generated `key` (from Complete Sale / List/Get Invoice) \u2014 used by the invoice-scoped Billing requests below."
     },
     {
       "key": "printJobKey",
       "value": "prj_xxxxxxxxxxxxxxxx",
-      "description": "A print job's system-generated `key` (from List/Get/Create Print Job) — used by Get/Update/Delete Print Job."
+      "description": "A print job's system-generated `key` (from List/Get/Create Print Job) \u2014 used by Get/Update/Delete Print Job."
     },
     {
       "key": "quotationKey",
       "value": "quo_xxxxxxxxxxxxxxxx",
-      "description": "A quotation's system-generated `key` (from List/Create Quotation) — used by Get/Cancel/Print Quotation."
+      "description": "A quotation's system-generated `key` (from List/Create Quotation) \u2014 used by Get/Cancel/Print Quotation."
     },
     {
       "key": "repairKey",
       "value": "rep_xxxxxxxxxxxxxxxx",
-      "description": "A repair ticket's system-generated `key` (from List/Get/Create Repair) — used by Get/Update/Delete Repair."
+      "description": "A repair ticket's system-generated `key` (from List/Get/Create Repair) \u2014 used by Get/Update/Delete Repair."
     },
     {
       "key": "creditNoteKey",
       "value": "cn_xxxxxxxxxxxxxxxx",
-      "description": "A credit note's system-generated `key` (from Create Credit Note / List Credit Notes) — used by Get Credit Note / Void Credit Note."
+      "description": "A credit note's system-generated `key` (from Create Credit Note / List Credit Notes) \u2014 used by Get Credit Note / Void Credit Note."
     },
     {
       "key": "customerId",
       "value": "64b000000000000000000000",
       "type": "default",
-      "description": "A customer's Mongo hex ID — Create Customer's test script saves it automatically. Customer routes accept either this or {{customerKey}}."
+      "description": "A customer's Mongo hex ID \u2014 Create Customer's test script saves it automatically. Customer routes accept either this or {{customerKey}}."
     },
     {
       "key": "importBatchKey",

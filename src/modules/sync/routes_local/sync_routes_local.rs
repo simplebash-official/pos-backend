@@ -49,7 +49,7 @@ pub(super) async fn apply_changes(
 ) -> AppResult<Json<ApiResponse<ApplyResponse>>> {
     let result = apply::apply_batch(&app.db, &app.config, body).await?;
     // Sales, stock and balances just changed underneath the dashboards.
-    app.reports_engine.invalidate_active();
+    app.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(result, "Changes applied")))
 }
 

@@ -2,13 +2,9 @@
 
 use axum::http::StatusCode;
 
-use chrono::Utc;
-
 use serde_json::json;
 
 use simplebash_pos_backend::domain::users::Role;
-
-use simplebash_pos_backend::modules::sync::cursor::encode_cursor;
 
 use crate::common;
 use crate::helpers::{
@@ -19,6 +15,7 @@ use crate::helpers::{
 #[tokio::test]
 async fn unauthenticated_and_unprivileged_requests_are_rejected() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
 
     let (status, _) = send_anon(
         &app.router,
@@ -44,6 +41,7 @@ async fn unauthenticated_and_unprivileged_requests_are_rejected() {
 #[tokio::test]
 async fn complete_sale_retail_cash_decrements_stock_and_marks_paid() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (product_id, product_key, price) = seed_product(&app).await;
 
@@ -113,67 +111,10 @@ async fn complete_sale_retail_cash_decrements_stock_and_marks_paid() {
     assert_eq!(product["stockQuantity"], 8, "stock should decrement by 2");
 }
 
-/// Proves the sync registration (`SYNCABLE` in `modules::sync::service`)
-/// reads live data through the real `complete_sale` endpoint, not just a
-/// hand-seeded Mongo row like `sync_test.rs`'s DTO-parity test does.
-#[tokio::test]
-async fn complete_sale_invoice_is_immediately_visible_via_sync_changes() {
-    let app = common::spawn_app().await;
-    let token = staff_token(&app.config);
-    let (_product_id, product_key, price) = seed_product(&app).await;
-
-    // Anchor to a cursor from just before the sale so the delta feed is
-    // scoped to exactly the invoice this test creates.
-    let watermark = encode_cursor(Utc::now() - chrono::Duration::seconds(5), "");
-
-    let mut payload = base_sale_payload();
-    payload["items"] = json!([{
-        "productKey": product_key,
-        "sellingPriceCents": price,
-        "quantity": 1,
-        "discountCents": 0,
-        "sourceType": "retail",
-    }]);
-    payload["payment"]["amountReceivedCents"] = json!(price);
-
-    let (status, body) = send_authed(
-        &app.router,
-        "POST",
-        "/api/billing/sales",
-        Some(payload),
-        &token,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "Body: {body}");
-    let invoice_key = body["data"]["invoice"]["key"]
-        .as_str()
-        .expect("the value is a string")
-        .to_string();
-
-    let (status, sync_body) = send_authed(
-        &app.router,
-        "GET",
-        &format!("/api/sync/changes?resources=invoices&since={watermark}"),
-        None,
-        &token,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "Body: {sync_body}");
-
-    let items = sync_body["data"]["changes"]["invoices"]["items"]
-        .as_array()
-        .expect("invoices items must be an array");
-    let item = items
-        .iter()
-        .find(|item| item["key"] == json!(invoice_key))
-        .expect("the invoice created via complete_sale must appear in the sync delta feed");
-    assert_eq!(item["status"], "paid");
-    assert_eq!(item["totalCents"], price);
-}
-
 #[tokio::test]
 async fn complete_sale_retail_item_ignores_client_supplied_name_and_price() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_product_id, product_key, price) = seed_product(&app).await;
 
@@ -210,6 +151,7 @@ async fn complete_sale_retail_item_ignores_client_supplied_name_and_price() {
 #[tokio::test]
 async fn complete_sale_ad_hoc_retail_item_requires_name_and_unit_price() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -257,6 +199,7 @@ async fn complete_sale_ad_hoc_retail_item_requires_name_and_unit_price() {
 #[tokio::test]
 async fn complete_sale_credit_sale_increases_customer_balance_and_stays_pending() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_customer_id, customer_key) = seed_customer(&app).await;
 
@@ -303,6 +246,7 @@ async fn complete_sale_credit_sale_increases_customer_balance_and_stays_pending(
 #[tokio::test]
 async fn complete_sale_credit_sale_with_deposit_is_partially_paid() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_customer_id, customer_key) = seed_customer(&app).await;
 
@@ -310,6 +254,7 @@ async fn complete_sale_credit_sale_with_deposit_is_partially_paid() {
     payload["customer"] = json!({ "customerKey": customer_key });
     payload["payment"]["isCredit"] = json!(true);
     payload["payment"]["amountReceivedCents"] = json!(50000);
+    payload["payment"]["depositMethod"] = json!("cash");
     payload["payment"]["dueDate"] = json!("2099-01-01");
     payload["items"] = json!([{
         "name": "Ad-hoc repair charge",
@@ -369,6 +314,7 @@ async fn complete_sale_credit_sale_with_deposit_is_partially_paid() {
 #[tokio::test]
 async fn complete_sale_rejects_deposit_at_or_above_total() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_customer_id, customer_key) = seed_customer(&app).await;
 
@@ -376,6 +322,7 @@ async fn complete_sale_rejects_deposit_at_or_above_total() {
     payload["customer"] = json!({ "customerKey": customer_key });
     payload["payment"]["isCredit"] = json!(true);
     payload["payment"]["amountReceivedCents"] = json!(150000);
+    payload["payment"]["depositMethod"] = json!("cash");
     payload["payment"]["dueDate"] = json!("2099-01-01");
     payload["items"] = json!([{
         "name": "Ad-hoc repair charge",
@@ -399,6 +346,7 @@ async fn complete_sale_rejects_deposit_at_or_above_total() {
 #[tokio::test]
 async fn complete_sale_credit_deposit_by_card_records_card_payment_and_invoice_last4() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_customer_id, customer_key) = seed_customer(&app).await;
 
@@ -437,6 +385,7 @@ async fn complete_sale_credit_deposit_by_card_records_card_payment_and_invoice_l
 #[tokio::test]
 async fn void_credit_invoice_with_deposit_reverses_only_the_remainder() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let admin = admin_token(&app.config);
     let (_customer_id, customer_key) = seed_customer(&app).await;
@@ -445,6 +394,7 @@ async fn void_credit_invoice_with_deposit_reverses_only_the_remainder() {
     payload["customer"] = json!({ "customerKey": customer_key });
     payload["payment"]["isCredit"] = json!(true);
     payload["payment"]["amountReceivedCents"] = json!(50000);
+    payload["payment"]["depositMethod"] = json!("cash");
     payload["payment"]["dueDate"] = json!("2099-01-01");
     payload["items"] = json!([{
         "name": "Ad-hoc repair charge",
@@ -496,6 +446,7 @@ async fn void_credit_invoice_with_deposit_reverses_only_the_remainder() {
 #[tokio::test]
 async fn record_payment_after_deposit_pays_off_to_paid() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_customer_id, customer_key) = seed_customer(&app).await;
 
@@ -503,6 +454,7 @@ async fn record_payment_after_deposit_pays_off_to_paid() {
     payload["customer"] = json!({ "customerKey": customer_key });
     payload["payment"]["isCredit"] = json!(true);
     payload["payment"]["amountReceivedCents"] = json!(50000);
+    payload["payment"]["depositMethod"] = json!("cash");
     payload["payment"]["dueDate"] = json!("2099-01-01");
     payload["items"] = json!([{
         "name": "Credit Purchase",
@@ -661,6 +613,7 @@ async fn sales_and_invoice_payments_return_session_closing_during_shared_blind_c
 #[tokio::test]
 async fn complete_sale_charge_line_moves_no_stock_and_records_its_cost() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (product_id, product_key, price) = seed_product(&app).await;
 
@@ -720,6 +673,7 @@ async fn complete_sale_charge_line_moves_no_stock_and_records_its_cost() {
 #[tokio::test]
 async fn complete_sale_refuses_a_malformed_charge_line() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
     let (_, product_key, price) = seed_product(&app).await;
 
@@ -785,6 +739,7 @@ async fn complete_sale_refuses_a_malformed_charge_line() {
 #[tokio::test]
 async fn complete_sale_saves_a_charge_cost_with_its_invoice() {
     let app = common::spawn_app_isolated().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = admin_token(&app.config);
     let mut payload = base_sale_payload();
     payload["items"] = json!([

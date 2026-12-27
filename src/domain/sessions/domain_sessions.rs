@@ -115,8 +115,9 @@ pub struct CashMovementListQuery {
     pub category_keys: Option<Vec<String>>,
     pub payee_key: Option<String>,
     pub recorded_late: Option<bool>,
-    pub date_preset: Option<String>,
+    /// First shop day (`YYYY-MM-DD`).
     pub from: Option<String>,
+    /// Last shop day (`YYYY-MM-DD`), included.
     pub to: Option<String>,
     pub page: Option<u64>,
     pub limit: Option<u64>,
@@ -462,8 +463,9 @@ pub struct SessionListQuery {
     pub terminal_id: Option<String>,
     pub cashier_id: Option<String>,
     pub status: Option<String>,
-    pub date_preset: Option<String>,
+    /// First shop day (`YYYY-MM-DD`).
     pub from: Option<String>,
+    /// Last shop day (`YYYY-MM-DD`), included.
     pub to: Option<String>,
     pub page: Option<u64>,
     pub limit: Option<u64>,

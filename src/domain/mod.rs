@@ -9,6 +9,7 @@ pub mod auth;
 pub mod backup;
 pub mod balances;
 pub mod billing;
+pub mod bulk_delete;
 pub mod bundles;
 pub mod cash_categories;
 pub mod cash_settings;

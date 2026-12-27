@@ -13,6 +13,8 @@ pub use tenants_service::ensure_tenant_data;
 
 pub use tenants_service::ProvisionOutcome;
 pub use tenants_service::ProvisionOwner;
+pub(crate) use tenants_service::find_shop;
+pub(crate) use tenants_service::in_shop;
 pub(crate) use tenants_service::lookup_shop_details;
 pub use tenants_service::normalize_shop_code;
 pub use tenants_service::provision_shop;

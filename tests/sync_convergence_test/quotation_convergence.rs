@@ -155,6 +155,87 @@ async fn concurrent_quotation_cancels_and_creates_converge_across_devices_and_th
     cloud.mongo().drop().await.ok();
 }
 
+/// A sale made from a quotation is voided on one device while the other still holds the quotation
+/// as billed. Everybody must end with it open again, billed again once, and nobody undoing it.
+#[tokio::test]
+async fn a_quotation_opened_again_by_a_voided_sale_converges() {
+    let cloud = common::spawn_app_multi_tenant().await;
+    start_consumer(&cloud).await;
+
+    let mut devices = vec![Device::new(43, &cloud).await, Device::new(44, &cloud).await];
+    for d in &devices {
+        d.sync(
+            "POST",
+            "/api/sync/enable",
+            Some(json!({ "tenantId": TENANT, "deviceId": d.id })),
+        )
+        .await;
+        reserve_blocks(&cloud, d).await;
+    }
+    let quotation = json!({
+        "customer": { "customerName": "Nimal" },
+        "items": [{ "name": "Fitting", "unitPriceCents": 500, "quantity": 1, "discountCents": 0 }],
+        "validUntil": "2099-12-31"
+    });
+    let quotation = devices[0]
+        .api("POST", "/api/quotations", Some(quotation))
+        .await["data"]["key"]
+        .clone();
+    let sale = json!({
+        "staff": { "cashierName": "Alice" },
+        "items": [{ "name": "Fitting", "sourceType": "charge", "unitPriceCents": 500,
+            "unitCostCents": 0, "quantity": 1, "discountCents": 0 }],
+        "payment": { "paymentMethod": "card", "advances": [], "isCredit": false,
+            "amountReceivedCents": 500 },
+        "quotationKey": quotation,
+        "shopProfileSnapshot": { "tradingName": "TechFix Repairs" }
+    });
+    let sold = devices[0]
+        .api("POST", "/api/billing/sales", Some(sale.clone()))
+        .await["data"]["invoice"]["key"]
+        .as_str()
+        .expect("the value is a string")
+        .to_string();
+    push_all(&cloud, &devices[0]).await;
+    wait_for_cloud_quiet(&cloud).await;
+    bootstrap(&cloud, &mut devices[1]).await;
+
+    let stored = "SELECT status, reopened_count, fulfilled_by_invoice_key FROM quotations";
+    for (step, expected) in [
+        ("void", ("active", 1, false)),
+        ("sell", ("fulfilled", 1, true)),
+    ] {
+        if step == "void" {
+            let uri = format!("/api/billing/invoices/{sold}/void");
+            devices[0]
+                .api("POST", &uri, Some(json!({ "reason": "Mistake" })))
+                .await;
+        } else {
+            devices[1]
+                .api("POST", "/api/billing/sales", Some(sale.clone()))
+                .await;
+        }
+        for _ in 0..2 {
+            for d in &devices {
+                push_all(&cloud, d).await;
+            }
+            wait_for_cloud_quiet(&cloud).await;
+            for d in devices.iter_mut() {
+                pull_all(&cloud, d).await;
+            }
+        }
+        for d in &devices {
+            let row: (String, i64, Option<String>) = sqlx::query_as(stored)
+                .fetch_one(d.pool())
+                .await
+                .expect("the quotation is stored");
+            let row = (row.0.as_str(), row.1, row.2.is_some());
+            assert_eq!(row, expected, "after the {step} on {}", d.id);
+        }
+    }
+    cloud.mongo().drop().await.ok();
+}
+
 /// Two devices independently create a category with the SAME name, offline.
 /// Business rules cannot stop this (each device only ever sees its own local
 /// row), so the merge is the last line of defense: the losing name is renamed

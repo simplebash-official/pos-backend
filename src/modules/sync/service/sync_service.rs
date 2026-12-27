@@ -1,8 +1,5 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
-use crate::domain::sync::{
-    ResourceChanges, ResourceSyncStatus, SyncChangesQuery, SyncChangesResponse, SyncStatusResponse,
-};
 use crate::modules::billing::service as billing_service;
 use crate::modules::billing::service::{
     credit_notes as billing_credit_notes_service, payments as billing_payments_service,
@@ -22,239 +19,17 @@ use crate::modules::quotations::service as quotations_service;
 use crate::modules::repairs::service as repairs_service;
 use crate::modules::supplier_products::service::link as supplier_products_service;
 use crate::modules::suppliers::service as suppliers_service;
-use crate::modules::sync::cursor::{DecodedCursor, decode_cursor, encode_cursor};
-use crate::modules::sync::repository;
-use chrono::Utc;
+use crate::modules::sync::resources::snake_to_camel;
 use mongodb::bson::Document;
 use serde_json::Value;
-use std::collections::HashMap;
 
-const DEFAULT_LIMIT: u64 = 500;
-
-const MAX_LIMIT: u64 = 500;
-
-/// Collections whose REST routes are Admin-only (`AdminUser` on every
-/// suppliers / supplier-products / purchases route — pricing and cost data).
-/// The delta feed must not hand them to anyone the REST API would refuse.
-const ADMIN_ONLY_COLLECTIONS: &[&str] = &["suppliers", "supplier_products", "purchases"];
-
-/// Maps a caller-supplied resource name to its collection, accepting the
-/// snake_case spelling of the two multi-word names as an alias.
-fn collection_for(resource: &str) -> Option<&'static str> {
-    SYNCABLE
-        .iter()
-        .find(|(name, collection)| {
-            *name == resource
-                || (resource == "supplier_products" && *collection == "supplier_products")
-                || (resource == "stock_movements" && *collection == "stock_movements")
-                || (resource == "stock_batches" && *collection == "stock_batches")
-                || (resource == "print_jobs" && *collection == "print_jobs")
-        })
-        .map(|(_, collection)| *collection)
-}
-
-fn parse_cursors_map(query: &SyncChangesQuery) -> AppResult<HashMap<String, String>> {
-    let mut map = HashMap::new();
-
-    if let Some(ref cursors_raw) = query.cursors {
-        let trimmed = cursors_raw.trim();
-        if trimmed.starts_with('{') {
-            if let Ok(parsed) = serde_json::from_str::<HashMap<String, String>>(trimmed) {
-                map.extend(parsed);
-            }
-        } else {
-            for pair in trimmed.split(',') {
-                if let Some((k, v)) = pair.split_once('=') {
-                    map.insert(k.trim().to_string(), v.trim().to_string());
-                }
-            }
-        }
-    }
-
-    if let Some(ref since) = query.since
-        && let Some(ref resources) = query.resources
-    {
-        for r in resources.split(',') {
-            let name = r.trim();
-            if !name.is_empty() && !map.contains_key(name) {
-                map.insert(name.to_string(), since.clone());
-            }
-        }
-    }
-
-    Ok(map)
-}
-
-/// `caller_is_admin == false` silently drops the Admin-only resources
-/// (`ADMIN_ONLY_COLLECTIONS`) from the response, the same way an unknown
-/// resource name is skipped.
-pub async fn get_changes(
-    db: &Db,
-    query: SyncChangesQuery,
-    caller_is_admin: bool,
-) -> AppResult<SyncChangesResponse> {
-    let server_time = Utc::now();
-    let requested_limit = query.limit.unwrap_or(DEFAULT_LIMIT);
-    // `limit = 0` means "tell me the cursor, send me nothing".
-    let cursor_only = requested_limit == 0;
-    let limit = if cursor_only {
-        0
-    } else {
-        requested_limit.clamp(1, MAX_LIMIT)
-    };
-    let cursors_map = parse_cursors_map(&query)?;
-
-    let requested_resources: Vec<String> = match query.resources {
-        Some(ref res_str) => res_str
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
-        None => SYNCABLE.iter().map(|(name, _)| name.to_string()).collect(),
-    };
-
-    let mut changes = HashMap::new();
-
-    for resource in requested_resources {
-        let Some(collection_name) = collection_for(&resource) else {
-            continue;
-        };
-        if !caller_is_admin && ADMIN_ONLY_COLLECTIONS.contains(&collection_name) {
-            continue;
-        }
-
-        let cursor_str_opt = cursors_map
-            .get(&resource)
-            .or_else(|| cursors_map.get(collection_name));
-        let decoded_cursor: Option<DecodedCursor> = match cursor_str_opt {
-            Some(s) if !s.is_empty() => Some(decode_cursor(s)?),
-            _ => None,
-        };
-        let is_full = decoded_cursor.is_none();
-
-        if cursor_only {
-            let marker = repository::fetch_latest_change_marker(db, collection_name).await?;
-            let next_cursor = marker.map(|(ts, key)| encode_cursor(ts.to_chrono(), &key));
-            changes.insert(
-                resource,
-                serde_json::to_value(ResourceChanges::<Value> {
-                    full: is_full,
-                    items: Vec::new(),
-                    deleted: Vec::new(),
-                    next_cursor,
-                    has_more: false,
-                    unchanged: false,
-                })?,
-            );
-            continue;
-        }
-
-        let raw_docs = repository::fetch_collection_changes(
-            db,
-            collection_name,
-            decoded_cursor.as_ref(),
-            (limit + 1) as i64,
-        )
-        .await?;
-
-        let has_more = raw_docs.len() as u64 > limit;
-        let docs = if has_more {
-            &raw_docs[..limit as usize]
-        } else {
-            &raw_docs[..]
-        };
-
-        let mut live_docs: Vec<Document> = Vec::new();
-        let mut deleted = Vec::new();
-
-        let mut last_updated = decoded_cursor.as_ref().map(|c| c.timestamp);
-        let mut last_key = decoded_cursor.as_ref().and_then(|c| c.key.clone());
-
-        for doc in docs {
-            let key = crate::modules::sync::apply_mongo::required_str(doc, "key")?.to_string();
-            let is_deleted = doc
-                .get("deleted_at")
-                .is_some_and(|v| !matches!(v, mongodb::bson::Bson::Null));
-
-            if let Ok(updated_dt) = doc.get_datetime("updated_at") {
-                last_updated = Some(updated_dt.to_chrono());
-                last_key = Some(key.clone());
-            }
-
-            if is_deleted {
-                deleted.push(key);
-            } else {
-                live_docs.push(doc.clone());
-            }
-        }
-
-        // Nothing moved: no rows came back and the cursor has nowhere to
-        // advance to. Say so explicitly rather than echoing the caller's own
-        // cursor back and leaving them to guess.
-        let unchanged = !is_full && docs.is_empty();
-
-        let items = hydrate(db, &resource, live_docs).await?;
-
-        let next_cursor = match (last_updated, last_key) {
-            (Some(ts), Some(k)) => Some(encode_cursor(ts, &k)),
-            _ => cursor_str_opt.cloned(),
-        };
-
-        changes.insert(
-            resource,
-            serde_json::to_value(ResourceChanges {
-                full: is_full,
-                items,
-                deleted,
-                next_cursor,
-                has_more,
-                unchanged,
-            })?,
-        );
-    }
-
-    Ok(SyncChangesResponse {
-        server_time,
-        changes,
-    })
-}
-
-/// Returns the sync status.
-pub async fn get_sync_status(db: &Db) -> AppResult<SyncStatusResponse> {
-    let mut resources = HashMap::new();
-
-    for (resource_name, collection_name) in SYNCABLE {
-        if let Some((updated_at, key)) =
-            repository::fetch_latest_change_marker(db, collection_name).await?
-        {
-            let timestamp = updated_at.to_chrono();
-            resources.insert(
-                resource_name.to_string(),
-                ResourceSyncStatus {
-                    last_updated_at: timestamp,
-                    cursor: encode_cursor(timestamp, &key),
-                },
-            );
-        }
-    }
-
-    Ok(SyncStatusResponse {
-        server_time: Utc::now(),
-        resources,
-        setup_completed: false,
-        sample_data_loaded: false,
-    })
-}
-
-/// Turns a page of raw documents into the same DTOs the REST read endpoints
-/// return.
+/// Turns raw documents into the same DTOs the REST read endpoints return, the form in which every
+/// record travels between a device and the cloud.
 ///
-/// This is the whole point of the module. The client mirrors both feeds into
-/// one local table, so a row arriving by delta must be indistinguishable
-/// from the same row arriving in a snapshot — same camelCase field names,
-/// same resolved display fields, no BSON `$oid`/`$date` wrappers. Serializing
-/// the raw `Document` instead would write structurally different rows for the
-/// same entity depending only on which feed happened to deliver it.
+/// A row that arrives by pull must be indistinguishable from the same row in a snapshot — same
+/// camelCase field names, same resolved display fields, no BSON `$oid`/`$date` wrappers.
+/// Serializing the raw `Document` instead would write structurally different rows for the same
+/// entity depending only on which path happened to deliver it.
 pub(crate) async fn hydrate(
     db: &Db,
     resource: &str,
@@ -347,8 +122,7 @@ pub(crate) async fn hydrate(
             to_values(inventory_product_serial::hydrate_sync_documents(documents)?)?
         }
         // Sync transport only: the record carries the password hash (see
-        // `users::sync_payload`). `users` is not in `SYNCABLE`, so the legacy
-        // `/sync/changes` feed can never reach this arm.
+        // `users::sync_payload`), so nothing but the sync paths may reach this arm.
         "users" => to_values(crate::modules::users::sync_payload::hydrate_sync_documents(
             documents,
         )?)?,
@@ -382,21 +156,6 @@ pub(crate) async fn hydrate(
 /// A stored document as the camelCase JSON a device applies: `_id` becomes `id`, dates become
 /// RFC 3339 text, and the tenant marker (`tenant_id`) never leaves the cloud.
 fn stored_fields_to_json(document: Document) -> AppResult<Value> {
-    fn camel(snake: &str) -> String {
-        let mut out = String::with_capacity(snake.len());
-        let mut upper = false;
-        for c in snake.chars() {
-            if c == '_' {
-                upper = true;
-            } else if upper {
-                out.extend(c.to_uppercase());
-                upper = false;
-            } else {
-                out.push(c);
-            }
-        }
-        out
-    }
     fn convert(value: mongodb::bson::Bson) -> AppResult<Value> {
         use mongodb::bson::Bson;
         Ok(match value {
@@ -405,7 +164,7 @@ fn stored_fields_to_json(document: Document) -> AppResult<Value> {
             Bson::Document(inner) => Value::Object(
                 inner
                     .into_iter()
-                    .map(|(k, v)| Ok((camel(&k), convert(v)?)))
+                    .map(|(k, v)| Ok((snake_to_camel(&k), convert(v)?)))
                     .collect::<AppResult<_>>()?,
             ),
             Bson::Array(items) => {
@@ -435,7 +194,7 @@ fn stored_fields_to_json(document: Document) -> AppResult<Value> {
                 let name = if key == "_id" {
                     "id".to_string()
                 } else {
-                    camel(&key)
+                    snake_to_camel(&key)
                 };
                 Ok((name, convert(value)?))
             })
@@ -457,29 +216,6 @@ pub(crate) async fn record_hard_deletes(db: &Db, table: &str, keys: &[String]) -
     super::super::cloud_store::record_hard_deletes(db, table, keys).await
 }
 
-/// The resources a client may sync, paired with the collection each reads
-/// from. `subcategories` is deliberately absent: a subcategory is not an
-/// independent entity to the client, it is a field on the category it
-/// belongs to, and `hydrate` folds it in there (see
-/// `inventory::service::category::hydrate_sync_documents`).
-pub(super) const SYNCABLE: &[(&str, &str)] = &[
-    ("products", "products"),
-    ("categories", "categories"),
-    ("suppliers", "suppliers"),
-    ("supplierProducts", "supplier_products"),
-    ("purchases", "purchases"),
-    ("stockMovements", "stock_movements"),
-    ("stockBatches", "stock_batches"),
-    ("customers", "customers"),
-    ("employees", "employees"),
-    ("repairs", "repairs"),
-    ("printJobs", "print_jobs"),
-    ("invoices", "invoices"),
-    ("payments", "payments"),
-    ("creditNotes", "credit_notes"),
-    ("productSerials", "product_serials"),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,9 +232,7 @@ mod tests {
             .await
             .expect("an in-memory database opens");
         let db = Db::Sqlite(pool);
-        let synced = SYNC_RESOURCES.iter().map(|spec| spec.name);
-        let legacy_feed = SYNCABLE.iter().map(|(name, _table)| *name);
-        for resource in synced.chain(legacy_feed) {
+        for resource in SYNC_RESOURCES.iter().map(|spec| spec.name) {
             let hydrated = hydrate(&db, resource, Vec::new()).await;
             assert!(hydrated.is_ok(), "{resource}: {hydrated:?}");
         }

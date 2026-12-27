@@ -3,7 +3,7 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::logging::domain::tracked;
-use crate::core::utils::shop_day;
+use crate::core::utils::{clean_text, parse_day, parse_opening_day};
 use crate::domain::balances::{
     AdvanceGiven, AdvanceRecovery, BalanceSubject, CreateAdvanceRecoveryRequest,
     SetBalanceOpeningRequest, StaffAdvance, StaffAdvanceDetail, StaffAdvancesResponse,
@@ -16,7 +16,6 @@ use crate::domain::suppliers::SupplierListQuery;
 use crate::modules::balances::model::{AdvanceRecoveryDocument, BalanceOpeningDocument};
 use crate::modules::balances::repository;
 use crate::modules::{cash_categories, employees, expenses, purchases, sessions, suppliers};
-use chrono::{NaiveDate, Utc};
 use mongodb::bson::DateTime as BsonDateTime;
 use std::collections::HashMap;
 
@@ -297,11 +296,6 @@ pub(super) fn owed(opening: i64, increases: i64, reductions: i64) -> i64 {
     opening + increases - reductions
 }
 
-pub(super) fn parse_day(value: &str) -> AppResult<NaiveDate> {
-    NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
-        .map_err(|_| AppError::validation("Please pick a valid date."))
-}
-
 const NOTE_MAX: usize = 200;
 
 /// Records part of an advance taken back from pay; never more than the staff member still owes.
@@ -318,17 +312,8 @@ pub async fn recover_advance(
                 "Please enter an amount greater than zero.",
             ));
         }
-        parse_day(&body.recovered_on)?;
-        let note = body
-            .note
-            .as_deref()
-            .map(str::trim)
-            .filter(|n| !n.is_empty());
-        if note.is_some_and(|n| n.chars().count() > NOTE_MAX) {
-            return Err(AppError::validation(format!(
-                "The note can have up to {NOTE_MAX} letters."
-            )));
-        }
+        parse_day("date", &body.recovered_on)?;
+        let note = clean_text("The note", body.note.as_deref(), NOTE_MAX)?;
         let outstanding = get_staff_advance(db, employee_key)
             .await?
             .summary
@@ -348,7 +333,7 @@ pub async fn recover_advance(
                 employee_key: employee_key.to_string(),
                 amount_cents: body.amount_cents,
                 recovered_on: body.recovered_on.trim().to_string(),
-                note: note.map(str::to_string),
+                note,
                 recorded_by_user_id,
                 recorded_by_name_snapshot: recorded_by_name,
                 version: 1,
@@ -380,11 +365,9 @@ pub async fn set_opening(
                 employees::service::get_employee_by_key(db, subject_key).await?;
             }
         }
-        let as_of = parse_day(&body.as_of_date)?;
-        if as_of > shop_day(Utc::now()) {
-            return Err(AppError::validation("The date cannot be in the future."));
-        }
-        let as_of_date = as_of.format("%Y-%m-%d").to_string();
+        let as_of_date = parse_opening_day(&body.as_of_date)?
+            .format("%Y-%m-%d")
+            .to_string();
         let key = opening_key(subject_key);
         let now = BsonDateTime::now();
         match repository::find_opening(db, &key).await? {

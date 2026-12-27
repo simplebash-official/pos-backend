@@ -1,8 +1,7 @@
 //! Invoice inserts and status updates.
 
 use super::billing_shared::invoices;
-use super::invoice_lookups::find_invoice_by_id;
-use crate::clients::db::Db;
+use super::invoice_from_sqlite_row;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex, now_utc_iso};
 use crate::clients::uow::Backend;
 use crate::clients::uow::Unit;
@@ -122,20 +121,25 @@ pub(crate) async fn insert_invoice(
 /// The one narrow mutator invoices ever get after creation — flips
 /// `status` (and, for a void/close, the `voided_*`/`closed_*` fields) via
 /// `$set`. No general "update an invoice" repository function exists (D3).
+/// Matches only the version the caller read; `None` means someone else wrote the invoice since.
 pub(crate) async fn update_invoice_status(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     id: ObjectId,
+    expected_version: i64,
     set_doc: Document,
 ) -> AppResult<Option<InvoiceDocument>> {
-    match db {
-        Db::Mongo(db) => Ok(invoices(db)
-            .find_one_and_update(
-                doc! { "_id": id },
-                doc! { "$set": set_doc, "$inc": { "version": 1 } },
-            )
-            .return_document(mongodb::options::ReturnDocument::After)
-            .await?),
-        Db::Sqlite(pool) => {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => Ok(crate::in_session!(
+            invoices(db)
+                .find_one_and_update(
+                    doc! { "_id": id, "version": expected_version },
+                    doc! { "$set": set_doc, "$inc": { "version": 1 } },
+                )
+                .return_document(mongodb::options::ReturnDocument::After),
+            session
+        )?),
+        Backend::Sqlite(mut conn) => {
             let id_hex = id.to_hex();
             let mut assignments = vec![
                 "version = version + 1".to_string(),
@@ -170,20 +174,21 @@ pub(crate) async fn update_invoice_status(
             }
 
             let sql = format!(
-                "UPDATE invoices SET {} WHERE id = ?",
+                "UPDATE invoices SET {} WHERE id = ? AND version = ? RETURNING *",
                 assignments.join(", ")
             );
             let mut query = sqlx::query(&sql);
             for b in bindings {
                 query = query.bind(b);
             }
-            let res = query.bind(&id_hex).execute(pool).await?;
-
-            if res.rows_affected() == 0 {
-                return Ok(None);
-            }
-
-            find_invoice_by_id(db, id).await
+            query
+                .bind(&id_hex)
+                .bind(expected_version)
+                .fetch_optional(&mut *conn)
+                .await?
+                .as_ref()
+                .map(invoice_from_sqlite_row)
+                .transpose()
         }
     }
 }

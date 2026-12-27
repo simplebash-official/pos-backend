@@ -2,7 +2,9 @@ use crate::clients::db::Db;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
-use crate::core::utils::build_bson_regex;
+use crate::core::utils::parse_object_id;
+use crate::core::utils::{build_bson_regex, validate_email, validate_phone};
+use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::suppliers::{
     ContactPerson, CreateSupplierRequest, Supplier, SupplierCategoriesResponse, SupplierListQuery,
     SupplierStats, SuppliersResponse, UpdateSupplierRequest,
@@ -135,22 +137,22 @@ pub(crate) async fn delete_supplier(
     .await
 }
 
-/// Batch delete for `DELETE /suppliers/batch`. Ids that aren't valid
-/// `ObjectId`s, that don't resolve to an existing supplier, or that are
-/// blocked by the purchase-history guard are silently skipped rather than
-/// failing the whole request — same "valid ones still succeed" semantics as
-/// `inventory::service::product::delete_products`.
-pub(crate) async fn delete_suppliers(db: &Db, ids: Vec<String>) -> AppResult<u64> {
+/// Deletes the suppliers that may be deleted and names the others with the reason.
+pub(crate) async fn delete_suppliers(
+    db: &Db,
+    ids: Vec<String>,
+    device_id: Option<String>,
+) -> AppResult<BulkDeleteResponse> {
     crate::core::logging::domain::tracked("suppliers.bulk_deleted", async move {
-        let mut deleted_count = 0u64;
+        let mut done = BulkDeleteResponse::default();
         for id in ids {
-            if let Ok(object_id) = ObjectId::parse_str(&id)
-                && delete_supplier(db, object_id, None, None).await.is_ok()
-            {
-                deleted_count += 1;
-            }
+            let outcome = match parse_object_id(&id, "Supplier") {
+                Ok(object_id) => delete_supplier(db, object_id, None, device_id.clone()).await,
+                Err(unknown) => Err(unknown),
+            };
+            done.record(id, outcome)?;
         }
-        Ok(deleted_count)
+        Ok(done)
     })
     .await
 }
@@ -564,7 +566,7 @@ pub(crate) async fn update_supplier(
                         Some(s) => {
                             let sanitized = sanitize_string(Some(s));
                             if let Some(ref phone) = sanitized {
-                                validate_phone(phone, "Backup phone")?;
+                                validate_phone("Backup phone", phone)?;
                             }
                             sanitized
                         }
@@ -697,44 +699,8 @@ pub(super) fn validate_contact_persons(contact_persons: &[ContactPerson]) -> App
             } else {
                 format!("Secondary phone for {}", cp.name.trim())
             };
-            if phone.trim().is_empty() {
-                return Err(AppError::validation(format!("{label} cannot be empty")));
-            }
-            validate_phone(phone.trim(), &label)?;
+            validate_phone(&label, phone)?;
         }
-    }
-    Ok(())
-}
-
-/// A deliberately lightweight structural check (single `@`, non-empty local
-/// part, dotted domain) rather than a full RFC 5322 validator — no `regex`
-/// crate dependency exists in this codebase, and this is the same bar as
-/// the codebase's other hand-rolled string validation (see
-/// `core::utils::regex_escape`).
-pub(super) fn validate_email(email: &str) -> AppResult<()> {
-    let is_valid = email.matches('@').count() == 1
-        && !email.contains(' ')
-        && email.split_once('@').is_some_and(|(local, domain)| {
-            !local.is_empty()
-                && domain.contains('.')
-                && !domain.starts_with('.')
-                && !domain.ends_with('.')
-        });
-
-    if !is_valid {
-        return Err(AppError::validation("Email is not a valid email address"));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_phone(phone: &str, field_label: &str) -> AppResult<()> {
-    if !phone
-        .chars()
-        .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '+'))
-    {
-        return Err(AppError::validation(format!(
-            "{field_label} may only contain digits, spaces, dashes, and a plus sign"
-        )));
     }
     Ok(())
 }
@@ -761,14 +727,7 @@ pub(super) fn validate_required_fields(
     if primary_phone.trim().is_empty() {
         return Err(AppError::validation("Primary phone is required"));
     }
-    if !primary_phone
-        .chars()
-        .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '+'))
-    {
-        return Err(AppError::validation(
-            "Primary phone may only contain digits, spaces, dashes, and a plus sign",
-        ));
-    }
+    validate_phone("Primary phone", primary_phone)?;
     if address.trim().is_empty() {
         return Err(AppError::validation("Address is required"));
     }

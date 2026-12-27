@@ -5,7 +5,6 @@ use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
 use crate::domain::inventory::SerialStatus;
 use crate::modules::inventory::model::ProductSerialDocument;
-use futures_util::TryStreamExt;
 use mongodb::bson::doc;
 use mongodb::bson::oid::ObjectId;
 use sqlx::Row;
@@ -33,21 +32,24 @@ pub(crate) async fn find_serial_by_number(
 /// used when validating a sale/return references a serial that actually
 /// belongs to the product line it's attached to.
 pub(crate) async fn find_serial_by_number_and_product(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     serial_number: &str,
     product_key: &str,
 ) -> AppResult<Option<ProductSerialDocument>> {
-    match db {
-        Db::Mongo(db) => Ok(product_serials(db)
-            .find_one(doc! { "serial_number": serial_number, "product_key": product_key })
-            .await?),
-        Db::Sqlite(pool) => {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => Ok(crate::in_session!(
+            product_serials(db)
+                .find_one(doc! { "serial_number": serial_number, "product_key": product_key }),
+            session
+        )?),
+        Backend::Sqlite(mut conn) => {
             let row = sqlx::query(
                 "SELECT * FROM product_serials WHERE serial_number = ? AND product_key = ?",
             )
             .bind(serial_number)
             .bind(product_key)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *conn)
             .await?;
 
             row.map(|r| row_to_serial_doc(&r)).transpose()
@@ -56,47 +58,66 @@ pub(crate) async fn find_serial_by_number_and_product(
 }
 
 pub(crate) async fn find_serials_for_product(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     product_key: &str,
     status: Option<&str>,
 ) -> AppResult<Vec<ProductSerialDocument>> {
-    match db {
-        Db::Mongo(db) => {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
             let mut filter = doc! { "product_key": product_key };
             if let Some(status) = status {
                 filter.insert("status", status);
             }
-            let mut cursor = product_serials(db)
-                .find(filter)
-                .sort(doc! { "serial_number": 1 })
-                .await?;
-
-            let mut items = Vec::new();
-            while let Some(document) = cursor.try_next().await? {
-                items.push(document);
-            }
-            Ok(items)
+            Ok(product_serials(db)
+                .find_all_in(filter, Some(doc! { "serial_number": 1 }), session)
+                .await?)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let rows = if let Some(st) = status {
                 sqlx::query(
                     "SELECT * FROM product_serials WHERE product_key = ? AND status = ? ORDER BY serial_number ASC",
                 )
                 .bind(product_key)
                 .bind(st)
-                .fetch_all(pool)
+                .fetch_all(&mut *conn)
                 .await?
             } else {
                 sqlx::query(
                     "SELECT * FROM product_serials WHERE product_key = ? ORDER BY serial_number ASC",
                 )
                 .bind(product_key)
-                .fetch_all(pool)
+                .fetch_all(&mut *conn)
                 .await?
             };
 
             rows.iter().map(row_to_serial_doc).collect()
         }
+    }
+}
+
+/// How many units of one stock batch are in stock by serial number.
+pub(crate) async fn count_in_stock_serials(
+    unit: impl Into<Unit<'_>>,
+    batch_key: &str,
+) -> AppResult<i64> {
+    let in_stock = SerialStatus::InStock.as_str();
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let filter = doc! { "batch_key": batch_key, "status": in_stock };
+            Ok(product_serials(db)
+                .find_all_in(filter, None, session)
+                .await?
+                .len() as i64)
+        }
+        Backend::Sqlite(mut conn) => Ok(sqlx::query_scalar(
+            "SELECT COUNT(*) FROM product_serials WHERE batch_key = ? AND status = ?",
+        )
+        .bind(batch_key)
+        .bind(in_stock)
+        .fetch_one(&mut *conn)
+        .await?),
     }
 }
 
@@ -183,41 +204,50 @@ pub(super) fn row_to_serial_doc(row: &sqlx::sqlite::SqliteRow) -> AppResult<Prod
 }
 
 /// Puts a sold unit back on the shelf: status `in_stock`, and the sale's
-/// `invoice_key`/`sold_at` cleared. `None` when no serial
-/// has this id.
+/// `invoice_key`/`sold_at` cleared. A unit that came back on a credit note names it in
+/// `credit_note_key`; `None` leaves the one it has. Answers `None` when no serial has this id.
 pub(crate) async fn release_serial(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     id: ObjectId,
+    credit_note_key: Option<&str>,
 ) -> AppResult<Option<ProductSerialDocument>> {
-    match db {
-        Db::Mongo(db) => Ok(product_serials(db)
-            .find_one_and_update(
-                doc! { "_id": id },
-                doc! {
-                    "$set": {
-                        "status": SerialStatus::InStock.as_str(),
-                        "updated_at": mongodb::bson::DateTime::now(),
-                    },
-                    "$unset": { "invoice_key": "", "sold_at": "" },
-                },
-            )
-            .return_document(mongodb::options::ReturnDocument::After)
-            .await?),
-        Db::Sqlite(pool) => {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
+            let mut set = doc! {
+                "status": SerialStatus::InStock.as_str(),
+                "updated_at": mongodb::bson::DateTime::now(),
+            };
+            if let Some(credit_note_key) = credit_note_key {
+                set.insert("credit_note_key", credit_note_key);
+            }
+            Ok(crate::in_session!(
+                product_serials(db)
+                    .find_one_and_update(
+                        doc! { "_id": id },
+                        doc! { "$set": set, "$unset": { "invoice_key": "", "sold_at": "" } },
+                    )
+                    .return_document(mongodb::options::ReturnDocument::After),
+                session
+            )?)
+        }
+        Backend::Sqlite(mut conn) => {
             let updated_at_iso = bson_to_iso(&mongodb::bson::DateTime::now());
             let row = sqlx::query(
                 r#"
                 UPDATE product_serials SET
-                    status = ?, invoice_key = NULL, sold_at = NULL, version = version + 1,
-                    updated_at = ?
+                    status = ?, invoice_key = NULL, sold_at = NULL,
+                    credit_note_key = COALESCE(?, credit_note_key),
+                    version = version + 1, updated_at = ?
                 WHERE id = ?
                 RETURNING *
                 "#,
             )
             .bind(SerialStatus::InStock.as_str())
+            .bind(credit_note_key)
             .bind(&updated_at_iso)
             .bind(id.to_hex())
-            .fetch_optional(pool)
+            .fetch_optional(&mut *conn)
             .await?;
             row.map(|r| row_to_serial_doc(&r)).transpose()
         }
@@ -229,24 +259,27 @@ pub(crate) async fn release_serial(
 /// that transition — callers pass only the fields relevant to their
 /// transition, everything else in `set_doc` is left untouched.
 pub(crate) async fn update_serial(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     id: ObjectId,
     set_doc: mongodb::bson::Document,
 ) -> AppResult<Option<ProductSerialDocument>> {
-    match db {
-        Db::Mongo(db) => {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => {
             let mut update = set_doc;
             update.insert("updated_at", mongodb::bson::DateTime::now());
-            Ok(product_serials(db)
-                .find_one_and_update(doc! { "_id": id }, doc! { "$set": update })
-                .return_document(mongodb::options::ReturnDocument::After)
-                .await?)
+            Ok(crate::in_session!(
+                product_serials(db)
+                    .find_one_and_update(doc! { "_id": id }, doc! { "$set": update })
+                    .return_document(mongodb::options::ReturnDocument::After),
+                session
+            )?)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id_str = id.to_hex();
             let existing_row = sqlx::query("SELECT * FROM product_serials WHERE id = ?")
                 .bind(&id_str)
-                .fetch_optional(pool)
+                .fetch_optional(&mut *conn)
                 .await?;
 
             let Some(row) = existing_row else {
@@ -290,7 +323,7 @@ pub(crate) async fn update_serial(
             .bind(doc.version)
             .bind(&updated_at_iso)
             .bind(&id_str)
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
 
             Ok(Some(doc))

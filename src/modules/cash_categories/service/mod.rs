@@ -5,8 +5,10 @@ mod cash_categories_service;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use cash_categories_service::BankTransferKeys;
 pub use cash_categories_service::OTHER_NAME;
 pub(crate) use cash_categories_service::ResolvedCategory;
+pub(crate) use cash_categories_service::bank_transfer_keys;
 pub(crate) use cash_categories_service::category_for_expense;
 pub(crate) use cash_categories_service::category_for_income;
 pub(crate) use cash_categories_service::category_for_movement;

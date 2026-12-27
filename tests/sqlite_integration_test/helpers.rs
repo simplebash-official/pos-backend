@@ -82,6 +82,7 @@ pub(crate) async fn setup_sqlite_app() -> SqliteTestContext {
 }
 
 pub(crate) async fn execute(router: &axum::Router, request: Request<Body>) -> (StatusCode, Value) {
+    let request = crate::common::on_loaded_job(router, request).await;
     let response = router
         .clone()
         .oneshot(request)

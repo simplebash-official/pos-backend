@@ -351,6 +351,7 @@ async fn test_shop_profile_errors_when_uninitialized_and_ensure_is_idempotent() 
     assert_eq!(json["data"]["tradingName"], "First Trading Name");
     assert_eq!(json["data"]["allowSharedUserSessions"], false);
     assert_eq!(json["data"]["allowStaffMultiDeviceSessions"], false);
+    assert_eq!(json["data"]["printOutstandingBills"], false);
 }
 
 #[tokio::test]
@@ -424,6 +425,14 @@ async fn sqlite_migration_adds_allow_staff_multi_device_sessions_column() {
     .expect("migrated column queries")
     .get("allow_staff_multi_device_sessions");
     assert_eq!(flag_int, 0);
+
+    let prints_unpaid_bills: i64 =
+        sqlx::query("SELECT print_outstanding_bills FROM shop_profiles WHERE key = 'main'")
+            .fetch_one(&pool)
+            .await
+            .expect("migrated column queries")
+            .get("print_outstanding_bills");
+    assert_eq!(prints_unpaid_bills, 0);
 
     let policy = current_shift_policy(&Db::Sqlite(pool))
         .await

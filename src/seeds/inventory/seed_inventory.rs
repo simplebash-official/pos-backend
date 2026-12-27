@@ -183,7 +183,7 @@ pub async fn seed_inventory(db: &Db) -> Result<InventorySeedResult, AppError> {
     // so several run at once. They stay on this task, so the tenant scope still applies, and the
     // SKU counter is an atomic increment, so concurrent products never share a SKU.
     total_products += stream::iter(pending_products)
-        .map(|req| product::create_product(db, req))
+        .map(|req| product::create_product(db, req, None))
         .buffer_unordered(PRODUCT_SEED_CONCURRENCY)
         .try_fold(0usize, |count, _| async move { Ok(count + 1) })
         .await?;

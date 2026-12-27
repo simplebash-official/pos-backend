@@ -1,30 +1,18 @@
 use crate::core::error::{AppError, AppResult};
 use crate::domain::sync_local::StoreBlockRequest;
+use crate::modules::sequences::series;
 use crate::modules::sync::state::pool_of;
 use chrono::Utc;
 use sqlx::{Row, SqlitePool};
 
-/// Sequence names arrive as aliases (`invoices`, `credit_note`...); blocks are
-/// stored and looked up under one canonical name.
+/// Sequence names arrive in several spellings (`invoices`, `credit_note`...); a device keeps and
+/// looks up its blocks under one: the series' counter name in lower case. Names outside the
+/// document series (`sku:<prefix>`, `barcode`) only have their case and underscores levelled.
 pub(crate) fn canonical_name(name: &str) -> String {
-    match name.to_lowercase().replace('_', "").as_str() {
-        "invoice" | "invoices" => "invoice",
-        "creditnote" | "creditnotes" => "creditnote",
-        "repair" | "repairs" => "repair",
-        "printjob" | "printjobs" => "printjob",
-        "purchase" | "purchases" => "purchase",
-        "order" | "orders" => "order",
-        "quotation" | "quotations" => "quotation",
-        "session" | "sessions" | "registersession" | "registersessions" => "session",
-        "cashmovement" | "cashmovements" => "cash_movement",
-        "expense" | "expenses" => "expense",
-        "income" | "incomes" => "income",
-        "warranty" => "warranty",
-        "warrantyclaim" => "warranty_claim",
-        "advance" | "advances" => "advance",
-        other => return other.to_string(),
+    match series(name) {
+        Some(found) => found.counter.to_lowercase(),
+        None => name.to_lowercase().replace('_', ""),
     }
-    .to_string()
 }
 
 /// A number taken for a document, with the prefix it must be rendered under.

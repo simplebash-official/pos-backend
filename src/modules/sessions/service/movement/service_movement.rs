@@ -1,20 +1,21 @@
 use super::prepare_movement::prepare_movement;
 use crate::clients::db::Db;
-use crate::clients::uow::Tx;
+use crate::clients::uow::{Tx, retry_conflicts};
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
 use crate::core::logging::domain::tracked;
 use crate::core::utils::shop_day;
+use crate::core::utils::{calculate_pagination, clean_text};
 use crate::domain::purchase_receipts::PaymentKind;
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::domain::sessions::{
     CashDirection, CashMovement, CashMovementListQuery, CashMovementListResponse, CashMovementType,
     CreateCashMovementRequest, ReverseCashMovementRequest, SessionStatus,
 };
 use crate::domain::users::ApprovalCaller;
 use crate::modules::purchases::service::settlement;
-use crate::modules::sessions::model::CashMovementDocument;
+use crate::modules::sessions::model::{CashMovementDocument, SessionLedger};
 use crate::modules::sessions::repository::{drawer, movements, sessions};
+use crate::modules::sessions::service::till;
 use crate::modules::{cash_categories, cash_settings, sequences};
 use mongodb::bson::DateTime as BsonDateTime;
 use std::collections::HashMap;
@@ -55,47 +56,36 @@ pub(crate) async fn bank_cash_moves(
     Ok((deposited, withdrawn))
 }
 
-/// The cash the drawer holds right now: the open shift's expected cash, or, between shifts, the
-/// active drawer's running balance (`"shop"` in `SharedShop` mode, `user_key` in `Personal` mode).
+/// Where a drawer payment lands: the shift it belongs to, when one is open, and the cash its
+/// drawer should hold right now.
+#[derive(Debug)]
+pub(crate) struct DrawerCash {
+    pub session_key: Option<String>,
+    pub cents: i64,
+}
+
+/// Finds the shift named, otherwise the one this person has open; between shifts, the drawer's
+/// running balance.
 pub(crate) async fn cash_in_drawer(
     db: &Db,
     session_key: Option<&str>,
     user_key: &str,
-) -> AppResult<i64> {
-    if let Some(session_key) = session_key {
-        let session = sessions::find_session_by_key(db, session_key)
-            .await?
-            .ok_or_else(|| {
-                AppError::not_found_with_code(
-                    "Register session not found",
-                    codes::SESSION_NOT_FOUND,
-                )
-            })?;
-        match session.status {
-            SessionStatus::Open | SessionStatus::Reopened => Ok(session.calculate_expected_cash()),
-            SessionStatus::Closing => Err(AppError::conflict(
-                codes::SESSION_CLOSING,
-                "Cash count is in progress for this register session",
-            )),
-            SessionStatus::Closed => Err(AppError::validation_with_code(
-                "This shift is not open, so cash cannot be recorded on it.",
-                codes::NO_ACTIVE_SESSION,
-            )),
-        }
-    } else {
-        if let Some(active) = super::super::session::resolve_active_session(db, user_key).await?
-            && active.status == SessionStatus::Closing
-        {
-            return Err(AppError::conflict(
-                codes::SESSION_CLOSING,
-                "Cash count is in progress for this register session",
-            ));
-        }
-        let drawer_key = super::super::session::active_drawer_key(db, None, user_key).await?;
-        Ok(drawer::get_drawer_state(db, &drawer_key)
-            .await?
-            .map_or(0, |state| state.current_balance_cents))
+) -> AppResult<DrawerCash> {
+    if let Some(session) =
+        super::super::session::resolve_writable_session(db, session_key, user_key).await?
+    {
+        return Ok(DrawerCash {
+            cents: session.calculate_expected_cash(),
+            session_key: Some(session.key),
+        });
     }
+    let drawer_key = super::super::session::active_drawer_key(db, None, user_key).await?;
+    let state = drawer::get_drawer_state(db, &drawer_key).await?;
+    Ok(DrawerCash {
+        session_key: None,
+        // A drawer nobody has used yet has no row and no cash.
+        cents: state.map_or(0, |state| state.current_balance_cents),
+    })
 }
 
 /// Live category names for a batch of movement rows.
@@ -109,23 +99,6 @@ pub(crate) async fn category_names(
     cash_categories::service::display_names(db, &keys).await
 }
 
-/// Trims an optional text field; blank means absent, too long is refused.
-pub(super) fn clean_text(
-    label: &str,
-    value: Option<&str>,
-    max: usize,
-) -> AppResult<Option<String>> {
-    let Some(text) = value.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(None);
-    };
-    if text.chars().count() > max {
-        return Err(AppError::validation(format!(
-            "{label} can have up to {max} letters."
-        )));
-    }
-    Ok(Some(text.to_string()))
-}
-
 /// Cash the shop holds in all its drawers right now (the sum of every terminal's running balance).
 pub(crate) async fn drawer_cash_total(db: &Db) -> AppResult<i64> {
     Ok(drawer::list_drawer_states(db)
@@ -133,22 +106,6 @@ pub(crate) async fn drawer_cash_total(db: &Db) -> AppResult<i64> {
         .iter()
         .map(|s| s.current_balance_cents)
         .sum())
-}
-
-/// How a movement changes the cash in the drawer: added cash raises it, every payout and drop lowers it.
-pub(super) fn drawer_delta(movement_type: CashMovementType, amount_cents: i64) -> i64 {
-    use CashMovementType as T;
-    match movement_type {
-        T::AddCash => amount_cents,
-        T::PettyExpense
-        | T::ShopSupplies
-        | T::RentAndBills
-        | T::StaffPayment
-        | T::SupplierPayment
-        | T::OwnerWithdrawal
-        | T::CashDrop => -amount_cents,
-        T::NoSale => 0,
-    }
 }
 
 /// Drawer payments that can be business costs (every outgoing kind but owner drawings), between
@@ -198,13 +155,12 @@ pub async fn list_movements(
     db: &Db,
     mut query: CashMovementListQuery,
 ) -> AppResult<CashMovementListResponse> {
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(50).min(200);
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 50, 200);
     if let Some(key) = query.category_key.take() {
         query.category_keys =
             Some(cash_categories::service::keys_including_merged(db, &key).await?);
     }
-    let (docs, total) = movements::list_cash_movements(db, &query).await?;
+    let (docs, total) = movements::list_cash_movements(db, &query, skip, limit).await?;
     let total_pages = total.div_ceil(limit);
 
     Ok(CashMovementListResponse {
@@ -333,18 +289,22 @@ pub async fn record_movement(
             &document.recorded_by_user_id,
         )
         .await?;
-        let mut tx = db.begin().await?;
-        let inserted = write_movement(&mut tx, document, &owner).await?;
-        if let Some(prepared) = settlements {
-            settlement::write_settlements(
-                &mut tx,
-                prepared,
-                PaymentKind::CashMovement,
-                &inserted.key,
-            )
-            .await?;
-        }
-        tx.commit().await?;
+        let inserted = retry_conflicts(|| async {
+            let mut tx = db.begin().await?;
+            let inserted = write_movement(&mut tx, document.clone(), &owner).await?;
+            if let Some(prepared) = &settlements {
+                settlement::write_settlements(
+                    &mut tx,
+                    prepared.clone(),
+                    PaymentKind::CashMovement,
+                    &inserted.key,
+                )
+                .await?;
+            }
+            tx.commit().await?;
+            Ok(inserted)
+        })
+        .await?;
         one_movement(db, inserted).await
     })
     .await
@@ -390,15 +350,12 @@ pub async fn reverse_movement(
             ));
         }
 
-        // A payment made with a supplier receipt is undone together with what was recorded with
-        // it (the owner's own money put in first), so the drawer is never left half-undone.
+        // Money the owner put in to pay a supplier receipt is undone together with the payment it
+        // was put in for, so the drawer is never left half-undone. The receipt's other payments stay.
         let mut members = vec![original.clone()];
         if let Some(receipt_key) = &original.receipt_key {
-            for sibling in movements::list_movements_by_receipt_key(db, receipt_key).await? {
-                if sibling.key != original.key && sibling.reverses_key.is_none() {
-                    members.push(sibling);
-                }
-            }
+            let recorded = movements::list_movements_by_receipt_key(db, receipt_key).await?;
+            members.extend(own_pocket_partner(&original, recorded));
         }
 
         let mut reversals = Vec::with_capacity(members.len());
@@ -428,28 +385,55 @@ pub async fn reverse_movement(
             // Undo the original's drawer, not the drawer of whoever is undoing it.
             let owner = drawer_owner(
                 db,
-                member.session_key.as_deref(),
+                reversal.session_key.as_deref(),
                 &member.recorded_by_user_id,
             )
             .await?;
             reversals.push((reversal, owner));
         }
 
-        let mut tx = db.begin().await?;
-        let mut requested = None;
-        for (reversal, owner) in reversals {
-            let is_requested = original_reversal_key.as_deref() == Some(reversal.key.as_str());
-            let inserted = write_reversal(&mut tx, reversal, &owner).await?;
-            if is_requested {
-                requested = Some(inserted);
+        let requested = retry_conflicts(|| async {
+            let mut tx = db.begin().await?;
+            let mut requested = None;
+            for (reversal, owner) in &reversals {
+                let is_requested = original_reversal_key.as_deref() == Some(reversal.key.as_str());
+                let inserted = write_movement(&mut tx, reversal.clone(), owner).await?;
+                if is_requested {
+                    requested = Some(inserted);
+                }
             }
-        }
-        tx.commit().await?;
+            tx.commit().await?;
+            Ok(requested)
+        })
+        .await?;
         let requested = requested
             .ok_or_else(|| AppError::internal("The reversal that was asked for was not written"))?;
         one_movement(db, requested).await
     })
     .await
+}
+
+/// The other half of an owner's-money payment on a supplier receipt: the cash put in for a payment,
+/// or the payment made with that cash. The two are recorded one straight after the other, so among
+/// the receipt's movements in number order the payment follows its `add_cash`. `None` for a payment
+/// made with the drawer's own money.
+fn own_pocket_partner(
+    original: &CashMovementDocument,
+    mut recorded: Vec<CashMovementDocument>,
+) -> Option<CashMovementDocument> {
+    let is_capital = |m: &CashMovementDocument| m.movement_type == CashMovementType::AddCash;
+    recorded.retain(|m| m.reverses_key.is_none());
+    // Zero-padded numbers with one prefix: the longer one is later, then the text decides.
+    recorded.sort_by_cached_key(|m| (m.movement_number.len(), m.movement_number.clone()));
+    let position = recorded.iter().position(|m| m.key == original.key)?;
+    let partner = if is_capital(original) {
+        recorded.get(position + 1).filter(|m| !is_capital(m))
+    } else {
+        recorded[..position].last().filter(|m| is_capital(m))
+    };
+    partner
+        .filter(|m| m.amount_cents == original.amount_cents)
+        .cloned()
 }
 
 /// Checks that one movement can be reversed by this person now and builds its opposite.
@@ -472,37 +456,37 @@ async fn prepare_reversal(
             "This movement was already reversed.",
         ));
     }
-    if let Some(session_key) = &original.session_key {
-        let session = sessions::find_session_by_key(db, session_key)
-            .await?
-            .ok_or_else(|| {
-                AppError::not_found_with_code(
-                    "Register session not found",
-                    codes::SESSION_NOT_FOUND,
-                )
-            })?;
-        match session.status {
-            SessionStatus::Open | SessionStatus::Reopened => {}
-            SessionStatus::Closing => {
-                return Err(AppError::conflict(
-                    codes::SESSION_CLOSING,
-                    "Cash count is in progress for this register session",
-                ));
-            }
-            SessionStatus::Closed => {
-                return Err(AppError::validation_with_code(
-                    "That shift is closed. Reopen it first to reverse this movement.",
-                    codes::NO_ACTIVE_SESSION,
-                ));
-            }
+    // Between shifts the money is in the recorder's drawer; once they have a shift open, that shift
+    // counts it, so it takes the reversal too.
+    let session = match &original.session_key {
+        Some(session_key) => Some(
+            sessions::find_session_by_key(db, session_key)
+                .await?
+                .ok_or_else(|| {
+                    AppError::not_found_with_code(
+                        "Register session not found",
+                        codes::SESSION_NOT_FOUND,
+                    )
+                })?,
+        ),
+        None => {
+            super::super::session::resolve_active_session(db, &original.recorded_by_user_id).await?
         }
-    } else if let Some(active) = super::super::session::resolve_active_session(db, &user_id).await?
-        && active.status == SessionStatus::Closing
-    {
-        return Err(AppError::conflict(
-            codes::SESSION_CLOSING,
-            "Cash count is in progress for this register session",
-        ));
+    };
+    match session.as_ref().map(|session| session.status) {
+        None | Some(SessionStatus::Open | SessionStatus::Reopened) => {}
+        Some(SessionStatus::Closing) => {
+            return Err(AppError::conflict(
+                codes::SESSION_CLOSING,
+                "Cash count is in progress for this register session",
+            ));
+        }
+        Some(SessionStatus::Closed) => {
+            return Err(AppError::validation_with_code(
+                "That shift is closed. Reopen it first to reverse this movement.",
+                codes::NO_ACTIVE_SESSION,
+            ));
+        }
     }
 
     let age = chrono::Utc::now() - original.created_at.to_chrono();
@@ -523,21 +507,7 @@ async fn prepare_reversal(
         }
     }
 
-    let reservation = sequences::service::reserve_sequence(
-        db,
-        "cash_movement".to_string(),
-        ReserveSequenceRequest {
-            block_size: Some(1),
-            device_id,
-        },
-    )
-    .await?;
-    let movement_number = format!(
-        "{}{:0width$}",
-        reservation.prefix,
-        reservation.start,
-        width = reservation.padding
-    );
+    let movement_number = sequences::service::next_number(db, "cash_movement", device_id).await?;
     let now = BsonDateTime::now();
     Ok(CashMovementDocument {
         id: None,
@@ -551,7 +521,7 @@ async fn prepare_reversal(
             CashDirection::Neutral => CashDirection::Neutral,
         },
         amount_cents: original.amount_cents,
-        session_key: original.session_key.clone(),
+        session_key: session.map(|session| session.key),
         terminal_id: original.terminal_id.clone(),
         category_key: original.category_key.clone(),
         custom_label: original.custom_label.clone(),
@@ -574,27 +544,6 @@ async fn prepare_reversal(
         created_at: now,
         updated_at: now,
     })
-}
-
-/// Writes a reversal and takes the amount back out of the shift and the drawer.
-async fn write_reversal(
-    tx: &mut Tx,
-    reversal: CashMovementDocument,
-    drawer_owner: &str,
-) -> AppResult<CashMovementDocument> {
-    let session_key = reversal.session_key.clone();
-    let movement_type = reversal.movement_type;
-    let amount_cents = reversal.amount_cents;
-    let inserted = movements::insert_cash_movement(&mut *tx, reversal).await?;
-    if let Some(session_key) = &session_key {
-        sessions::increment_session_movements(&mut *tx, session_key, movement_type, -amount_cents)
-            .await?;
-    }
-    let delta = -drawer_delta(movement_type, amount_cents);
-    if delta != 0 {
-        drawer::update_drawer_balance(&mut *tx, drawer_owner, delta).await?;
-    }
-    Ok(inserted)
 }
 
 /// Which of these movement keys have been reversed.
@@ -661,26 +610,21 @@ pub(crate) async fn drawer_owner(
     super::super::session::active_drawer_key(db, session.as_ref(), recorded_by_user_id).await
 }
 
-/// Books a validated movement on the shift and the drawer, in the caller's transaction, so the
+/// Books a validated movement, or the reversal of one, on the shift and the drawer, in the caller's transaction, so the
 /// row, the shift's totals and the drawer's cash move together or not at all.
 pub(crate) async fn write_movement(
     tx: &mut Tx,
     document: CashMovementDocument,
     drawer_owner: &str,
 ) -> AppResult<CashMovementDocument> {
-    let session_key = document.session_key.clone();
-    let movement_type = document.movement_type;
-    let amount_cents = document.amount_cents;
-
+    let mut ledger = SessionLedger::default();
+    ledger.record_movement(
+        document.movement_type,
+        document.amount_cents,
+        document.reverses_key.is_some(),
+        document.recorded_late,
+    );
     let inserted = movements::insert_cash_movement(&mut *tx, document).await?;
-    if let Some(session_key) = &session_key {
-        sessions::increment_session_movements(&mut *tx, session_key, movement_type, amount_cents)
-            .await?;
-    }
-    // The drawer balance survives across shifts, so it moves with every movement.
-    let delta = drawer_delta(movement_type, amount_cents);
-    if delta != 0 {
-        drawer::update_drawer_balance(&mut *tx, drawer_owner, delta).await?;
-    }
+    till::book(tx, inserted.session_key.as_deref(), drawer_owner, &ledger).await?;
     Ok(inserted)
 }

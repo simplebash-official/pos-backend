@@ -78,6 +78,8 @@ impl ClaimDecision {
 pub enum ClaimAction {
     Inspect,
     Decide(ClaimDecision),
+    /// A rejection because the warranty was cancelled while the item was with the shop.
+    RejectCancelled,
     SendToSupplier,
     SupplierReturn,
     Resolve,
@@ -94,7 +96,8 @@ fn refused(message: &'static str) -> Result<ClaimStatus, &'static str> {
 /// The status a claim moves to when `action` is taken, or why it cannot be taken. The one place
 /// the claim lifecycle is written down: received → inspected → decided → (at supplier) →
 /// resolved → returned. A rejection resolves at once; a refund is resolved by its credit note
-/// and is never handed back.
+/// and is never handed back. When the warranty is cancelled meanwhile, a claim that is not a
+/// repair can still be rejected.
 ///
 /// # Errors
 ///
@@ -115,6 +118,18 @@ pub fn next_status(
         },
         (A::Decide(_), S::Received) => refused("Inspect the item before deciding."),
         (A::Decide(_), _) => refused("This claim has already been decided."),
+        (A::RejectCancelled, S::Inspected) => Ok(S::Resolved),
+        (A::RejectCancelled, S::Decided) => match decision {
+            Some(ClaimDecision::Replace | ClaimDecision::Refund) => Ok(S::Resolved),
+            _ => refused("Finish the repair and hand the item back."),
+        },
+        (A::RejectCancelled, S::Received) => refused("Inspect the item before deciding."),
+        (A::RejectCancelled, S::AtSupplier) => {
+            refused("Record that the item is back from the supplier first.")
+        }
+        (A::RejectCancelled, S::Resolved | S::Returned) => {
+            refused("This claim is already finished.")
+        }
         (A::SendToSupplier, S::Inspected | S::Decided) => match decision {
             Some(ClaimDecision::Refund | ClaimDecision::Reject) => {
                 refused("A refunded or rejected claim is not sent to the supplier.")
@@ -559,6 +574,29 @@ mod tests {
         );
         assert!(next_status(S::Decided, Some(D::Refund), A::SendToSupplier).is_err());
         assert!(next_status(S::AtSupplier, Some(D::Repair), A::Resolve).is_err());
+    }
+
+    #[test]
+    fn a_cancelled_warranty_leaves_only_a_rejection() {
+        for (status, decision) in [
+            (S::Inspected, None),
+            (S::Decided, Some(D::Replace)),
+            (S::Decided, Some(D::Refund)),
+        ] {
+            assert_eq!(
+                next_status(status, decision, A::RejectCancelled),
+                Ok(S::Resolved)
+            );
+        }
+        for (status, decision) in [
+            (S::Received, None),
+            (S::Decided, Some(D::Repair)),
+            (S::AtSupplier, Some(D::Replace)),
+            (S::Resolved, Some(D::Replace)),
+            (S::Returned, Some(D::Reject)),
+        ] {
+            assert!(next_status(status, decision, A::RejectCancelled).is_err());
+        }
     }
 
     #[test]

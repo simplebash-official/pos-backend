@@ -9,6 +9,7 @@ use crate::domain::billing::{
 };
 use crate::domain::users::ApprovalCaller;
 use crate::modules::billing::repository;
+use crate::modules::inventory;
 use crate::modules::users::service::resolve_approval;
 use chrono::Utc;
 use std::collections::BTreeSet;
@@ -55,6 +56,24 @@ pub async fn resolve_credit_note(
                 ));
             }
             validate_condition_disposition(line.condition, line.disposition)?;
+            let item = &existing.returned_items[line.line_index];
+            let sellable = matches!(
+                line.condition,
+                ItemCondition::Resalable | ItemCondition::OpenBoxDiscount
+            );
+            if let Some(product_key) = &item.product_key
+                && item.serial_number.is_none()
+                && sellable
+                && inventory::service::product::get_product_by_key(db, product_key)
+                    .await?
+                    .is_serialized
+            {
+                return Err(AppError::validation(format!(
+                    "{} tracks serial numbers and this unit has none: write it off or send it to \
+                     the supplier, then receive it with its number",
+                    item.name
+                )));
+            }
         }
 
         let approved = resolve_approval(db, caller, body.approval.as_ref()).await?;

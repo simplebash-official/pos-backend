@@ -6,13 +6,12 @@
 use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
-use crate::domain::cash_categories::normalize_name;
 use crate::domain::print_jobs::{PrintService, SavePrintServiceRequest, print_service_key};
+use crate::modules::job_tickets;
+use crate::modules::job_tickets::service::{SERVICE_CHANGED, ServiceEntry};
 use crate::modules::print_jobs::model::PrintServiceDocument;
 use crate::modules::print_jobs::repository::print_services_repository as print_services;
 use mongodb::bson::DateTime as BsonDateTime;
-
-const NAME_MAX: usize = 80;
 
 /// The shop's services by name; hidden ones only when asked.
 pub(crate) async fn list_services(db: &Db, include_hidden: bool) -> AppResult<Vec<PrintService>> {
@@ -26,15 +25,6 @@ pub(crate) async fn list_services(db: &Db, include_hidden: bool) -> AppResult<Ve
 
 /// A checked request: name trimmed, price and cost not negative, warranty valid.
 fn checked(body: SavePrintServiceRequest) -> AppResult<SavePrintServiceRequest> {
-    let name = body.name.trim().to_string();
-    if name.is_empty() {
-        return Err(AppError::validation("Give the service a name."));
-    }
-    if name.chars().count() > NAME_MAX {
-        return Err(AppError::validation(format!(
-            "A service name can be at most {NAME_MAX} characters."
-        )));
-    }
     if body.unit_price_cents < 0 {
         return Err(AppError::validation("The price cannot be negative."));
     }
@@ -42,7 +32,7 @@ fn checked(body: SavePrintServiceRequest) -> AppResult<SavePrintServiceRequest> 
         return Err(AppError::validation("The cost cannot be negative."));
     }
     Ok(SavePrintServiceRequest {
-        name,
+        name: job_tickets::service::clean_service_name(&body.name)?,
         unit_price_cents: body.unit_price_cents,
         unit_cost_cents: body.unit_cost_cents,
         warranty: body.warranty.validated()?,
@@ -50,40 +40,11 @@ fn checked(body: SavePrintServiceRequest) -> AppResult<SavePrintServiceRequest> 
     })
 }
 
-/// Refuses a name another service of the shop already has (spaces and case ignored), hidden
-/// ones included. A new name is also refused when its derived key belongs to a service that was
-/// since renamed, since the key is what makes two tills' copies one row; the refusal says which
-/// service holds it now.
-async fn ensure_name_free(db: &Db, name: &str, own_key: Option<&str>) -> AppResult<()> {
-    let wanted = normalize_name(name);
-    let services = print_services::list(db).await?;
-    let mut others = services
-        .iter()
-        .filter(|service| Some(service.key.as_str()) != own_key);
-    let refusal =
-        |message: String| Err(AppError::conflict(codes::PRINT_SERVICE_NAME_TAKEN, message));
-    if let Some(service) = others.find(|service| normalize_name(&service.name) == wanted) {
-        return refusal(if service.active {
-            format!("There is already a service called {}.", service.name)
-        } else {
-            format!(
-                "There is already a hidden service called {}. Show it again instead.",
-                service.name
-            )
-        });
-    }
-    let new_key = print_service_key(name);
-    match services
-        .iter()
-        .find(|service| own_key.is_none() && service.key == new_key)
-    {
-        Some(service) => refusal(format!(
-            "\"{name}\" was used by the service now called {}{}. Choose a different name, \
-             or rename that service back.",
-            service.name,
-            if service.active { "" } else { " (hidden)" }
-        )),
-        None => Ok(()),
+fn entry(service: &PrintServiceDocument) -> ServiceEntry<'_> {
+    ServiceEntry {
+        key: &service.key,
+        name: &service.name,
+        active: service.active,
     }
 }
 
@@ -95,11 +56,16 @@ pub(crate) async fn create_service(
 ) -> AppResult<PrintService> {
     crate::core::logging::domain::tracked("print_jobs.service_created", async move {
         let body = checked(body)?;
-        ensure_name_free(db, &body.name, None).await?;
+        let key = print_service_key(&body.name);
+        let services = print_services::list(db).await?;
+        let services: Vec<_> = services.iter().map(entry).collect();
+        let code = codes::PRINT_SERVICE_NAME_TAKEN;
+        job_tickets::service::ensure_service_name_free(&services, &body.name, None, code)?;
+        job_tickets::service::ensure_service_key_free(&services, &body.name, &key, code)?;
         let now = BsonDateTime::now();
         let document = PrintServiceDocument {
             id: None,
-            key: print_service_key(&body.name),
+            key,
             name: body.name,
             unit_price_cents: body.unit_price_cents,
             unit_cost_cents: body.unit_cost_cents,
@@ -119,16 +85,12 @@ pub(crate) async fn create_service(
 
 /// The refusal of a save made against an older copy than the stored one.
 fn changed_meanwhile(expected: i64, current: PrintServiceDocument) -> AppError {
-    let details = serde_json::json!({
-        "expectedVersion": expected,
-        "serverVersion": current.version,
-        "updatedByDevice": current.updated_by_device,
-        "server": current.into_print_service(),
-    });
-    AppError::conflict_with_details(
-        codes::VERSION_CONFLICT,
-        "This service was changed by someone else. Check the latest details and try again.",
-        details,
+    AppError::version_conflict(
+        SERVICE_CHANGED,
+        expected,
+        current.version,
+        current.updated_by_device.clone(),
+        current.into_print_service(),
     )
 }
 
@@ -148,7 +110,10 @@ pub(crate) async fn update_service(
         if document.version != expected {
             return Err(changed_meanwhile(expected, document));
         }
-        ensure_name_free(db, &body.name, Some(key)).await?;
+        let services = print_services::list(db).await?;
+        let services: Vec<_> = services.iter().map(entry).collect();
+        let code = codes::PRINT_SERVICE_NAME_TAKEN;
+        job_tickets::service::ensure_service_name_free(&services, &body.name, Some(key), code)?;
         document.name = body.name;
         document.unit_price_cents = body.unit_price_cents;
         document.unit_cost_cents = body.unit_cost_cents;

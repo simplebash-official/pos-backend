@@ -15,6 +15,7 @@ use simplebash_pos_backend::modules::print_jobs::model::PrintJobDocument;
 use tower::ServiceExt;
 
 async fn execute(router: &axum::Router, request: Request<Body>) -> (StatusCode, Value) {
+    let request = common::on_loaded_job(router, request).await;
     let response = router
         .clone()
         .oneshot(request)
@@ -327,6 +328,7 @@ async fn get_print_job_by_id_and_key_and_update_status() {
 #[tokio::test]
 async fn a_print_job_goes_received_in_production_ready_delivered_and_no_other_way() {
     let app = common::spawn_app().await;
+    common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let payload = sample_print_job_payload(&app).await;
@@ -703,54 +705,42 @@ async fn seed_print_job_with(
 #[tokio::test]
 async fn print_jobs_stats_endpoint_requires_auth() {
     let app = common::spawn_app().await;
-    let (status, _) = send(&app.router, "GET", "/api/print-jobs/stats", None).await;
+    let (status, _) = send(&app.router, "GET", "/api/jobs/stats", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
-async fn print_jobs_stats_endpoint_returns_today_job_count_revenue_pending_count_and_avg_value() {
-    // `spawn_app`'s DB is shared across the suite, which every other test
-    // tolerates by scoping its own queries — not possible here since the
-    // stats endpoint aggregates the WHOLE collection with no filter. So
-    // this test connects its own throwaway database, seeds only into that,
-    // and calls the service function directly (bypassing HTTP/router
-    // entirely) to get exact, uncontaminated numbers.
-    // Atlas caps database names at 38 bytes.
-    let db_name = format!(
-        "jtstats_{}",
-        &uuid::Uuid::new_v4().simple().to_string()[..24]
-    );
-    let db = simplebash_pos_backend::clients::mongo::connect(&common::mongo_uri(), &db_name)
-        .await
-        .expect("failed to connect to isolated stats test database");
+async fn print_jobs_stats_count_today_and_every_open_job() {
+    // The cards read the whole collection, so this test has a database of its own.
+    let app = common::spawn_app_isolated().await;
+    let db = app.mongo();
 
     let now = BsonDateTime::now();
     let yesterday = BsonDateTime::from_chrono(now.to_chrono() - chrono::Duration::days(1));
 
     // Today: 2 open jobs (received, in_repair) + 1 delivered (still counts
     // toward today's job count/revenue, but not pending).
-    seed_print_job_with(&db, "received", 5000, now).await;
-    seed_print_job_with(&db, "in_repair", 4000, now).await;
-    seed_print_job_with(&db, "delivered", 3000, now).await;
+    seed_print_job_with(db, "received", 5000, now).await;
+    seed_print_job_with(db, "in_repair", 4000, now).await;
+    seed_print_job_with(db, "delivered", 3000, now).await;
     // Backdated open job — must NOT count toward today's job
     // count/revenue, but DOES count toward the all-time pending count.
-    seed_print_job_with(&db, "ready", 2000, yesterday).await;
+    seed_print_job_with(db, "ready", 2000, yesterday).await;
     // Backdated cancelled job — excluded from pending entirely.
-    seed_print_job_with(&db, "cancelled", 1000, yesterday).await;
+    seed_print_job_with(db, "cancelled", 1000, yesterday).await;
 
-    let db_handle = simplebash_pos_backend::clients::db::Db::from_mongo(db.clone());
-    let stats =
-        simplebash_pos_backend::modules::print_jobs::service::get_print_job_stats(&db_handle)
-            .await
-            .expect("get_print_job_stats should succeed");
+    let token = admin_token(&app.config);
+    let uri = "/api/jobs/stats?kind=print_job";
+    let (status, body) = send_authed(&app.router, "GET", uri, None, &token).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let stats = &body["data"];
 
-    // today_job_count includes all 3 jobs created "now", regardless of status.
-    assert_eq!(stats.today_job_count, 3);
-    assert_eq!(stats.today_revenue_cents, 5000 + 4000 + 3000);
-    // pending_job_count = all non-delivered/cancelled jobs, any date:
+    // todayJobCount includes all 3 jobs created "now", regardless of status.
+    assert_eq!(stats["todayJobCount"], 3);
+    assert_eq!(stats["todayRevenueCents"], 5000 + 4000 + 3000);
+    // openJobCount = all non-delivered/cancelled jobs, any date:
     // "received" + "in_repair" (today) + "ready" (yesterday) = 3.
-    assert_eq!(stats.pending_job_count, 3);
-    assert_eq!(stats.avg_job_value_cents, (5000 + 4000 + 3000) / 3);
+    assert_eq!(stats["openJobCount"], 3);
 
     db.drop().await.ok();
 }

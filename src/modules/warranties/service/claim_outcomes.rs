@@ -7,9 +7,9 @@ use super::claim_steps::{
     log_step, release_warranty, require_claim, save_claim, save_warranty, step, today,
 };
 use super::warranty_events::{self, NewEvent, WarrantyActor};
-use super::warranty_issue::next_number;
 use super::warranty_lookup::require;
 use crate::clients::db::Db;
+use crate::clients::uow::retry_conflicts;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
@@ -21,6 +21,9 @@ use crate::domain::warranties::{
     ResolveClaimRequest, WarrantyClaim, WarrantyEventKind, WarrantySourceType, WarrantyStatus,
 };
 use crate::modules::inventory::model::ProductSerialDocument;
+use crate::modules::print_jobs::model::PrintJobDocument;
+use crate::modules::repairs::model::RepairDocument;
+use crate::modules::sequences;
 use crate::modules::warranties::model::{WarrantyClaimDocument, WarrantyDocument};
 use crate::modules::warranties::repository;
 use crate::modules::{inventory, print_jobs, repairs};
@@ -44,6 +47,7 @@ pub(super) async fn plan_replacement(
     product_key: Option<&str>,
     old_serial: Option<&str>,
     invoice_key: &str,
+    quantity: i64,
     replacement: &ReplacementRequest,
 ) -> AppResult<PlannedReplacement> {
     let Some(product_key) = product_key.map(str::to_string) else {
@@ -111,7 +115,7 @@ pub(super) async fn plan_replacement(
                 &product_key,
                 &product.name,
                 *price,
-                1,
+                quantity,
             )
             .await?;
             Ok(PlannedReplacement {
@@ -126,9 +130,9 @@ pub(super) async fn plan_replacement(
     }
 }
 
-/// Lets go of one unit of a warranty that a claim used up (replaced or refunded): a warranty
-/// on several units keeps the rest and goes back in force; one on a single unit is cancelled.
-async fn give_up_unit(
+/// Lets go of the units of a warranty that a claim used up (replaced or refunded): a warranty
+/// on more units keeps the rest and goes back in force; otherwise it is cancelled.
+async fn give_up_units(
     db: &Db,
     claim: &WarrantyClaimDocument,
     replaced_by: Option<&str>,
@@ -141,7 +145,7 @@ async fn give_up_unit(
     }
     let from = warranty.status;
     let expected = warranty.version;
-    let claim_qty = claim.quantity.unwrap_or(1);
+    let claim_qty = claim.units();
     warranty.claimed_quantity = Some(
         warranty
             .claimed_quantity
@@ -180,13 +184,14 @@ async fn give_up_unit(
     .await
 }
 
-/// The new unit's warranty: the old one's cover, terms and price, starting today and ending on
-/// the old end date.
+/// The warranty of the units a claim gave out: the old one's cover, terms and price, starting today
+/// and ending on the old end date.
 fn replacement_warranty(
     old: &WarrantyDocument,
     key: String,
     number: String,
     serial_number: Option<String>,
+    quantity: i64,
 ) -> WarrantyDocument {
     let now = BsonDateTime::now();
     WarrantyDocument {
@@ -194,7 +199,7 @@ fn replacement_warranty(
         key,
         warranty_number: number,
         serial_number,
-        quantity: 1,
+        quantity,
         claimed_quantity: Some(0),
         starts_on: today().to_string(),
         status: WarrantyStatus::Active,
@@ -231,6 +236,14 @@ pub(crate) async fn resolve_claim(
         let decision = claim
             .decision
             .ok_or_else(|| AppError::internal("a decided claim records its decision"))?;
+        let old_warranty = require(db, &claim.warranty_key).await?;
+        if decision == ClaimDecision::Replace && old_warranty.status == WarrantyStatus::Void {
+            return Err(AppError::conflict(
+                codes::WARRANTY_NOT_ACTIVE,
+                "This warranty was cancelled, so no new unit can be given. Reject the claim and \
+                 hand the item back.",
+            ));
+        }
         let planned = match (decision, &body.replacement) {
             (ClaimDecision::Repair, None) => None,
             (ClaimDecision::Repair, Some(_)) => {
@@ -244,6 +257,7 @@ pub(crate) async fn resolve_claim(
                     claim.product_key.as_deref(),
                     claim.serial_number.as_deref(),
                     &claim.invoice_key,
+                    claim.units(),
                     replacement,
                 )
                 .await?,
@@ -257,11 +271,10 @@ pub(crate) async fn resolve_claim(
                 ));
             }
         };
-        let old_warranty = require(db, &claim.warranty_key).await?;
         let new_warranty = match &planned {
             Some(_) => Some((
                 generate_id(prefixes::WARRANTY),
-                next_number(db, "warranty", device_id).await?,
+                sequences::service::next_number(db, "warranty", device_id).await?,
             )),
             None => None,
         };
@@ -319,7 +332,13 @@ pub(crate) async fn resolve_claim(
                 };
                 let inserted = repository::insert_warranty(
                     db,
-                    replacement_warranty(&old_warranty, warranty_key, warranty_number, new_serial),
+                    replacement_warranty(
+                        &old_warranty,
+                        warranty_key,
+                        warranty_number,
+                        new_serial,
+                        claim.units(),
+                    ),
                 )
                 .await?;
                 warranty_events::record(
@@ -339,7 +358,7 @@ pub(crate) async fn resolve_claim(
                     },
                 )
                 .await?;
-                give_up_unit(db, &claim, Some(&inserted.key), &reason, actor).await?;
+                give_up_units(db, &claim, Some(&inserted.key), &reason, actor).await?;
             }
             _ => release_warranty(db, &claim, actor).await?,
         }
@@ -396,7 +415,7 @@ pub(crate) async fn check_claim_refund(
             )));
         }
     } else {
-        let expected_qty = claim.quantity.unwrap_or(1);
+        let expected_qty = claim.units();
         if returned.quantity != expected_qty {
             return Err(AppError::validation(format!(
                 "Warranty claim {} is for {} unit(s); return quantity must be exactly {}.",
@@ -414,6 +433,12 @@ pub(crate) async fn check_claim_refund(
         }
     }
     Ok(())
+}
+
+/// Why a claim took units off its warranty when they were refunded. Voiding the credit note reads
+/// it to find what to give back.
+pub(super) fn refunded_reason(credit_note_number: &str) -> String {
+    format!("Refunded on {credit_note_number}")
 }
 
 /// Finishes a refund claim once its credit note exists: the claim is resolved and linked to
@@ -434,8 +459,8 @@ pub(crate) async fn finish_claim_refund(
         claim.credit_note_key = Some(credit_note_key.to_string());
         claim.resolved_on = Some(today().to_string());
         save_claim(db, &mut claim, expected).await?;
-        let reason = format!("Refunded on {credit_note_number}");
-        give_up_unit(db, &claim, None, &reason, actor).await?;
+        let reason = refunded_reason(credit_note_number);
+        give_up_units(db, &claim, None, &reason, actor).await?;
         log_step(
             db,
             &claim,
@@ -522,25 +547,50 @@ async fn rejected_claim(
     })
 }
 
-/// Saves a claim that gained a job and logs the step.
-async fn save_job_on_claim(
+/// A job a claim is about to open, checked and numbered but not saved.
+#[derive(Debug, Clone)]
+enum ClaimJob {
+    Repair(Box<RepairDocument>),
+    Print(Box<PrintJobDocument>),
+}
+
+/// Saves the claim, which already names its job, together with that job and the logged step. The
+/// claim's version decides which of two requests at once wins, so the other leaves no job behind.
+async fn open_job_for_claim(
     db: &Db,
-    claim: &mut WarrantyClaimDocument,
-    note: String,
+    claim: &WarrantyClaimDocument,
+    job: ClaimJob,
+    note: &str,
     actor: &WarrantyActor,
-) -> AppResult<()> {
-    let expected = claim.version;
-    save_claim(db, claim, expected).await?;
-    log_step(
-        db,
-        claim,
-        WarrantyEventKind::ClaimAdvanced,
-        None,
-        Some(note),
-        actor,
-        None,
-    )
-    .await
+) -> AppResult<WarrantyClaim> {
+    let saved = retry_conflicts(|| async {
+        let mut tx = db.begin().await?;
+        let mut claim = claim.clone();
+        let expected = claim.version;
+        save_claim(&mut tx, &mut claim, expected).await?;
+        match job.clone() {
+            ClaimJob::Repair(document) => {
+                repairs::service::insert_prepared(&mut tx, *document).await?;
+            }
+            ClaimJob::Print(document) => {
+                print_jobs::service::insert_prepared(&mut tx, *document).await?;
+            }
+        }
+        log_step(
+            &mut tx,
+            &claim,
+            WarrantyEventKind::ClaimAdvanced,
+            None,
+            Some(note.to_string()),
+            actor,
+            None,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(claim)
+    })
+    .await?;
+    saved.into_claim(today())
 }
 
 /// Opens a paid repair job for an item whose claim was rejected, so the customer can still
@@ -553,22 +603,41 @@ pub(crate) async fn convert_to_paid_repair(
     customer: PaidJobRequest,
 ) -> AppResult<WarrantyClaim> {
     crate::core::logging::domain::tracked("warranties.claim_paid_repair", async move {
-        if claim_source(db, key).await? == WarrantySourceType::Print {
-            return Err(AppError::conflict(
-                codes::CLAIM_PAID_JOB_INVALID,
-                "This claim is about print work: make a paid print job instead.",
-            ));
-        }
+        let warranty_key = require_claim(db, key).await?.warranty_key;
+        let warranty = require(db, &warranty_key).await?;
+        let original_repair_key = match warranty.source_type {
+            WarrantySourceType::Print => {
+                return Err(AppError::conflict(
+                    codes::CLAIM_PAID_JOB_INVALID,
+                    "This claim is about print work: make a paid print job instead.",
+                ));
+            }
+            WarrantySourceType::ProductSale => None,
+            WarrantySourceType::Repair => {
+                Some(warranty.repair_key.as_deref().ok_or_else(|| {
+                    AppError::internal(format!("repair warranty `{}` has no job", warranty.key))
+                })?)
+            }
+        };
         let RejectedClaim {
             mut claim,
             customer_key,
             complaint,
         } = rejected_claim(db, key, customer, "repair").await?;
-        let repair = repairs::service::create_repair(
+        let device_model = match original_repair_key {
+            // A repair warranty is named after the work, so the device comes from the job itself.
+            Some(original) => {
+                repairs::service::require_original(db, original)
+                    .await?
+                    .device_model
+            }
+            None => claim.item_name.clone(),
+        };
+        let repair = repairs::service::prepare_job(
             db,
             CreateRepairRequest {
                 customer: RepairCustomer { customer_key },
-                device_model: claim.item_name.clone(),
+                device_model,
                 serial_number: claim.serial_number.clone(),
                 issue_description: complaint,
                 promised_ready_at: None,
@@ -579,15 +648,12 @@ pub(crate) async fn convert_to_paid_repair(
                 advance: None,
             },
             device_id,
-            None,
         )
-        .await?
-        .repair;
-        claim.paid_repair_key = Some(repair.key);
+        .await?;
+        claim.paid_repair_key = Some(repair.key.clone());
         claim.paid_repair_number = Some(repair.ticket_number.clone());
         let note = format!("Paid repair {} opened", repair.ticket_number);
-        save_job_on_claim(db, &mut claim, note, actor).await?;
-        claim.into_claim(today())
+        open_job_for_claim(db, &claim, ClaimJob::Repair(Box::new(repair)), &note, actor).await
     })
     .await
 }
@@ -615,7 +681,7 @@ pub(crate) async fn convert_to_paid_print_job(
             customer_key,
             complaint,
         } = rejected_claim(db, key, customer, "print").await?;
-        let job = print_jobs::service::create_paid_job(
+        let job = print_jobs::service::prepare_paid_job(
             db,
             print_jobs::service::NewPaidJob {
                 customer_key: &customer_key,
@@ -625,11 +691,10 @@ pub(crate) async fn convert_to_paid_print_job(
             },
         )
         .await?;
-        claim.paid_print_job_key = Some(job.key);
+        claim.paid_print_job_key = Some(job.key.clone());
         claim.paid_print_job_number = Some(job.ticket_number.clone());
         let note = format!("Paid print job {} opened", job.ticket_number);
-        save_job_on_claim(db, &mut claim, note, actor).await?;
-        claim.into_claim(today())
+        open_job_for_claim(db, &claim, ClaimJob::Print(Box::new(job)), &note, actor).await
     })
     .await
 }
@@ -669,11 +734,11 @@ pub(crate) async fn open_rework(
                  product.",
             )
         };
-        let ticket_number = match warranty.source_type {
+        let (job, ticket_number) = match warranty.source_type {
             WarrantySourceType::ProductSale => return Err(invalid()),
             WarrantySourceType::Repair => {
                 let original_repair_key = warranty.repair_key.as_deref().ok_or_else(invalid)?;
-                let rework = repairs::service::create_rework(
+                let rework = repairs::service::prepare_rework(
                     db,
                     repairs::service::NewRework {
                         claim_key: &claim.key,
@@ -685,14 +750,15 @@ pub(crate) async fn open_rework(
                     },
                 )
                 .await?;
-                claim.rework_repair_key = Some(rework.key);
+                claim.rework_repair_key = Some(rework.key.clone());
                 claim.rework_repair_number = Some(rework.ticket_number.clone());
-                rework.ticket_number
+                let ticket_number = rework.ticket_number.clone();
+                (ClaimJob::Repair(Box::new(rework)), ticket_number)
             }
             WarrantySourceType::Print => {
                 let original_print_job_key =
                     warranty.print_job_key.as_deref().ok_or_else(invalid)?;
-                let rework = print_jobs::service::create_rework(
+                let rework = print_jobs::service::prepare_rework(
                     db,
                     print_jobs::service::NewPrintRework {
                         claim_key: &claim.key,
@@ -704,14 +770,14 @@ pub(crate) async fn open_rework(
                     },
                 )
                 .await?;
-                claim.rework_print_job_key = Some(rework.key);
+                claim.rework_print_job_key = Some(rework.key.clone());
                 claim.rework_print_job_number = Some(rework.ticket_number.clone());
-                rework.ticket_number
+                let ticket_number = rework.ticket_number.clone();
+                (ClaimJob::Print(Box::new(rework)), ticket_number)
             }
         };
         let note = format!("Rework job {ticket_number} opened");
-        save_job_on_claim(db, &mut claim, note, actor).await?;
-        claim.into_claim(today())
+        open_job_for_claim(db, &claim, job, &note, actor).await
     })
     .await
 }

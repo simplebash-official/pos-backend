@@ -11,8 +11,9 @@
 
 mod repository_commissions;
 
-pub(crate) use repository_commissions::JobMoney;
+pub(crate) use repository_commissions::EARNING_STATUS;
 pub(crate) use repository_commissions::UNASSIGNED_PRINTER;
 pub(crate) use repository_commissions::UNASSIGNED_TECHNICIAN;
 pub(crate) use repository_commissions::aggregate_employee_commissions;
+pub(crate) use repository_commissions::job_commission;
 pub(crate) use repository_commissions::job_money;

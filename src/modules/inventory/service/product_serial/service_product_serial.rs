@@ -3,19 +3,65 @@ use crate::clients::uow::Unit;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
+use crate::domain::billing::{ItemCondition, ItemDisposition};
 use crate::domain::inventory::{ProductSerial, SerialLookup, SerialStatus};
 use crate::modules::inventory::model::ProductSerialDocument;
 use crate::modules::inventory::repository;
 use chrono::Utc;
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{DateTime as BsonDateTime, Document, doc};
+use std::collections::HashSet;
 
-/// Mints `ProductSerialDocument`s for units received on a purchase receipt,
-/// each tied to the stock batch the purchase created (a unit sells at its
-/// batch's price). Callers check uniqueness first (`ensure_serials_untracked`);
-/// inside a transaction the unique index on the serial number is the backstop
-/// and a duplicate rolls the whole receipt back.
-pub(crate) async fn create_serials_for_purchase(
+/// Refuses stock coming in without the serial number of each unit (or, for a product that does
+/// not track them, with any).
+pub(crate) fn require_serial_per_unit(
+    product_name: &str,
+    is_serialized: bool,
+    quantity: i64,
+    serial_numbers: &[String],
+) -> AppResult<()> {
+    if !is_serialized && !serial_numbers.is_empty() {
+        return Err(AppError::validation(format!(
+            "{product_name} is not serialized — remove its serial numbers"
+        )));
+    }
+    if is_serialized && serial_numbers.len() as i64 != quantity {
+        return Err(AppError::validation(format!(
+            "{product_name} is serialized — provide exactly {quantity} serial number(s), got {}",
+            serial_numbers.len()
+        )));
+    }
+    Ok(())
+}
+
+/// Everything that must hold for the serial numbers of units about to come in: one per unit, none
+/// twice, none tracked already. Checked before anything is written, so a refusal is clean.
+pub(crate) async fn check_incoming_serials(
+    db: &Db,
+    product_name: &str,
+    is_serialized: bool,
+    quantity: i64,
+    serial_numbers: &[String],
+) -> AppResult<()> {
+    require_serial_per_unit(product_name, is_serialized, quantity, serial_numbers)?;
+    let mut seen = HashSet::new();
+    for serial_number in serial_numbers {
+        if !seen.insert(serial_number) {
+            return Err(AppError::custom(
+                axum::http::StatusCode::CONFLICT,
+                codes::SERIAL_ALREADY_EXISTS,
+                format!("Serial number '{serial_number}' is given more than once"),
+            ));
+        }
+    }
+    ensure_serials_untracked(db, serial_numbers).await
+}
+
+/// Mints the serial units of a new stock batch (a unit sells at its batch's price). Only
+/// `stock_batch::create_batch` calls this, so units and their serials come in together. Callers of
+/// that check uniqueness first (`check_incoming_serials`); inside a transaction the unique index on
+/// the serial number is the backstop and a duplicate rolls everything back.
+pub(crate) async fn create_serials(
     unit: impl Into<Unit<'_>>,
     product_key: &str,
     batch_key: &str,
@@ -45,9 +91,8 @@ pub(crate) async fn create_serials_for_purchase(
 }
 
 /// Fails with `SERIAL_ALREADY_EXISTS` if any of `serial_numbers` is already
-/// tracked (across ANY product — serials are globally unique). A purchase
-/// calls this before writing anything, so a duplicate stops it cleanly.
-pub(crate) async fn ensure_serials_untracked(db: &Db, serial_numbers: &[String]) -> AppResult<()> {
+/// tracked (across ANY product — serials are globally unique).
+async fn ensure_serials_untracked(db: &Db, serial_numbers: &[String]) -> AppResult<()> {
     for serial_number in serial_numbers {
         if repository::product_serial::find_serial_by_number(db, serial_number)
             .await?
@@ -87,19 +132,21 @@ pub(crate) async fn serial_batch_key(
     Ok(find_serial(db, product_key, serial_number).await?.batch_key)
 }
 
+fn serial_not_found(serial_number: &str) -> AppError {
+    AppError::not_found_with_code(
+        format!("Serial number '{serial_number}' not found for this product"),
+        codes::SERIAL_NOT_FOUND,
+    )
+}
+
 async fn find_serial(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     product_key: &str,
     serial_number: &str,
 ) -> AppResult<ProductSerialDocument> {
-    repository::product_serial::find_serial_by_number_and_product(db, serial_number, product_key)
+    repository::product_serial::find_serial_by_number_and_product(unit, serial_number, product_key)
         .await?
-        .ok_or_else(|| {
-            AppError::not_found_with_code(
-                format!("Serial number '{serial_number}' not found for this product"),
-                codes::SERIAL_NOT_FOUND,
-            )
-        })
+        .ok_or_else(|| serial_not_found(serial_number))
 }
 
 /// Converts a page of raw `product_serials` documents — as read by the sync
@@ -187,7 +234,7 @@ pub(crate) async fn lookup_in_stock_serial(
 /// invoice itself is already inserted. Its warranty is a separate record
 /// (`warranties::service::issue_for_sale_line`).
 pub(crate) async fn mark_serial_sold(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     serial_id: ObjectId,
     invoice_key: &str,
 ) -> AppResult<()> {
@@ -196,13 +243,12 @@ pub(crate) async fn mark_serial_sold(
         "invoice_key": invoice_key,
         "sold_at": BsonDateTime::from_chrono(Utc::now()),
     };
-    repository::product_serial::update_serial(db, serial_id, set_doc).await?;
+    repository::product_serial::update_serial(unit, serial_id, set_doc).await?;
     Ok(())
 }
 
 /// Puts a unit sold on `invoice_key` back in stock when that invoice is
-/// voided, so the serial can be sold again. A unit that came back on a
-/// credit note keeps its return status; one sold on another invoice is an
+/// voided, so the serial can be sold again. One sold on another invoice is an
 /// error (the invoice line and the serial disagree).
 pub(crate) async fn release_sold_serial(
     db: &Db,
@@ -210,18 +256,7 @@ pub(crate) async fn release_sold_serial(
     serial_number: &str,
     invoice_key: &str,
 ) -> AppResult<()> {
-    let serial = repository::product_serial::find_serial_by_number_and_product(
-        db,
-        serial_number,
-        product_key,
-    )
-    .await?
-    .ok_or_else(|| {
-        AppError::not_found_with_code(
-            format!("Serial number '{serial_number}' not found for this product"),
-            codes::SERIAL_NOT_FOUND,
-        )
-    })?;
+    let serial = find_serial(db, product_key, serial_number).await?;
     if serial.invoice_key.as_deref() != Some(invoice_key) {
         return Err(AppError::not_found_with_code(
             format!("Serial number '{serial_number}' was not sold on this invoice"),
@@ -234,14 +269,9 @@ pub(crate) async fn release_sold_serial(
     let serial_id = serial
         .id
         .ok_or_else(|| AppError::internal("persisted product serial document must have an id"))?;
-    repository::product_serial::release_serial(db, serial_id)
+    repository::product_serial::release_serial(db, serial_id, None)
         .await?
-        .ok_or_else(|| {
-            AppError::not_found_with_code(
-                format!("Serial number '{serial_number}' not found for this product"),
-                codes::SERIAL_NOT_FOUND,
-            )
-        })?;
+        .ok_or_else(|| serial_not_found(serial_number))?;
     Ok(())
 }
 
@@ -253,18 +283,7 @@ pub(crate) async fn resolve_in_stock_serial(
     product_key: &str,
     serial_number: &str,
 ) -> AppResult<ProductSerialDocument> {
-    let serial = repository::product_serial::find_serial_by_number_and_product(
-        db,
-        serial_number,
-        product_key,
-    )
-    .await?
-    .ok_or_else(|| {
-        AppError::not_found_with_code(
-            format!("Serial number '{serial_number}' not found for this product"),
-            codes::SERIAL_NOT_FOUND,
-        )
-    })?;
+    let serial = find_serial(db, product_key, serial_number).await?;
 
     if serial.status != SerialStatus::InStock {
         return Err(AppError::custom(
@@ -285,18 +304,7 @@ pub(crate) async fn resolve_sold_serial_for_invoice(
     serial_number: &str,
     invoice_key: &str,
 ) -> AppResult<ProductSerialDocument> {
-    let serial = repository::product_serial::find_serial_by_number_and_product(
-        db,
-        serial_number,
-        product_key,
-    )
-    .await?
-    .ok_or_else(|| {
-        AppError::not_found_with_code(
-            format!("Serial number '{serial_number}' not found for this product"),
-            codes::SERIAL_NOT_FOUND,
-        )
-    })?;
+    let serial = find_serial(db, product_key, serial_number).await?;
 
     if serial.status != SerialStatus::Sold || serial.invoice_key.as_deref() != Some(invoice_key) {
         return Err(AppError::not_found_with_code(
@@ -307,28 +315,118 @@ pub(crate) async fn resolve_sold_serial_for_invoice(
     Ok(serial)
 }
 
-/// Transitions a returned serial's status on credit-note creation, per the
-/// plan's condition/disposition -> `SerialStatus` mapping:
-/// `Resalable`/`OpenBoxDiscount` -> `ReturnedResalable`;
-/// `Damaged`+`ReturnToSupplier` -> `UnderWarrantyClaim`;
-/// `Damaged`+`WriteOffScrap` -> `WrittenOff`;
-/// `Damaged`+`RepairPending` or `PendingInspection` -> `ReturnedFaulty`.
+/// What a return leaves its serialized unit as: back in stock when it can be sold again, faulty
+/// while it waits for inspection or repair, otherwise where its disposition sends it.
+#[must_use]
+pub(crate) fn status_after_return(
+    condition: ItemCondition,
+    disposition: Option<ItemDisposition>,
+) -> SerialStatus {
+    match (condition, disposition) {
+        (ItemCondition::Resalable | ItemCondition::OpenBoxDiscount, _) => SerialStatus::InStock,
+        (ItemCondition::Damaged, Some(ItemDisposition::ReturnToSupplier)) => {
+            SerialStatus::UnderWarrantyClaim
+        }
+        (ItemCondition::Damaged, Some(ItemDisposition::WriteOffScrap)) => SerialStatus::WrittenOff,
+        (ItemCondition::Damaged, Some(ItemDisposition::RepairPending) | None)
+        | (ItemCondition::PendingInspection, _) => SerialStatus::ReturnedFaulty,
+    }
+}
+
+/// Moves a unit that came back on `credit_note_key` to `new_status` (`status_after_return`).
 pub(crate) async fn transition_serial_on_return(
     db: &Db,
     serial_id: ObjectId,
     new_status: SerialStatus,
     credit_note_key: &str,
 ) -> AppResult<()> {
-    let status_str = serde_json::to_value(new_status)
-        .expect("a serial status serializes to JSON")
-        .as_str()
-        .expect("a serial status serializes to a string")
-        .to_string();
+    if new_status == SerialStatus::InStock {
+        repository::product_serial::release_serial(db, serial_id, Some(credit_note_key)).await?;
+        return Ok(());
+    }
     let set_doc = doc! {
-        "status": status_str,
+        "status": new_status.as_str(),
         "credit_note_key": credit_note_key,
     };
     repository::product_serial::update_serial(db, serial_id, set_doc).await?;
+    Ok(())
+}
+
+/// The sale a voided return gives its unit back to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ReturnedSale<'a> {
+    pub credit_note_key: &'a str,
+    pub invoice_key: &'a str,
+    pub sold_at: BsonDateTime,
+}
+
+/// Undoes a return of one serialized unit: it is sold on the original invoice again. Refused with
+/// 409 `SERIAL_ALREADY_SOLD` unless the unit is still exactly as this return left it
+/// (`returned_as`), because the shop may have sold it or taken it back again since.
+pub(crate) async fn undo_serial_return(
+    unit: impl Into<Unit<'_>>,
+    product_key: &str,
+    serial_number: &str,
+    returned_as: SerialStatus,
+    sale: ReturnedSale<'_>,
+) -> AppResult<()> {
+    let mut unit = unit.into();
+    let serial = find_serial(&mut unit, product_key, serial_number).await?;
+    if serial.status != returned_as
+        || serial.credit_note_key.as_deref() != Some(sale.credit_note_key)
+    {
+        return Err(AppError::custom(
+            axum::http::StatusCode::CONFLICT,
+            codes::SERIAL_ALREADY_SOLD,
+            format!(
+                "Serial number '{serial_number}' has been sold, returned or written off since, \
+                 so this return cannot be voided"
+            ),
+        ));
+    }
+    let serial_id = serial
+        .id
+        .ok_or_else(|| AppError::internal("persisted product serial document must have an id"))?;
+    let set_doc = doc! {
+        "status": SerialStatus::Sold.as_str(),
+        "invoice_key": sale.invoice_key,
+        "sold_at": sale.sold_at,
+    };
+    repository::product_serial::update_serial(unit, serial_id, set_doc).await?;
+    Ok(())
+}
+
+/// Takes one named unit of a stock batch off the books: a manual adjustment that takes serialized
+/// stock out.
+pub(crate) async fn write_off_serial(
+    unit: impl Into<Unit<'_>>,
+    product_key: &str,
+    batch_key: &str,
+    serial_number: &str,
+) -> AppResult<()> {
+    let mut unit = unit.into();
+    let serial = find_serial(&mut unit, product_key, serial_number).await?;
+    if serial.status != SerialStatus::InStock {
+        return Err(AppError::custom(
+            axum::http::StatusCode::CONFLICT,
+            codes::SERIAL_ALREADY_SOLD,
+            format!("Serial number '{serial_number}' is not in stock"),
+        ));
+    }
+    if serial.batch_key != batch_key {
+        return Err(AppError::validation(format!(
+            "Serial number '{serial_number}' came in with another delivery"
+        )));
+    }
+    let serial_id = serial
+        .id
+        .ok_or_else(|| AppError::internal("persisted product serial document must have an id"))?;
+    repository::product_serial::update_serial(
+        unit,
+        serial_id,
+        doc! { "status": SerialStatus::WrittenOff.as_str() },
+    )
+    .await?;
     Ok(())
 }
 

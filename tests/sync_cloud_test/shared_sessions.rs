@@ -12,6 +12,7 @@ use simplebash_pos_backend::modules::cash_categories::service as cash_categories
 use simplebash_pos_backend::modules::cash_settings::service as cash_settings_service;
 use simplebash_pos_backend::modules::settings::service::{SHOP_PROFILE_KEY, ensure_shop_profile};
 use simplebash_pos_backend::modules::sync::apply_mongo::test_support::hydrate_for_test;
+use simplebash_pos_backend::modules::tenants::service::create_tenant_with_key;
 
 use crate::common;
 use crate::helpers::{
@@ -516,7 +517,7 @@ async fn multi_device_sales_refunds_credit_movements_recompute_without_spurious_
     let mut pay_void_rev = pay_cash.clone();
     pay_void_rev["id"] = json!(ObjectId::new().to_hex());
     pay_void_rev["key"] = json!("pay_sc_void_rev");
-    pay_void_rev["amountCents"] = json!(1000);
+    pay_void_rev["amountCents"] = json!(500);
     pay_void_rev["notes"] = json!("Reversal of credit note CN-1");
 
     let mut pay_exch_diff = pay_cash.clone();
@@ -626,14 +627,16 @@ async fn multi_device_sales_refunds_credit_movements_recompute_without_spurious_
         .await
         .expect("find session")
         .expect("session exists");
-    assert_eq!(sess_doc.get_i64("total_cash_sales_cents").ok(), Some(3000));
+    // The sale, the deposit and what the customer paid extra in the exchange.
+    assert_eq!(sess_doc.get_i64("total_cash_sales_cents").ok(), Some(3300));
     assert_eq!(sess_doc.get_i64("total_card_sales_cents").ok(), Some(1500));
     assert_eq!(sess_doc.get_i64("total_online_sales_cents").ok(), Some(800));
     assert_eq!(
         sess_doc.get_i64("total_credit_sales_cents").ok(),
         Some(3000)
     );
-    assert_eq!(sess_doc.get_i64("total_cash_refunds_cents").ok(), Some(500));
+    // The refund was taken back when its credit note was voided.
+    assert_eq!(sess_doc.get_i64("total_cash_refunds_cents").ok(), Some(0));
     assert_eq!(sess_doc.get_i64("total_pay_in_cents").ok(), Some(0));
     assert_eq!(sess_doc.get_i64("total_pay_out_cents").ok(), Some(800));
     assert_eq!(
@@ -652,7 +655,7 @@ async fn multi_device_sales_refunds_credit_movements_recompute_without_spurious_
         .expect("drawer exists");
     assert_eq!(
         drawer_doc.get_i64("current_balance_cents").ok(),
-        Some(10700)
+        Some(11500)
     );
 
     drop_db(&app).await;
@@ -781,5 +784,55 @@ async fn offline_dual_open_shared_sessions_records_unique_violation_and_uses_can
         "shop drawer follows earliest canonical active shift ses_dual_a (10000 + 1000)"
     );
 
+    drop_db(&app).await;
+}
+
+/// Receipts, the sign-in screen and the operator console name a shop alike, wherever it was
+/// renamed: a new trading name saved on a linked desktop reaches the tenant directory.
+#[tokio::test]
+async fn a_shop_renamed_on_a_desktop_is_renamed_in_the_directory() {
+    let _guard = SERIAL.lock().await;
+    let app = common::spawn_app_multi_tenant().await;
+    let tid = "tnt_ss_rename";
+    create_tenant_with_key(&app.db_handle, tid.to_string(), "rename-shop", "Old Name")
+        .await
+        .expect("the tenant is created");
+    with_tenant(
+        Tenant::id(tid).expect("valid tenant id"),
+        ensure_shop_profile(&app.db_handle, Some("Old Name")),
+    )
+    .await
+    .expect("the profile is stored");
+    let mut profile = find_hydrated(
+        &app,
+        tid,
+        "shop_profiles",
+        "shopProfiles",
+        doc! { "key": SHOP_PROFILE_KEY },
+    )
+    .await;
+    profile["tradingName"] = json!("New Name");
+    profile["version"] = json!(2);
+    profile["updatedAt"] = json!(chrono::Utc::now().to_rfc3339());
+
+    let (status, body) = push(
+        &app,
+        tid,
+        "dev_rename",
+        "batch-rename",
+        vec![record("shopProfiles", &profile, "dev_rename")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "push: {body}");
+    assert_eq!(statuses(&body), ["applied"], "{body}");
+
+    let tenant = app
+        .mongo()
+        .collection::<Document>("tenants")
+        .find_one(doc! { "key": tid })
+        .await
+        .expect("find tenant")
+        .expect("tenant exists");
+    assert_eq!(tenant.get_str("name").ok(), Some("New Name"));
     drop_db(&app).await;
 }

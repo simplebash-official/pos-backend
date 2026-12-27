@@ -44,24 +44,25 @@ pub(crate) async fn find_stock_movements_for_product(
 
 /// The movements tagged with `reference_id` (an invoice's or a job's key), oldest first.
 pub(crate) async fn find_stock_movements_for_reference(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     reference_id: &str,
 ) -> AppResult<Vec<StockMovementDocument>> {
-    match db {
-        Db::Mongo(db) => {
-            let cursor = stock_movements(db)
-                .find(doc! { "reference_id": reference_id, "deleted_at": { "$exists": false } })
-                .sort(doc! { "created_at": 1 })
-                .await?;
-            Ok(cursor.try_collect().await?)
-        }
-        Db::Sqlite(pool) => {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(db, session) => Ok(stock_movements(db)
+            .find_all_in(
+                doc! { "reference_id": reference_id, "deleted_at": { "$exists": false } },
+                Some(doc! { "created_at": 1 }),
+                session,
+            )
+            .await?),
+        Backend::Sqlite(mut conn) => {
             let rows = sqlx::query(
                 "SELECT * FROM stock_movements WHERE reference_id = ? AND deleted_at IS NULL \
                  ORDER BY created_at ASC",
             )
             .bind(reference_id)
-            .fetch_all(pool)
+            .fetch_all(&mut *conn)
             .await?;
 
             rows.iter().map(row_to_stock_movement_doc).collect()

@@ -1,13 +1,14 @@
 //! Cashier performance and commission series.
 
-use super::super::commissions::{JobMoney, job_money};
+use super::super::commissions::{EARNING_STATUS, job_commission};
 use super::super::sales::get_i64_flexible;
-use super::analytics_shared::{align_bucket_instant, date_match, invoices, trunc};
+use super::analytics_shared::{date_match, invoices, trunc};
 
 use crate::clients::db::Db;
 use crate::clients::sqlite::map_sqlite_row_to_document;
 use crate::core::error::AppResult;
 use crate::domain::reports::Granularity;
+use crate::modules::reports::service::dates::align_bucket;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::{DateTime as BsonDateTime, Document, doc};
@@ -153,7 +154,7 @@ pub(crate) async fn aggregate_cashier_performance(
     }
 }
 
-/// `Σ earned commission` per `$dateTrunc` bucket, across delivered/completed
+/// `Σ earned commission` per `$dateTrunc` bucket, across delivered
 /// repairs + print jobs in `[start, end)`. Bucketed on the job's `created_at`
 /// to match how revenue is recognised on the invoice date.
 pub(crate) async fn aggregate_commission_series(
@@ -164,8 +165,6 @@ pub(crate) async fn aggregate_commission_series(
 ) -> AppResult<std::collections::BTreeMap<i64, i64>> {
     match db {
         Db::Mongo(db) => {
-            use crate::core::calculations::commission_cents;
-
             let unit = granularity.as_mongo_unit();
             let mut out: std::collections::BTreeMap<i64, i64> = std::collections::BTreeMap::new();
 
@@ -174,7 +173,7 @@ pub(crate) async fn aggregate_commission_series(
                     doc! {
                         "$match": {
                             "deleted_at": null,
-                            "status": { "$in": ["completed", "delivered", "ready_for_pickup"] },
+                            "status": EARNING_STATUS,
                             "created_at": {
                                 "$gte": BsonDateTime::from_chrono(start),
                                 "$lt": BsonDateTime::from_chrono(end),
@@ -200,19 +199,7 @@ pub(crate) async fn aggregate_commission_series(
                     let Some(ts) = row.get_datetime("bucket").ok().map(|d| d.to_chrono()) else {
                         continue;
                     };
-                    let JobMoney {
-                        revenue_cents: revenue,
-                        cost_cents: material,
-                    } = job_money(&row)?;
-                    let profit = crate::core::calculations::job_profit_cents(revenue, material);
-                    let split_type = row.get_str("split_type").ok();
-                    let split_value = row
-                        .get_f64("split_value")
-                        .ok()
-                        .or_else(|| row.get_i64("split_value").ok().map(|v| v as f64))
-                        .or_else(|| row.get_i32("split_value").ok().map(|v| v as f64))
-                        .unwrap_or(0.0);
-                    let earned = commission_cents(profit, split_type, split_value);
+                    let earned = job_commission(&row)?.earned_cents;
                     *out.entry(ts.timestamp_millis()).or_insert(0) += earned;
                 }
             }
@@ -220,14 +207,13 @@ pub(crate) async fn aggregate_commission_series(
             Ok(out)
         }
         Db::Sqlite(pool) => {
-            use crate::core::calculations::commission_cents;
             let start_iso = start.to_rfc3339();
             let end_iso = end.to_rfc3339();
             let mut out: std::collections::BTreeMap<i64, i64> = std::collections::BTreeMap::new();
 
             for table in ["repairs", "print_jobs"] {
                 let query_str = format!(
-                    "SELECT * FROM {table} WHERE deleted_at IS NULL AND status IN ('completed', 'delivered', 'ready_for_pickup') AND created_at >= ? AND created_at < ?"
+                    "SELECT * FROM {table} WHERE deleted_at IS NULL AND status = '{EARNING_STATUS}' AND created_at >= ? AND created_at < ?"
                 );
                 let rows = sqlx::query(&query_str)
                     .bind(&start_iso)
@@ -242,20 +228,8 @@ pub(crate) async fn aggregate_commission_series(
                     } else {
                         continue;
                     };
-                    let bucket_start = align_bucket_instant(created_at, granularity);
-                    let JobMoney {
-                        revenue_cents: revenue,
-                        cost_cents: material,
-                    } = job_money(&doc)?;
-                    let profit = crate::core::calculations::job_profit_cents(revenue, material);
-                    let split_type = doc.get_str("split_type").ok();
-                    let split_value = doc
-                        .get_f64("split_value")
-                        .ok()
-                        .or_else(|| doc.get_i64("split_value").ok().map(|v| v as f64))
-                        .or_else(|| doc.get_i32("split_value").ok().map(|v| v as f64))
-                        .unwrap_or(0.0);
-                    let earned = commission_cents(profit, split_type, split_value);
+                    let bucket_start = align_bucket(created_at, granularity);
+                    let earned = job_commission(&doc)?.earned_cents;
                     *out.entry(bucket_start.timestamp_millis()).or_insert(0) += earned;
                 }
             }

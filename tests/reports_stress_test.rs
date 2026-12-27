@@ -329,6 +329,7 @@ async fn test_hot_cache_throughput_and_latency_stress() {
 #[tokio::test]
 async fn test_concurrent_mutations_and_invalidation_race() {
     let app = spawn_unthrottled().await;
+    common::open_shift(&app.router, &app.config).await;
     let admin_token = Arc::new(common::mint_token(
         &app.config,
         Some(Role::Admin),

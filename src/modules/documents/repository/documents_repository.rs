@@ -2,7 +2,9 @@ use crate::clients::db::Db;
 use crate::clients::sqlite::{generate_id_hex, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::core::error::AppResult;
+use crate::core::utils::regex_escape;
 use crate::modules::documents::model::GeneratedDocumentDocument;
+use futures_util::TryStreamExt;
 use mongodb::bson::doc;
 use mongodb::bson::oid::ObjectId;
 use sqlx::Row;
@@ -37,96 +39,46 @@ pub(crate) async fn find_latest_by_entity_and_type(
     }
 }
 
-/// The oldest stored document of `entity_key` under either of two cache keys.
-pub(crate) async fn find_first_by_entity_and_types(
-    db: &Db,
-    entity_key: &str,
-    document_types: [&str; 2],
-) -> AppResult<Option<GeneratedDocumentDocument>> {
-    match db {
-        Db::Mongo(db) => Ok(generated_documents(db)
-            .find_one(doc! {
-                "entity_key": entity_key,
-                "document_type": { "$in": document_types.to_vec() },
-            })
-            .sort(doc! { "created_at": 1 })
-            .await?),
-        Db::Sqlite(pool) => {
-            let [first, second] = document_types;
-            let row = sqlx::query(
-                r#"
-                SELECT key, id, entity_key, document_type, template_name, template_key, template_ref, template_title, template_version, file_path, file_size_bytes, created_at, updated_at
-                FROM generated_documents
-                WHERE entity_key = $1 AND document_type IN ($2, $3)
-                ORDER BY created_at ASC
-                LIMIT 1
-                "#,
-            )
-            .bind(entity_key)
-            .bind(first)
-            .bind(second)
-            .fetch_optional(pool)
-            .await?;
-
-            row.map(|r| row_to_document(&r)).transpose()
-        }
-    }
-}
-
-/// The newest stored document of `entity_key` for a print variant, whatever
-/// design rendered it: the variant's own key (`legacy_key`, the built-in
-/// default design) or `legacy_key--<template name>` (any other design). Backs
+/// Every stored document of `entity_key` for a print variant, oldest first, whatever design
+/// rendered it: the variant's own key (`legacy_key`) or anything after `legacy_key--`. Backs
 /// "print the original".
-pub(crate) async fn find_latest_by_entity_and_variant(
+pub(crate) async fn list_by_entity_and_variant(
     db: &Db,
     entity_key: &str,
     legacy_key: &str,
-) -> AppResult<Option<GeneratedDocumentDocument>> {
+) -> AppResult<Vec<GeneratedDocumentDocument>> {
     let prefixed = format!("{legacy_key}--");
     match db {
         Db::Mongo(db) => Ok(generated_documents(db)
-            .find_one(doc! {
+            .find(doc! {
                 "entity_key": entity_key,
                 "$or": [
                     { "document_type": legacy_key },
                     { "document_type": { "$regex": format!("^{}", regex_escape(&prefixed)) } },
                 ],
             })
-            .sort(doc! { "created_at": -1 })
+            .sort(doc! { "created_at": 1 })
+            .await?
+            .try_collect()
             .await?),
-        Db::Sqlite(pool) => {
-            let row = sqlx::query(
-                r#"
-                SELECT key, id, entity_key, document_type, template_name, template_key, template_ref, template_title, template_version, file_path, file_size_bytes, created_at, updated_at
-                FROM generated_documents
-                WHERE entity_key = $1
-                  AND (document_type = $2 OR substr(document_type, 1, length($3)) = $3)
-                ORDER BY created_at DESC
-                LIMIT 1
-                "#,
-            )
-            .bind(entity_key)
-            .bind(legacy_key)
-            .bind(&prefixed)
-            .fetch_optional(pool)
-            .await?;
-            row.map(|r| row_to_document(&r)).transpose()
-        }
+        Db::Sqlite(pool) => sqlx::query(
+            r#"
+            SELECT key, id, entity_key, document_type, template_name, template_key, template_ref, template_title, template_version, file_path, file_size_bytes, created_at, updated_at
+            FROM generated_documents
+            WHERE entity_key = $1
+              AND (document_type = $2 OR substr(document_type, 1, length($3)) = $3)
+            ORDER BY created_at ASC
+            "#,
+        )
+        .bind(entity_key)
+        .bind(legacy_key)
+        .bind(&prefixed)
+        .fetch_all(pool)
+        .await?
+        .iter()
+        .map(row_to_document)
+        .collect(),
     }
-}
-
-/// Escapes regex metacharacters (the keys are `[a-z0-9-]`, but a regex built
-/// from data is never left unescaped).
-fn regex_escape(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                vec![c]
-            } else {
-                vec!['\\', c]
-            }
-        })
-        .collect()
 }
 
 pub(super) fn generated_documents(

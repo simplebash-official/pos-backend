@@ -9,7 +9,7 @@
 //! The cloud reads `updated_at` for last-writer-wins, so bumping it here would
 //! let a recompute of stale ordinary columns beat a concurrent real edit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use futures_util::TryStreamExt;
 use mongodb::bson;
@@ -27,10 +27,12 @@ use crate::domain::sync_v2::{ConflictKind, DerivedScope, NewConflict};
 
 use crate::modules::billing::service::credit_notes::{LineHint, line_match};
 
+use crate::modules::sessions::model::{
+    CashMovementDocument, RegisterSessionDocument, SessionLedger,
+};
 use crate::modules::sync::apply_mongo::{num_i64, required_i64, required_str};
 
 use crate::modules::sync::cloud_store::coll;
-use crate::modules::sync::derived_session::{SessionLedger, drawer_delta_for_movement};
 
 /// Recomputes every derived field touched by `scope`; returns the invariant
 /// conflicts found (over-refund, negative stock).
@@ -452,11 +454,13 @@ async fn recompute_session(db: &Db, key: &str) -> AppResult<Option<String>> {
         .find(doc! { "session_key": key, "deleted_at": Bson::Null })
         .await?;
     while let Some(mov) = movements.try_next().await? {
-        let movement_type = mov.get_str("movement_type").unwrap_or("");
-        let amount = num_i64(&mov, "amount_cents").unwrap_or(0);
-        let reversed = mov.get_str("reverses_key").ok().is_some();
-        let recorded_late = mov.get_bool("recorded_late").unwrap_or(false);
-        ledger.record_movement(movement_type, amount, reversed, recorded_late);
+        let mov: CashMovementDocument = bson::deserialize_from_document(mov)?;
+        ledger.record_movement(
+            mov.movement_type,
+            mov.amount_cents,
+            mov.reverses_key.is_some(),
+            mov.recorded_late,
+        );
     }
 
     let (expected_opt, variance_opt) = ledger.closing_cash(status, opening_float, counted_cash);
@@ -524,19 +528,6 @@ async fn recompute_session(db: &Db, key: &str) -> AppResult<Option<String>> {
     Ok(cashier_id)
 }
 
-/// Computes `calculate_expected_cash` directly from a stored `register_sessions` document.
-fn expected_cash_from_session_doc(doc: &Document) -> i64 {
-    num_i64(doc, "opening_float_cents").unwrap_or(0)
-        + num_i64(doc, "total_cash_sales_cents").unwrap_or(0)
-        + num_i64(doc, "total_pay_in_cents").unwrap_or(0)
-        - num_i64(doc, "total_pay_out_cents").unwrap_or(0)
-        - num_i64(doc, "total_cash_refunds_cents").unwrap_or(0)
-        + num_i64(doc, "total_cash_advances_cents").unwrap_or(0)
-        - num_i64(doc, "total_cash_advance_refunds_cents").unwrap_or(0)
-        - num_i64(doc, "total_owner_withdrawals_cents").unwrap_or(0)
-        - num_i64(doc, "total_cash_drops_cents").unwrap_or(0)
-}
-
 /// Recomputes `drawer_state.current_balance_cents` from the owning active shift's
 /// expected cash, or when between shifts, from `last_closing_float_cents` plus
 /// unlinked cash movements recorded after the latest closed shift.
@@ -576,7 +567,8 @@ async fn recompute_drawer(db: &Db, drawer_key: &str) -> AppResult<()> {
         }
         active_candidates.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
         if let Some((_, _, active)) = active_candidates.into_iter().next() {
-            expected_cash_from_session_doc(&active)
+            bson::deserialize_from_document::<RegisterSessionDocument>(active)?
+                .calculate_expected_cash()
         } else {
             let base = num_i64(&drawer, "last_closing_float_cents").unwrap_or(0);
             let cutoff_ms = latest_closed_at_ms_mongo(db, &drawer, drawer_key).await?;
@@ -627,31 +619,41 @@ async fn latest_closed_at_ms_mongo(
     Ok(best)
 }
 
+/// What the movements recorded between shifts, after `cutoff_ms`, did to one drawer. A reversal
+/// belongs to the drawer of whoever recorded the movement it undoes, not of whoever undid it.
 async fn between_shift_delta_mongo(
     db: &Db,
     drawer_key: &str,
     cutoff_ms: Option<i64>,
 ) -> AppResult<i64> {
-    let mut filter = doc! { "session_key": Bson::Null, "deleted_at": Bson::Null };
-    if drawer_key != "shop" {
-        filter.insert("recorded_by_user_id", drawer_key);
-    }
-    let mut cursor = coll(db, "cash_movements")?.find(filter).await?;
-    let mut delta = 0i64;
-    while let Some(mov) = cursor.try_next().await? {
-        if let Some(cutoff) = cutoff_ms {
-            let created_ms = mov
-                .get_datetime("created_at")
-                .map(|d| d.timestamp_millis())
-                .unwrap_or(0);
-            if created_ms <= cutoff {
-                continue;
-            }
+    let movements: Vec<CashMovementDocument> = coll(db, "cash_movements")?
+        .find(doc! { "session_key": Bson::Null, "deleted_at": Bson::Null })
+        .await?
+        .map_err(AppError::from)
+        .and_then(async |mov| Ok(bson::deserialize_from_document(mov)?))
+        .try_collect()
+        .await?;
+    let recorders: HashMap<&str, &str> = movements
+        .iter()
+        .map(|m| (m.key.as_str(), m.recorded_by_user_id.as_str()))
+        .collect();
+    let mut ledger = SessionLedger::default();
+    for mov in &movements {
+        // A reversal on no shift undoes a movement on no shift, so the original is in the list.
+        let recorder = match &mov.reverses_key {
+            Some(original) => recorders.get(original.as_str()).copied(),
+            None => Some(mov.recorded_by_user_id.as_str()),
+        };
+        let in_drawer = drawer_key == "shop" || recorder == Some(drawer_key);
+        let counted = cutoff_ms.is_none_or(|cutoff| mov.created_at.timestamp_millis() > cutoff);
+        if in_drawer && counted {
+            ledger.record_movement(
+                mov.movement_type,
+                mov.amount_cents,
+                mov.reverses_key.is_some(),
+                mov.recorded_late,
+            );
         }
-        let movement_type = mov.get_str("movement_type").unwrap_or("");
-        let amount = num_i64(&mov, "amount_cents").unwrap_or(0);
-        let reversed = mov.get_str("reverses_key").ok().is_some();
-        delta += drawer_delta_for_movement(movement_type, amount, reversed);
     }
-    Ok(delta)
+    Ok(ledger.expected_cash(0))
 }

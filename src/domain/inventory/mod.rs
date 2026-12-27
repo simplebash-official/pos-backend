@@ -4,7 +4,7 @@
 //! them in `core::response::ApiResponse<T>`.
 
 mod category;
-mod overview;
+mod inventory_metrics;
 mod product;
 mod serial;
 mod stock;
@@ -20,15 +20,10 @@ pub use category::UpdateCategoryRequest;
 pub use category::ValidCategoriesResponse;
 pub use category::ValidCategoryOption;
 pub use category::ValidSubcategoryOption;
-pub use overview::InventoryCategoryOverview;
-pub use overview::InventoryMetrics;
-pub use overview::InventoryOverviewQuery;
-pub use overview::InventoryOverviewResponse;
-pub use overview::InventorySubcategoryOverview;
+pub use inventory_metrics::InventoryMetrics;
 pub use product::BarcodeSource;
 pub use product::CreateProductRequest;
 pub use product::DeleteProductsRequest;
-pub use product::DeleteProductsResponse;
 pub use product::LastDelivery;
 pub use product::OpeningStockRequest;
 pub use product::PaginationMeta;

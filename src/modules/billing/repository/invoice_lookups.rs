@@ -115,10 +115,15 @@ pub(crate) async fn find_session_invoices_and_payments(
                 session_payments.push(document);
             }
 
+            // A void's rows sit on the shift that paid the money back, not always the sale's.
+            let paid_keys: Vec<&str> = session_payments
+                .iter()
+                .filter_map(|p| p.invoice_key.as_deref())
+                .collect();
             let voided_invoice_keys: std::collections::HashSet<String> = {
                 let mut voided_cursor = invoices(db)
                     .find(doc! {
-                        "session_key": session_key,
+                        "key": { "$in": paid_keys },
                         "$or": [
                             { "status": "voided" },
                             { "voided_at": { "$ne": null } }
@@ -132,7 +137,11 @@ pub(crate) async fn find_session_invoices_and_payments(
                 keys
             };
 
-            session_payments.retain(|p| !voided_invoice_keys.contains(&p.invoice_key));
+            session_payments.retain(|p| {
+                p.invoice_key
+                    .as_ref()
+                    .is_none_or(|key| !voided_invoice_keys.contains(key))
+            });
 
             Ok((session_invoices, session_payments))
         }
@@ -150,7 +159,7 @@ pub(crate) async fn find_session_invoices_and_payments(
             }
 
             let payment_rows = sqlx::query(
-                "SELECT * FROM payments WHERE session_key = ? AND deleted_at IS NULL AND invoice_key NOT IN (SELECT key FROM invoices WHERE status = 'voided' OR voided_at IS NOT NULL) ORDER BY recorded_at ASC",
+                "SELECT * FROM payments WHERE session_key = ? AND deleted_at IS NULL AND (invoice_key IS NULL OR invoice_key NOT IN (SELECT key FROM invoices WHERE status = 'voided' OR voided_at IS NOT NULL)) ORDER BY recorded_at ASC",
             )
             .bind(session_key)
             .fetch_all(pool)

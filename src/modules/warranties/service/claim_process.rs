@@ -8,7 +8,8 @@
 
 use super::claim_outcomes::{plan_replacement, resolve_claim};
 use super::claim_steps::{
-    decide_claim, inspect_claim, open_claim, required_text, return_to_customer, today,
+    decide_claim, inspect_claim, open_claim, refuse_refund_off_the_bill, required_text,
+    return_to_customer, today,
 };
 use super::warranty_events::WarrantyActor;
 use super::warranty_lookup::require;
@@ -66,9 +67,15 @@ pub(crate) async fn process_claim(
                 warranty.product_key.as_deref(),
                 old_serial,
                 &warranty.invoice_key,
+                // The request's documented default, which `open_claim` applies too.
+                quantity.unwrap_or(1),
                 replacement,
             )
             .await?;
+        }
+
+        if matches!(outcome, ProcessOutcome::Refund) {
+            refuse_refund_off_the_bill(db, &warranty).await?;
         }
 
         // `open_claim` takes an approval only for a warranty that has run out.

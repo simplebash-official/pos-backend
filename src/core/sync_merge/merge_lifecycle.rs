@@ -27,8 +27,14 @@ const CREDIT_NOTE_LIFECYCLE: &[&str] = &[
     "resolution",
 ];
 
-/// A quotation's post-creation changes are its lifecycle fields (active -> fulfilled -> cancelled).
-const QUOTATION_LIFECYCLE: &[&str] = &["status", "fulfilledByInvoiceKey", "fulfilledAt"];
+/// A quotation's post-creation changes are its lifecycle fields: active -> fulfilled -> cancelled,
+/// and back to active, one `reopenedCount` further on, when the sale it was billed on is voided.
+const QUOTATION_LIFECYCLE: &[&str] = &[
+    "status",
+    "reopenedCount",
+    "fulfilledByInvoiceKey",
+    "fulfilledAt",
+];
 
 /// A credit note's customer is copied from its invoice, which older records lack and replicas fill
 /// in at different times: a blank may be filled, a value never changes.
@@ -94,6 +100,19 @@ fn immutable_body(resource: &str, payload: &Value, filled: &[&str]) -> Value {
     Value::Object(out)
 }
 
+/// How far along its lifecycle a payload is; the one further along wins a merge. A quotation opened
+/// again by a voided sale is further along than any copy from before that, except a cancelled one,
+/// which always wins. `None` when a field the lifecycle needs is missing or unknown.
+fn progress(resource: &str, payload: &Map<String, Value>) -> Option<(bool, i64, u8)> {
+    let status = payload.get("status").and_then(Value::as_str)?;
+    let rank = lifecycle_rank(resource, status)?;
+    if !matches!(resource, "quotations" | "quotation") {
+        return Some((false, 0, rank));
+    }
+    let reopened = payload.get("reopenedCount").and_then(Value::as_i64)?;
+    Some((status == "cancelled", reopened, rank))
+}
+
 /// Sort key for the lifecycle group of a payload; used only to break a tie
 /// between two writes reaching the same rank so every replica picks the same.
 fn group_tiebreak(resource: &str, payload: &Value) -> Vec<String> {
@@ -111,7 +130,7 @@ fn group_tiebreak(resource: &str, payload: &Value) -> Vec<String> {
 
 /// Merges the lifecycle columns of `incoming` into `local` (both full DTO
 /// payloads of the same resource). The body is immutable (first writer wins);
-/// `status` takes the higher lifecycle rank with its `voided*`/`closed*`
+/// `status` is taken from the payload further along its lifecycle, with its `voided*`/`closed*`
 /// columns travelling along; invoice `notes` is last-writer-wins by the
 /// payload's `updatedAt`. The derived `refundedCents`/`creditNoteCount`/
 /// `items[].returnedQuantity` are left as local (the caller recomputes them). A credit note's
@@ -138,23 +157,14 @@ pub fn merge_lifecycle(resource: &str, local: &Value, incoming: &Value) -> Lifec
         return reject("IMMUTABLE_MISMATCH");
     }
 
-    let status_of =
-        |m: &Map<String, Value>| m.get("status").and_then(Value::as_str).map(str::to_owned);
-    let (Some(incoming_status), local_status) = (status_of(incoming_map), status_of(local_map))
-    else {
+    let Some(incoming_progress) = progress(resource, incoming_map) else {
         return reject("INVALID_PAYLOAD");
     };
-    let Some(incoming_rank) = lifecycle_rank(resource, &incoming_status) else {
-        return reject("INVALID_PAYLOAD");
-    };
-    let local_rank = local_status
-        .as_deref()
-        .and_then(|s| lifecycle_rank(resource, s));
 
-    let incoming_wins = match local_rank {
+    let incoming_wins = match progress(resource, local_map) {
         None => true,
-        Some(l) if incoming_rank > l => true,
-        Some(l) if incoming_rank < l => false,
+        Some(l) if incoming_progress > l => true,
+        Some(l) if incoming_progress < l => false,
         Some(_) => group_tiebreak(resource, incoming) > group_tiebreak(resource, local),
     };
 

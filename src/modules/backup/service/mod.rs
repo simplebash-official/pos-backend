@@ -6,6 +6,7 @@ mod job_cost_history_upgrade;
 mod print_job_items_upgrade;
 mod print_job_status_upgrade;
 mod repair_items_upgrade;
+mod serial_status_upgrade;
 #[cfg(test)]
 mod tests;
 mod ticket_billing_upgrade;

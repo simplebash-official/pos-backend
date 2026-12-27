@@ -52,6 +52,7 @@ pub async fn export_backup(
         (status = 400, description = "Validation error or foreign key violation", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Admin role required", body = ErrorResponse),
+        (status = 409, description = "The desktop is linked to the cloud", body = ErrorResponse),
     ),
     security(("bearerAuth" = []))
 )]

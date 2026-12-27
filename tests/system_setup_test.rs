@@ -4,6 +4,7 @@ use axum::body::Body;
 
 use axum::http::{Request, StatusCode, header};
 use serde_json::json;
+use simplebash_pos_backend::domain::users::Role;
 use tower::ServiceExt;
 
 async fn send_request(
@@ -328,4 +329,82 @@ async fn test_setup_requires_an_explicit_admin_password() {
     )
     .await;
     assert_eq!(ok_status, StatusCode::OK);
+}
+
+/// The password is stored exactly as it was typed, so typing it the same way at the next sign-in
+/// works, and the sign-in that ends the setup is in the login history like any other.
+#[tokio::test]
+async fn the_setup_password_is_kept_as_typed_and_its_sign_in_is_recorded() {
+    let app = common::spawn_app_sqlite().await;
+    let typed = " spaced password ";
+
+    let (status, blank) = send_request(
+        &app.router,
+        "POST",
+        "/api/system/setup",
+        None,
+        Some(json!({ "loadSampleData": false, "adminPassword": "          " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{blank}");
+
+    let (status, setup) = send_request(
+        &app.router,
+        "POST",
+        "/api/system/setup",
+        None,
+        Some(json!({ "loadSampleData": false, "adminPassword": typed })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{setup}");
+    let token = setup["data"]["token"].as_str().expect("a signed-in token");
+
+    let (status, sessions) =
+        send_request(&app.router, "GET", "/api/auth/sessions", Some(token), None).await;
+    assert_eq!(status, StatusCode::OK, "{sessions}");
+    assert_eq!(sessions["data"]["total"], 1, "{sessions}");
+
+    let (status, login) = send_request(
+        &app.router,
+        "POST",
+        "/api/auth/login",
+        None,
+        Some(json!({ "username": "admin", "password": typed })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{login}");
+}
+
+/// A web owner signs in with an account token, whose subject is not a local user id. Their own PIN
+/// is set on the shop's Admin, the same account `GET /auth/me` answers with.
+#[tokio::test]
+async fn an_owner_with_an_account_token_can_set_their_own_pin() {
+    let app = common::spawn_app_sqlite().await;
+    let (status, setup) = send_request(
+        &app.router,
+        "POST",
+        "/api/system/setup",
+        None,
+        Some(json!({ "loadSampleData": false, "adminPassword": "password123" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{setup}");
+
+    let owner = common::mint_token(&app.config, Some(Role::Admin), &[]);
+    let (status, body) = send_request(
+        &app.router,
+        "POST",
+        "/api/auth/set-pin",
+        Some(&owner),
+        Some(json!({ "pin": "4321" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let pin_hash: Option<String> =
+        sqlx::query_scalar("SELECT pin_hash FROM users WHERE username = 'admin'")
+            .fetch_one(app.db_handle.as_sqlite().expect("a SQLite database"))
+            .await
+            .expect("the admin is stored");
+    assert!(pin_hash.is_some());
 }

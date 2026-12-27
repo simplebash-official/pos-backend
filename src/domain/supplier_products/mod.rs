@@ -7,6 +7,5 @@ mod domain_supplier_products;
 pub use domain_supplier_products::BulkReplaceLinksRequest;
 pub use domain_supplier_products::SupplierProductLink;
 pub use domain_supplier_products::SupplierProductLinkQuery;
-pub use domain_supplier_products::SupplierProductLinksResponse;
 pub use domain_supplier_products::SupplierProductListResponse;
 pub use domain_supplier_products::UpsertSupplierProductLinkRequest;

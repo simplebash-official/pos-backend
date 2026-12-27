@@ -12,3 +12,4 @@ pub(crate) use quotations_repository::ListFilter;
 pub(crate) use quotations_repository::fulfill;
 pub(crate) use quotations_repository::insert;
 pub(crate) use quotations_repository::list;
+pub(crate) use quotations_repository::reopen_fulfilled_by;

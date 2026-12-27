@@ -2,12 +2,13 @@
 
 use super::super::sales;
 use super::super::sales::get_i64_flexible;
-use super::analytics_shared::{align_bucket_instant, date_match, invoices, trunc};
+use super::analytics_shared::{date_match, invoices, trunc};
 
 use crate::clients::db::Db;
 use crate::clients::sqlite::map_sqlite_row_to_document;
 use crate::core::error::AppResult;
 use crate::domain::reports::Granularity;
+use crate::modules::reports::service::dates::align_bucket;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::{Document, doc};
@@ -159,7 +160,8 @@ pub(crate) async fn aggregate_payment_methods(
     let total = breakdown.cash_cents
         + breakdown.card_cents
         + breakdown.online_cents
-        + breakdown.credit_cents;
+        + breakdown.credit_cents
+        + breakdown.advance_cents;
     Ok((breakdown, total))
 }
 
@@ -278,7 +280,7 @@ pub(crate) async fn aggregate_revenue_series(
                 } else {
                     continue;
                 };
-                let bucket_start = align_bucket_instant(created_at, granularity);
+                let bucket_start = align_bucket(created_at, granularity);
                 let entry = map.entry(bucket_start).or_insert_with(|| RawSeriesBucket {
                     period_start: bucket_start,
                     ..Default::default()

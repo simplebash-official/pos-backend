@@ -289,25 +289,10 @@ async fn every_report_agrees(app: &common::TestApp) {
     assert_eq!(series["totals"]["refundsCents"], REFUNDS, "{series}");
     assert_eq!(series["totals"]["grossProfitCents"], GROSS, "{series}");
 
-    let dashboard = shop
-        .ok("GET", "/api/reports/dashboard?preset=today", None)
-        .await;
-    assert_eq!(dashboard["estimatedCogsCents"], COST, "{dashboard}");
-    assert_eq!(dashboard["estimatedGrossProfitCents"], GROSS, "{dashboard}");
-
-    let month = today.format("%Y-%m");
-    let monthly = shop
-        .ok(
-            "GET",
-            &format!("/api/reports/monthly-profit?month={month}"),
-            None,
-        )
-        .await;
-    assert_eq!(monthly["grossProfitCents"], GROSS, "{monthly}");
     assert_eq!(
-        sum(&monthly["dailyBreakdown"], "grossProfitCents"),
+        sum(&series["points"], "grossProfitCents"),
         GROSS,
-        "{monthly}"
+        "{series}"
     );
 
     let customers = shop

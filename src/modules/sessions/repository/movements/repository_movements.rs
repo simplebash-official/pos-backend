@@ -3,10 +3,9 @@ use crate::clients::sqlite::{bson_to_iso, generate_id_hex, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::shop_midnight;
 use crate::domain::sessions::{CashDirection, CashMovementListQuery, CashMovementType};
 use crate::modules::sessions::model::CashMovementDocument;
-use chrono::NaiveDate;
+use crate::modules::sessions::repository::shop_days::ShopDays;
 use futures_util::TryStreamExt;
 use mongodb::bson::doc;
 use mongodb::bson::oid::ObjectId;
@@ -198,10 +197,10 @@ pub async fn insert_cash_movement(
 pub async fn list_cash_movements(
     db: &Db,
     query: &CashMovementListQuery,
+    skip: u64,
+    limit: u64,
 ) -> AppResult<(Vec<CashMovementDocument>, u64)> {
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(50).min(200);
-    let skip = (page - 1) * limit;
+    let days = ShopDays::parse(query.from.as_deref(), query.to.as_deref())?;
 
     match db {
         Db::Mongo(mongo_db) => {
@@ -224,17 +223,7 @@ pub async fn list_cash_movements(
             if let Some(recorded_late) = query.recorded_late {
                 filter.insert("recorded_late", recorded_late);
             }
-            if let Some(from) = &query.from {
-                filter.insert("created_at", doc! { "$gte": from });
-            }
-            if let Some(to) = &query.to {
-                filter
-                    .entry("created_at".to_string())
-                    .or_insert_with(|| doc! {}.into());
-                if let Ok(d) = filter.get_document_mut("created_at") {
-                    d.insert("$lte", to);
-                }
-            }
+            days.limit(&mut filter, "created_at");
 
             let total = cash_movements_col(mongo_db)
                 .count_documents(filter.clone())
@@ -289,13 +278,13 @@ pub async fn list_cash_movements(
                     "0".to_string()
                 });
             }
-            if let Some(from) = &query.from {
+            if let Some(since) = days.since {
                 conditions.push("created_at >= ?".to_string());
-                bindings.push(from.clone());
+                bindings.push(since.to_rfc3339());
             }
-            if let Some(to) = &query.to {
-                conditions.push("created_at <= ?".to_string());
-                bindings.push(to.clone());
+            if let Some(before) = days.before {
+                conditions.push("created_at < ?".to_string());
+                bindings.push(before.to_rfc3339());
             }
 
             let where_clause = conditions.join(" AND ");
@@ -398,34 +387,11 @@ pub async fn list_movements_of_types(
     to: Option<&str>,
 ) -> AppResult<Vec<CashMovementDocument>> {
     let type_names: Vec<&str> = types.iter().map(CashMovementType::as_str).collect();
-    let day = |text: &str| {
-        NaiveDate::parse_from_str(text, "%Y-%m-%d")
-            .map_err(|_| AppError::validation("Please pick a valid date."))
-    };
-    let since = from.map(day).transpose()?.map(shop_midnight);
-    // The end day is inclusive: everything before the next day begins.
-    let before = to
-        .map(day)
-        .transpose()?
-        .map(|last| {
-            last.succ_opt()
-                .ok_or_else(|| AppError::validation("Please pick a valid date."))
-        })
-        .transpose()?
-        .map(shop_midnight);
+    let days = ShopDays::parse(from, to)?;
     match db {
         Db::Mongo(mongo_db) => {
             let mut filter = doc! { "movement_type": { "$in": &type_names } };
-            let mut range = doc! {};
-            if let Some(since) = since {
-                range.insert("$gte", mongodb::bson::DateTime::from_chrono(since));
-            }
-            if let Some(before) = before {
-                range.insert("$lt", mongodb::bson::DateTime::from_chrono(before));
-            }
-            if !range.is_empty() {
-                filter.insert("created_at", range);
-            }
+            days.limit(&mut filter, "created_at");
             let mut cursor = cash_movements_col(mongo_db)
                 .find(filter)
                 .sort(doc! { "created_at": 1 })
@@ -441,10 +407,10 @@ pub async fn list_movements_of_types(
             let mut sql = format!(
                 "SELECT * FROM cash_movements WHERE deleted_at IS NULL AND movement_type IN ({placeholders})"
             );
-            if since.is_some() {
+            if days.since.is_some() {
                 sql.push_str(" AND created_at >= ?");
             }
-            if before.is_some() {
+            if days.before.is_some() {
                 sql.push_str(" AND created_at < ?");
             }
             sql.push_str(" ORDER BY created_at ASC");
@@ -452,7 +418,7 @@ pub async fn list_movements_of_types(
             for name in &type_names {
                 query = query.bind(*name);
             }
-            for bound in [since, before].into_iter().flatten() {
+            for bound in [days.since, days.before].into_iter().flatten() {
                 query = query.bind(bound.to_rfc3339());
             }
             let rows = query.fetch_all(pool).await?;

@@ -433,6 +433,7 @@ async fn list_invoices_searches_by_sequence_number() {
 #[tokio::test]
 async fn get_invoice_document_persists_document_server_template_key() {
     let app = common::spawn_app().await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();
@@ -494,12 +495,13 @@ async fn get_invoice_document_persists_document_server_template_key() {
     // The mock document-server publishes exactly this key for the template.
     assert_eq!(template_key, "tpl_a4_invoice");
     // With no design chosen, the built-in default prints under the kind's own
-    // cache key, ending in the render revision (see `RENDER_REVISION`).
-    assert_eq!(
-        record
-            .get_str("document_type")
-            .expect("the document has this string field"),
-        "a4-invoice--r3"
+    // cache key, with a digest of the printed data and the render revision at its end.
+    let document_type = record
+        .get_str("document_type")
+        .expect("the document has this string field");
+    assert!(
+        document_type.starts_with("a4-invoice--data-") && document_type.ends_with("--r3"),
+        "{document_type}"
     );
 }
 
@@ -511,6 +513,7 @@ async fn get_invoice_document_persists_document_server_template_key() {
 async fn document_render_payload_violating_published_schema_fails_fast_locally() {
     let strict_mock_url = common::start_strict_mock_document_server().await;
     let app = common::spawn_app_with_document_server_url(strict_mock_url).await;
+    crate::common::open_shift(&app.router, &app.config).await;
     let token = staff_token(&app.config);
 
     let mut payload = base_sale_payload();

@@ -31,6 +31,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -106,10 +107,12 @@ fn sale(customer: &str, lines: Value) -> Value {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     simplebash_pos_backend::seeds::admin::seed_admin(&app.db_handle, &app.config.seed_admin)
         .await
         .expect("the admin is seeded");
     let admin = admin_token(app);
+    common::open_shift_as(&app.router, &admin).await;
     let customer = common::register_customer(app, "Nimal Perera", "0771234567").await;
 
     // A screen in stock at one price tier (cost 4,000, sold at 12,000).

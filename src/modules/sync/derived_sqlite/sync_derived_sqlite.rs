@@ -2,11 +2,12 @@ use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::domain::billing::{InvoiceItem, InvoiceStatus};
+use crate::domain::sessions::CashMovementType;
 use crate::domain::sync_v2::{ConflictKind, DerivedScope, NewConflict};
 use crate::modules::billing::service::credit_notes::{LineHint, line_match};
-use crate::modules::sync::derived_session::{
-    SessionLedger, drawer_delta_for_movement, parse_rfc3339_ms,
-};
+use crate::modules::sessions::model::SessionLedger;
+use crate::modules::sessions::repository::sessions::session_from_sqlite_row;
+use crate::modules::sync::derived_session::parse_rfc3339_ms;
 use chrono::Utc;
 use sqlx::{Row, SqliteConnection};
 use std::collections::BTreeSet;
@@ -432,7 +433,7 @@ async fn recompute_session(conn: &mut SqliteConnection, key: &str) -> AppResult<
     .await?;
     for (movement_type, amount, reverses_key, recorded_late) in movement_rows {
         ledger.record_movement(
-            &movement_type,
+            movement_type_of(&movement_type)?,
             amount,
             reverses_key.is_some(),
             recorded_late != 0,
@@ -537,50 +538,23 @@ async fn recompute_drawer(conn: &mut SqliteConnection, drawer_key: &str) -> AppR
     };
 
     let target_balance = if active_mode_matches {
-        let active_rows = if drawer_key == "shop" {
-            sqlx::query(
-                "SELECT key, opened_at, opening_float_cents, total_cash_sales_cents, \
-                        total_pay_in_cents, total_pay_out_cents, total_cash_refunds_cents, \
-                        total_cash_advances_cents, total_cash_advance_refunds_cents, \
-                        total_owner_withdrawals_cents, total_cash_drops_cents \
-                 FROM register_sessions \
-                 WHERE status IN ('open', 'closing', 'reopened') AND deleted_at IS NULL",
-            )
-            .fetch_all(&mut *conn)
-            .await?
-        } else {
-            sqlx::query(
-                "SELECT key, opened_at, opening_float_cents, total_cash_sales_cents, \
-                        total_pay_in_cents, total_pay_out_cents, total_cash_refunds_cents, \
-                        total_cash_advances_cents, total_cash_advance_refunds_cents, \
-                        total_owner_withdrawals_cents, total_cash_drops_cents \
-                 FROM register_sessions \
-                 WHERE cashier_id = ? AND status IN ('open', 'closing', 'reopened') AND deleted_at IS NULL",
-            )
-            .bind(drawer_key)
-            .fetch_all(&mut *conn)
-            .await?
-        };
-        let mut active_candidates: Vec<(i64, String, i64)> = active_rows
-            .into_iter()
-            .map(|r| {
-                let opened: String = r.get("opened_at");
-                let k: String = r.get("key");
-                let expected: i64 = r.get::<i64, _>("opening_float_cents")
-                    + r.get::<i64, _>("total_cash_sales_cents")
-                    + r.get::<i64, _>("total_pay_in_cents")
-                    - r.get::<i64, _>("total_pay_out_cents")
-                    - r.get::<i64, _>("total_cash_refunds_cents")
-                    + r.get::<i64, _>("total_cash_advances_cents")
-                    - r.get::<i64, _>("total_cash_advance_refunds_cents")
-                    - r.get::<i64, _>("total_owner_withdrawals_cents")
-                    - r.get::<i64, _>("total_cash_drops_cents");
-                (parse_rfc3339_ms(&opened), k, expected)
-            })
-            .collect();
-        active_candidates.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-        if let Some((_, _, expected)) = active_candidates.into_iter().next() {
-            expected
+        let mut active = Vec::new();
+        for row in sqlx::query(
+            "SELECT * FROM register_sessions \
+             WHERE status IN ('open', 'closing', 'reopened') AND deleted_at IS NULL \
+               AND (?1 = 'shop' OR cashier_id = ?1)",
+        )
+        .bind(drawer_key)
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            active.push(session_from_sqlite_row(&row)?);
+        }
+        let earliest = active.into_iter().min_by(|a, b| {
+            (a.opened_at.timestamp_millis(), &a.key).cmp(&(b.opened_at.timestamp_millis(), &b.key))
+        });
+        if let Some(session) = earliest {
+            session.calculate_expected_cash()
         } else {
             let cutoff_ms =
                 latest_closed_at_ms_sqlite(conn, last_session_key.as_deref(), drawer_key).await?;
@@ -645,37 +619,41 @@ async fn latest_closed_at_ms_sqlite(
     Ok(best)
 }
 
+/// The type a stored movement has; a word this version does not know is an error, not a zero.
+fn movement_type_of(stored: &str) -> AppResult<CashMovementType> {
+    CashMovementType::parse(stored)
+        .ok_or_else(|| AppError::internal(format!("unknown cash movement type `{stored}`")))
+}
+
+/// What the movements recorded between shifts, after `cutoff_ms`, did to one drawer. A reversal
+/// belongs to the drawer of whoever recorded the movement it undoes, not of whoever undid it.
 async fn between_shift_delta_sqlite(
     conn: &mut SqliteConnection,
     drawer_key: &str,
     cutoff_ms: Option<i64>,
 ) -> AppResult<i64> {
-    let rows: Vec<(String, i64, Option<String>, String)> = if drawer_key == "shop" {
-        sqlx::query_as(
-            "SELECT movement_type, amount_cents, reverses_key, created_at FROM cash_movements \
-             WHERE session_key IS NULL AND deleted_at IS NULL",
-        )
-        .fetch_all(&mut *conn)
-        .await?
-    } else {
-        sqlx::query_as(
-            "SELECT movement_type, amount_cents, reverses_key, created_at FROM cash_movements \
-             WHERE session_key IS NULL AND recorded_by_user_id = ? AND deleted_at IS NULL",
-        )
-        .bind(drawer_key)
-        .fetch_all(&mut *conn)
-        .await?
-    };
-    let mut delta = 0i64;
+    let rows: Vec<(String, i64, Option<String>, String)> = sqlx::query_as(
+        "SELECT m.movement_type, m.amount_cents, m.reverses_key, m.created_at \
+         FROM cash_movements m LEFT JOIN cash_movements original ON original.key = m.reverses_key \
+         WHERE m.session_key IS NULL AND m.deleted_at IS NULL \
+           AND (?1 = 'shop' OR ?1 = CASE WHEN m.reverses_key IS NULL \
+                THEN m.recorded_by_user_id ELSE original.recorded_by_user_id END)",
+    )
+    .bind(drawer_key)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut ledger = SessionLedger::default();
     for (movement_type, amount, reverses_key, created_at) in rows {
-        if let Some(cutoff) = cutoff_ms
-            && parse_rfc3339_ms(&created_at) <= cutoff
-        {
-            continue;
+        if cutoff_ms.is_none_or(|cutoff| parse_rfc3339_ms(&created_at) > cutoff) {
+            ledger.record_movement(
+                movement_type_of(&movement_type)?,
+                amount,
+                reverses_key.is_some(),
+                false,
+            );
         }
-        delta += drawer_delta_for_movement(&movement_type, amount, reverses_key.is_some());
     }
-    Ok(delta)
+    Ok(ledger.expected_cash(0))
 }
 
 /// Persists conflicts raised while applying or recomputing.

@@ -325,13 +325,9 @@ async fn suppliers_stats_endpoint_returns_totals_categories_and_direct_contacts(
         "the soft-deleted supplier must be excluded"
     );
     assert_eq!(stats.direct_contacts_count, 2);
-    // `supply_categories_count` reuses `distinct_supplied_categories`, the
-    // same repository fn `GET /suppliers/categories` already uses — like
-    // that endpoint, it's unfiltered by `deleted_at`, so the deleted
-    // supplier's "Batteries" tag still counts here.
     assert_eq!(
-        stats.supply_categories_count, 4,
-        "Phone Parts, Cables, Screens, Batteries"
+        stats.supply_categories_count, 3,
+        "Phone Parts, Cables, Screens; the deleted supplier's Batteries is left out"
     );
 
     db.drop().await.ok();

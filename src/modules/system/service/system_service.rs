@@ -4,16 +4,16 @@ use crate::core::constants::app_version::APP_VERSION;
 use crate::core::constants::{codes, roles};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
-use crate::core::middleware::auth::Claims;
 use crate::domain::system::{
     SetupStatusResponse, SetupSystemRequest, SetupSystemResponse, SystemInstallation,
 };
+use crate::modules::auth::service as auth_service;
 use crate::modules::system::repository;
 use crate::modules::tenants::repository as tenants_repository;
 use crate::modules::users::service as users_service;
 use crate::seeds;
 use chrono::Utc;
-use jsonwebtoken::{EncodingKey, Header, encode};
+use sqlx::SqliteConnection;
 
 /// Retrieves the complete installation metadata record for system inspection.
 pub(crate) async fn get_installation_info(
@@ -23,18 +23,10 @@ pub(crate) async fn get_installation_info(
     get_or_create_installation(db, config).await
 }
 
-/// Retrieves the existing installation record, or creates and persists a new one.
-pub(crate) async fn get_or_create_installation(
-    db: &Db,
-    config: &Config,
-) -> AppResult<SystemInstallation> {
-    if let Some(existing) = repository::get_installation(db).await? {
-        return Ok(existing);
-    }
-
+/// This computer's installation record, before the shop is set up.
+fn new_installation(config: &Config) -> SystemInstallation {
     let now = Utc::now().to_rfc3339();
-
-    let new_inst = SystemInstallation {
+    SystemInstallation {
         key: generate_id("inst"),
         id: generate_id("inst"),
         installation_id: config.installation_id.clone(),
@@ -46,7 +38,36 @@ pub(crate) async fn get_or_create_installation(
         sample_data_loaded: false,
         created_at: now.clone(),
         updated_at: now,
+    }
+}
+
+/// Adds the installation record of a computer whose shop was already set up in the cloud, inside
+/// the transaction that downloads the shop.
+pub(crate) async fn record_joined_installation(
+    conn: &mut SqliteConnection,
+    config: &Config,
+    sample_data_loaded: bool,
+) -> AppResult<()> {
+    let installation = new_installation(config);
+    let joined = SystemInstallation {
+        setup_completed: true,
+        setup_completed_at: Some(installation.installed_at.clone()),
+        sample_data_loaded,
+        ..installation
     };
+    repository::insert_installation(conn, &joined).await
+}
+
+/// Retrieves the existing installation record, or creates and persists a new one.
+pub(crate) async fn get_or_create_installation(
+    db: &Db,
+    config: &Config,
+) -> AppResult<SystemInstallation> {
+    if let Some(existing) = repository::get_installation(db).await? {
+        return Ok(existing);
+    }
+
+    let new_inst = new_installation(config);
 
     repository::create_installation(db, &new_inst).await?;
     Ok(new_inst)
@@ -108,6 +129,8 @@ pub(crate) async fn perform_setup(
     db: &Db,
     config: &Config,
     body: SetupSystemRequest,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
 ) -> AppResult<SetupSystemResponse> {
     crate::core::logging::domain::tracked("system.setup_performed", async move {
         let installation = get_or_create_installation(db, config).await?;
@@ -125,14 +148,9 @@ pub(crate) async fn perform_setup(
         let admin_password = body
             .admin_password
             .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|password| !password.trim().is_empty())
             .ok_or_else(|| AppError::validation("Admin password is required"))?;
-        if admin_password.chars().count() < 8 {
-            return Err(AppError::validation(
-                "Admin password must be at least 8 characters",
-            ));
-        }
+        users_service::validate_password_strength(admin_password)?;
 
         let admin_name = body
             .admin_name
@@ -160,45 +178,21 @@ pub(crate) async fn perform_setup(
         )
         .await?;
 
-        // 2. Bootstrap the default API key
-        seeds::api_key::seed_api_key(db).await?;
-
-        // 3. Ensure shop profile exists & conditional seeding if user requested sample data
+        // 2. Ensure shop profile exists & conditional seeding if user requested sample data
         crate::modules::settings::service::ensure_shop_profile(db, None).await?;
         if body.load_sample_data {
             seed_sample_data(db).await?;
         }
 
-        // 4. Mark setup completed in database
+        // 3. Mark setup completed in database
         repository::complete_installation(db, &installation.installation_id, body.load_sample_data)
             .await?;
 
-        // 5. Verify credentials & issue JWT token for immediate auto-login
+        // 4. Verify credentials & issue JWT token for immediate auto-login
         let user =
             users_service::verify_credentials(db, roles::ADMIN_USERNAME, admin_password).await?;
-        let permissions: Vec<String> = roles::default_permissions(user.role)
-            .iter()
-            .map(|p| p.to_string())
-            .collect();
-        let exp =
-            (Utc::now() + chrono::Duration::hours(config.jwt_expiry_hours)).timestamp() as usize;
-        let claims = Claims {
-            sub: user.id.clone(),
-            exp,
-            role: Some(user.role),
-            permissions,
-            tid: crate::core::tenancy::current_tenant_id(),
-            scope: None,
-            did: None,
-            name: Some(user.name.clone()),
-            pwv: Some(users_service::fingerprint_for_login(db, &user).await?),
-        };
-        let token = encode(
-            &Header::default(),
-            &claims,
-            &EncodingKey::from_secret(config.jwt_secret.as_bytes()),
-        )
-        .map_err(|e| AppError::internal(format!("Failed to generate authentication token: {e}")))?;
+        let token =
+            auth_service::start_login_session(db, config, &user, ip_address, user_agent).await?;
 
         Ok(SetupSystemResponse {
             setup_completed: true,

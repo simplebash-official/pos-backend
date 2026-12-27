@@ -1,10 +1,13 @@
 use crate::clients::db::Db;
+use crate::clients::uow::{Tx, retry_conflicts};
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
-use crate::domain::billing::{InvoiceStatus, PaymentRecord, RecordPaymentRequest};
+use crate::domain::billing::{InvoiceStatus, MONEY_METHODS, PaymentRecord, RecordPaymentRequest};
 use crate::modules::billing::model::PaymentDocument;
 use crate::modules::billing::repository;
+use crate::modules::sessions::model::SessionLedger;
+use crate::modules::sessions::service::till::{self, Till};
 use mongodb::bson::{DateTime as BsonDateTime, Document, doc};
 
 /// Payments are append-only, same posture as invoices — see
@@ -36,6 +39,86 @@ pub async fn list_payments(db: &Db, invoice_key: &str) -> AppResult<Vec<PaymentR
         .collect())
 }
 
+/// Refuses a payment method that is not real money changing hands.
+pub(crate) fn check_money_method(method: &str) -> AppResult<()> {
+    if MONEY_METHODS.contains(&method) {
+        return Ok(());
+    }
+    Err(AppError::validation(format!(
+        "Invalid payment method '{method}'. Must be one of: {}",
+        MONEY_METHODS.join(", ")
+    )))
+}
+
+/// The bill was written to by someone else between reading it and saving this change to it.
+pub(crate) fn invoice_changed() -> AppError {
+    AppError::conflict(
+        codes::VERSION_CONFLICT,
+        "This bill was changed by someone else just now. Please try again.",
+    )
+}
+
+/// Writes one payment row and books it on the shift and the drawer. The only way a payment is
+/// written, so the three never disagree.
+pub(crate) async fn save_payment(
+    tx: &mut Tx,
+    till: Option<&Till>,
+    document: PaymentDocument,
+) -> AppResult<PaymentDocument> {
+    if let Some(till) = till {
+        let mut ledger = SessionLedger::default();
+        ledger.record_payment(
+            document.amount_cents,
+            &document.payment_method,
+            document.notes.as_deref(),
+        );
+        till.book(tx, &ledger).await?;
+    }
+    repository::insert_payment(tx, document).await
+}
+
+/// The till that hands back or takes back these payments: none when there is nothing to move, so
+/// undoing a bill nobody paid does not depend on a shift.
+pub(crate) async fn till_to_reverse(
+    db: &Db,
+    payments: &[PaymentDocument],
+    user_id: &str,
+) -> AppResult<Option<Till>> {
+    if payments.is_empty() {
+        return Ok(None);
+    }
+    let moves_cash = payments.iter().any(|p| p.payment_method == "cash");
+    till::open_till(db, None, user_id, moves_cash).await
+}
+
+/// The row that takes back a payment, on the shift `till` belongs to. Its key comes from the payment,
+/// so two devices that both void a bill while offline take the money back once.
+pub(crate) fn reversal_of(
+    original: &PaymentDocument,
+    till: Option<&Till>,
+    notes: String,
+    user_id: &str,
+    user_name: &str,
+) -> PaymentDocument {
+    let now = BsonDateTime::now();
+    PaymentDocument {
+        id: None,
+        key: format!("{}_rev", original.key),
+        invoice_key: original.invoice_key.clone(),
+        amount_cents: -original.amount_cents,
+        payment_method: original.payment_method.clone(),
+        notes: Some(notes),
+        session_key: till.map(|till| till.session_key.clone()),
+        recorded_by_user_id: user_id.to_string(),
+        recorded_by_name_snapshot: user_name.to_string(),
+        recorded_at: now,
+        version: 1,
+        created_at: now,
+        updated_at: now,
+        advance_key: None,
+    }
+}
+
 /// Records the payment.
 pub async fn record_payment(
     db: &Db,
@@ -50,11 +133,7 @@ pub async fn record_payment(
         }
         // An advance is applied to a bill only by the sale that names it; a later payment is
         // real money handed over now.
-        if body.payment_method == "advance" {
-            return Err(AppError::validation(
-                "A payment cannot be made with an advance; apply the advance when the bill is made",
-            ));
-        }
+        check_money_method(&body.payment_method)?;
 
         let invoice = repository::find_invoice_by_key(db, invoice_key)
             .await?
@@ -89,24 +168,24 @@ pub async fn record_payment(
             ));
         }
 
-        let resolved_session_doc = crate::modules::sessions::service::resolve_writable_session(
+        let till = till::open_till(
             db,
             body.session_key.as_deref(),
             &recorded_by_user_id,
+            body.payment_method == "cash",
         )
         .await?;
-        let resolved_session_key = resolved_session_doc.as_ref().map(|s| s.key.clone());
 
         let now = BsonDateTime::now();
         let payment_document = PaymentDocument {
             id: None,
             key: generate_id(prefixes::PAYMENT),
-            invoice_key: invoice_key.to_string(),
+            invoice_key: Some(invoice_key.to_string()),
             amount_cents: body.amount_cents,
-            payment_method: body.payment_method.clone(),
+            payment_method: body.payment_method,
             notes: body.notes,
-            session_key: resolved_session_key.clone(),
-            recorded_by_user_id: recorded_by_user_id.clone(),
+            session_key: till.as_ref().map(|till| till.session_key.clone()),
+            recorded_by_user_id,
             recorded_by_name_snapshot: recorded_by_name,
             recorded_at: now,
             version: 1,
@@ -114,56 +193,29 @@ pub async fn record_payment(
             updated_at: now,
             advance_key: None,
         };
-        let inserted = repository::insert_payment(db, payment_document).await?;
-
-        if let Some(ref s_key) = resolved_session_key {
-            let cash_delta = if body.payment_method == "cash" { inserted.amount_cents } else { 0 };
-            let card_delta = if body.payment_method == "card" { inserted.amount_cents } else { 0 };
-            let online_delta = if body.payment_method == "online" { inserted.amount_cents } else { 0 };
-
-            crate::modules::sessions::repository::sessions::increment_session_sales(
-                db,
-                s_key,
-                cash_delta,
-                card_delta,
-                online_delta,
-                0,
-            )
-            .await?;
-
-            if cash_delta != 0 {
-                let drawer_key = crate::modules::sessions::service::active_drawer_key(
-                    db,
-                    resolved_session_doc.as_ref(),
-                    &recorded_by_user_id,
-                )
-                .await?;
-                crate::modules::sessions::repository::drawer::update_drawer_balance(
-                    db,
-                    &drawer_key,
-                    cash_delta,
-                )
-                .await?;
-            }
-        }
-
-        let new_total_paid = already_paid + inserted.amount_cents;
         let new_status = InvoiceStatus::from_progress(
             invoice.total_cents,
-            new_total_paid,
+            already_paid + body.amount_cents,
             invoice.refunded_cents,
         );
-        if new_status != invoice.status
-            && let Some(invoice_id) = invoice.id
-            && let Err(err) = repository::update_invoice_status(
-                db,
-                invoice_id,
-                doc! { "status": new_status.as_str(), "updated_at": BsonDateTime::now() },
-            )
-            .await
-        {
-            tracing::error!(invoice_key, new_status = new_status.as_str(), error = %err, "payment recorded but invoice status update failed");
-        }
+
+        let inserted = retry_conflicts(|| async {
+let mut tx = db.begin().await?;
+        // The balance above was read at this version: a bill paid, returned or voided since then
+        // is not paid a second time.
+        repository::update_invoice_status(
+            &mut tx,
+            invoice.id.expect("persisted invoice document must have an _id"),
+            invoice.version,
+            doc! { "status": new_status.as_str(), "updated_at": now },
+        )
+        .await?
+        .ok_or_else(invoice_changed)?;
+        let inserted = save_payment(&mut tx, till.as_ref(), payment_document.clone()).await?;
+tx.commit().await?;
+Ok(inserted)
+})
+.await?;
 
         if let Some(customer_key) = &invoice.customer_key
             && let Err(err) = crate::modules::customers::service::apply_financial_delta(

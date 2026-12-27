@@ -2,12 +2,15 @@ use crate::clients::db::Db;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
-use crate::core::utils::build_bson_regex;
+use crate::core::utils::{build_bson_regex, money};
+use crate::core::utils::{parse_object_id, validate_phone};
+use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::employees::{
     CreateEmployeeRequest, CreateOwnerProfileRequest, Employee, EmployeeListQuery, EmployeeRole,
     EmployeeStatus, EmployeesResponse, SplitType, UpdateEmployeeRequest,
 };
 use crate::domain::users::Role;
+use crate::modules::balances;
 use crate::modules::employees::model::EmployeeDocument;
 use crate::modules::employees::repository;
 use crate::modules::users;
@@ -164,7 +167,8 @@ pub(crate) async fn resolve_assignment(
 /// Soft-deletes an employee. A Manager or Staff login linked to the profile refuses it (409
 /// `EMPLOYEE_HAS_LOGIN`): that login must be removed first. The owner's own profile is linked to
 /// the Admin login, which cannot be removed, so only the Admin may delete it (403
-/// `ADMIN_REQUIRED` for anyone else) and the link is cleared in the same transaction.
+/// `ADMIN_REQUIRED` for anyone else) and the link is cleared in the same transaction. An advance
+/// still owed refuses it too (409 `EMPLOYEE_OWES_ADVANCE`): the debt is listed under the employee.
 pub(crate) async fn delete_employee(
     db: &Db,
     id: ObjectId,
@@ -198,6 +202,17 @@ pub(crate) async fn delete_employee(
             }
         };
 
+        let advance = balances::service::get_staff_advance(db, &existing.key).await?;
+        if advance.summary.outstanding_cents > 0 {
+            return Err(AppError::conflict(
+                codes::EMPLOYEE_OWES_ADVANCE,
+                format!(
+                    "This employee still owes {} of an advance. Record it as taken back first.",
+                    money(advance.summary.outstanding_cents)
+                ),
+            ));
+        }
+
         // One transaction: an Admin left pointing at a deleted profile could never make a new one.
         let mut tx = db.begin().await?;
         if unlinks_admin {
@@ -215,28 +230,25 @@ pub(crate) async fn delete_employee(
     .await
 }
 
-/// Batch delete for `DELETE /employees/batch`. Ids that aren't valid
-/// `ObjectId`s, that don't resolve to an existing employee, or that
-/// `delete_employee`'s login rules refuse are silently skipped rather
-/// than failing the whole request — same "valid ones still succeed"
-/// semantics as `suppliers::service::delete_suppliers`.
+/// Deletes the employees that may be deleted and names the others with the reason.
 pub(crate) async fn delete_employees(
     db: &Db,
     ids: Vec<String>,
     caller_role: Option<Role>,
-) -> AppResult<u64> {
+    device_id: Option<String>,
+) -> AppResult<BulkDeleteResponse> {
     crate::core::logging::domain::tracked("employees.bulk_deleted", async move {
-        let mut deleted_count = 0u64;
+        let mut done = BulkDeleteResponse::default();
         for id in ids {
-            if let Ok(object_id) = ObjectId::parse_str(&id)
-                && delete_employee(db, object_id, caller_role, None)
-                    .await
-                    .is_ok()
-            {
-                deleted_count += 1;
-            }
+            let outcome = match parse_object_id(&id, "Employee") {
+                Ok(object_id) => {
+                    delete_employee(db, object_id, caller_role, device_id.clone()).await
+                }
+                Err(unknown) => Err(unknown),
+            };
+            done.record(id, outcome)?;
         }
-        Ok(deleted_count)
+        Ok(done)
     })
     .await
 }
@@ -487,14 +499,7 @@ pub(super) fn validate_required_fields(
     if phone.trim().is_empty() {
         return Err(AppError::validation("Phone is required"));
     }
-    if !phone
-        .chars()
-        .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '+'))
-    {
-        return Err(AppError::validation(
-            "Phone may only contain digits, spaces, dashes, and a plus sign",
-        ));
-    }
+    validate_phone("Phone", phone)?;
     if default_split_value < 0.0 {
         return Err(AppError::validation(
             "Default commission split value cannot be negative",

@@ -162,6 +162,7 @@ async fn scenario(app: &common::TestApp) {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["netProfitCents"], 0);
 
+    let company = common::save_vendor(&app.router, &manager, "Utility Co").await;
     // The same events the accounts test uses: costs from the bank and a card, income into the bank, drawer moves, a card sale.
     let post = |uri: &'static str, value: Value, token: String| async move {
         let (status, body) = send(app, "POST", uri, Some(value), &token).await;
@@ -172,13 +173,13 @@ async fn scenario(app: &common::TestApp) {
     };
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "amountCents": 120_000, "paidFrom": "bank" }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "payeeKey": company, "amountCents": 120_000, "paidFrom": "bank" }),
         manager.clone(),
     )
     .await;
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"), "amountCents": 20_000, "paidFrom": "card" }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Software subscriptions"), "payeeKey": company, "amountCents": 20_000, "paidFrom": "card" }),
         manager.clone(),
     )
     .await;
@@ -235,7 +236,7 @@ async fn scenario(app: &common::TestApp) {
         .to_string();
     post(
         "/api/expenses",
-        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Shop rent"), "amountCents": 80_000, "paidFrom": "unpaid", "dueDate": yesterday }),
+        json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Shop rent"), "payeeKey": company, "amountCents": 80_000, "paidFrom": "unpaid", "dueDate": yesterday }),
         manager.clone(),
     )
     .await;
@@ -301,8 +302,8 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"),
-            "amountCents": 30_000, "paidFrom": "cash"
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": cat(CashMovementType::RentAndBills, "Electricity"), "payeeKey": company,
+            "amountCents": 30_000, "paidFrom": "cash", "confirmDuplicate": true
         })),
         &manager,
     )

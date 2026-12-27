@@ -54,9 +54,8 @@ async fn reports_module_status_is_public() {
 async fn unauthenticated_requests_to_reports_endpoints_return_401() {
     let app = common::spawn_app().await;
     let endpoints = [
-        "/api/reports/dashboard",
+        "/api/reports/analytics/summary",
         "/api/reports/daily-sales",
-        "/api/reports/monthly-profit",
         "/api/reports/outstanding",
         "/api/reports/employee-commissions",
         "/api/reports/inventory-valuation",
@@ -85,7 +84,7 @@ async fn staff_role_without_reports_view_permission_returns_403() {
     let (status, body) = send_authed(
         &app.router,
         "GET",
-        "/api/reports/dashboard",
+        "/api/reports/analytics/summary",
         None,
         &staff_token,
     )
@@ -111,7 +110,7 @@ async fn admin_and_manager_tokens_with_reports_view_permission_return_200() {
     let (status, body) = send_authed(
         &app.router,
         "GET",
-        "/api/reports/dashboard",
+        "/api/reports/analytics/summary",
         None,
         &admin_token,
     )
@@ -122,7 +121,7 @@ async fn admin_and_manager_tokens_with_reports_view_permission_return_200() {
     let (status, body) = send_authed(
         &app.router,
         "GET",
-        "/api/reports/dashboard",
+        "/api/reports/analytics/summary",
         None,
         &manager_token,
     )
@@ -132,7 +131,7 @@ async fn admin_and_manager_tokens_with_reports_view_permission_return_200() {
 }
 
 #[tokio::test]
-async fn dashboard_overview_and_daily_sales_aggregate_data() {
+async fn summary_and_daily_sales_aggregate_data() {
     let app = common::spawn_app().await;
     let admin_token = common::mint_token(
         &app.config,
@@ -394,7 +393,7 @@ async fn dashboard_overview_and_daily_sales_aggregate_data() {
     let p1 = PaymentDocument {
         id: None,
         key: generate_id("pay"),
-        invoice_key: inv3_key,
+        invoice_key: Some(inv3_key),
         amount_cents: 400000,
         payment_method: "cash".to_string(),
         notes: Some("Initial payment".to_string()),
@@ -412,23 +411,23 @@ async fn dashboard_overview_and_daily_sales_aggregate_data() {
         .await
         .expect("the awaited step succeeds");
 
-    // 1. Test Dashboard overview with custom range
+    // 1. The summary over a custom range
     let (status, body) = send_authed(
         &app.router,
         "GET",
-        "/api/reports/dashboard?from=2026-08-15&to=2026-08-15",
+        "/api/reports/analytics/summary?preset=custom&from=2026-08-15&to=2026-08-15",
         None,
         &admin_token,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let data = &body["data"];
+    let data = &body["data"]["current"];
     assert_eq!(data["totalRevenueCents"], 1950000); // 750000 + 200000 + 1000000
     assert_eq!(data["retailRevenueCents"], 1300000); // 300000 + 1000000
     assert_eq!(data["repairRevenueCents"], 450000);
     assert_eq!(data["printRevenueCents"], 200000);
-    assert_eq!(data["totalInvoicesCount"], 3);
-    assert_eq!(data["totalDiscountsCents"], 50000);
+    assert_eq!(data["invoiceCount"], 3);
+    assert_eq!(data["discountCents"], 50000);
 
     // 2. Test Daily Sales with custom date
     let (status, body) = send_authed(
@@ -568,7 +567,7 @@ async fn employee_commissions_and_performance_report() {
         job_type: "mug".to_string(),
         quantity: 10,
         promised_ready_at: None,
-        status: "completed".to_string(),
+        status: "delivered".to_string(),
         note: None,
         kind: PrintJobKind::Standard,
         items: Vec::new(),

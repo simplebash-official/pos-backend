@@ -31,11 +31,12 @@ fn invalidate_matching_only_evicts_the_callers_tenant() {
             build_scoped_cache_key(Some(t), "feed", "x"),
             json!(t),
             ttl,
-            vec!["active".into(), tenant_tag(t)],
+            vec!["sales".into(), tenant_tag(t)],
+            cache.clearings(),
         );
     }
     assert_eq!(
-        cache.invalidate_matching(&["active", &tenant_tag("shop_a")]),
+        cache.invalidate_matching(&["sales", &tenant_tag("shop_a")]),
         1
     );
     assert!(
@@ -48,4 +49,19 @@ fn invalidate_matching_only_evicts_the_callers_tenant() {
             .get(&build_scoped_cache_key(Some("shop_b"), "feed", "x"))
             .is_some()
     );
+}
+
+#[test]
+fn a_value_computed_before_a_clearing_is_not_kept() {
+    let cache = ReportsCache::new();
+    let started = cache.clearings();
+    cache.invalidate_all();
+    cache.set(
+        "old".into(),
+        json!(1),
+        Duration::seconds(60),
+        Vec::new(),
+        started,
+    );
+    assert!(cache.get("old").is_none());
 }

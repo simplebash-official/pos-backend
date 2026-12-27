@@ -1,5 +1,6 @@
 use crate::clients::db::Db;
 use crate::clients::sqlite::bson_to_iso;
+use crate::clients::sqlite::contains_pattern;
 use crate::clients::sqlite::generate_id_hex;
 use crate::clients::sqlite::to_bson_datetime;
 use crate::clients::tenant_db::ScopedCollection;
@@ -8,10 +9,13 @@ use crate::clients::uow::Backend;
 use crate::clients::uow::Unit;
 use crate::core::error::AppError;
 use crate::core::error::AppResult;
-use crate::domain::sessions::CashMovementType;
 use crate::domain::sessions::SessionListQuery;
 use crate::domain::sessions::SessionStatus;
 use crate::modules::sessions::model::RegisterSessionDocument;
+use crate::modules::sessions::model::SessionLedger;
+use crate::modules::sessions::repository::shop_days::ShopDays;
+use chrono::DateTime;
+use chrono::Utc;
 use futures_util::TryStreamExt;
 use mongodb::bson::Bson;
 use mongodb::bson::DateTime as BsonDateTime;
@@ -102,6 +106,43 @@ pub async fn find_active_session_for_shop<'a>(
 
             row.map(|r| session_from_sqlite_row(&r)).transpose()
         }
+    }
+}
+
+/// Cash put in the safe by the shifts closed from `start` up to, not including, `end`.
+pub(crate) async fn safe_drops_between(
+    db: &Db,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> AppResult<i64> {
+    let (start, end) = (
+        BsonDateTime::from_chrono(start),
+        BsonDateTime::from_chrono(end),
+    );
+    match db {
+        Db::Mongo(mongo_db) => {
+            let closed: Vec<RegisterSessionDocument> = sessions_col(mongo_db)
+                .find(doc! {
+                    "status": "closed",
+                    "closed_at": { "$gte": start, "$lt": end },
+                    "deleted_at": Bson::Null,
+                })
+                .await?
+                .try_collect()
+                .await?;
+            Ok(closed
+                .iter()
+                .filter_map(|session| session.cash_drop_to_safe_cents)
+                .sum())
+        }
+        Db::Sqlite(pool) => Ok(sqlx::query_scalar(
+            "SELECT COALESCE(SUM(cash_drop_to_safe_cents), 0) FROM register_sessions \
+             WHERE status = 'closed' AND closed_at >= ? AND closed_at < ? AND deleted_at IS NULL",
+        )
+        .bind(bson_to_iso(&start))
+        .bind(bson_to_iso(&end))
+        .fetch_one(pool)
+        .await?),
     }
 }
 
@@ -199,212 +240,72 @@ pub async fn find_session_by_key<'a>(
     }
 }
 
-/// Adds to the session movements counter.
-pub async fn increment_session_movements(
+/// Adds what a ledger holds to the shift's totals. `None` when the shift is not taking money any
+/// more (it is being counted, or was closed, since the caller looked).
+pub async fn add_to_session(
     unit: impl Into<Unit<'_>>,
     session_key: &str,
-    movement_type: CashMovementType,
-    amount_cents: i64,
-) -> AppResult<()> {
+    ledger: &SessionLedger,
+) -> AppResult<Option<()>> {
     let now = BsonDateTime::now();
-    let col_name = match movement_type {
-        CashMovementType::AddCash => "total_pay_in_cents",
-        CashMovementType::PettyExpense
-        | CashMovementType::ShopSupplies
-        | CashMovementType::RentAndBills
-        | CashMovementType::StaffPayment
-        | CashMovementType::SupplierPayment => "total_pay_out_cents",
-        CashMovementType::OwnerWithdrawal => "total_owner_withdrawals_cents",
-        CashMovementType::CashDrop => "total_cash_drops_cents",
-        CashMovementType::NoSale => return Ok(()),
-    };
-
+    let deltas = [
+        ("total_cash_sales_cents", ledger.total_cash_sales_cents),
+        ("total_card_sales_cents", ledger.total_card_sales_cents),
+        ("total_online_sales_cents", ledger.total_online_sales_cents),
+        ("total_credit_sales_cents", ledger.total_credit_sales_cents),
+        ("total_cash_refunds_cents", ledger.total_cash_refunds_cents),
+        (
+            "total_cash_advances_cents",
+            ledger.total_cash_advances_cents,
+        ),
+        (
+            "total_cash_advance_refunds_cents",
+            ledger.total_cash_advance_refunds_cents,
+        ),
+        ("total_pay_in_cents", ledger.total_pay_in_cents),
+        ("total_pay_out_cents", ledger.total_pay_out_cents),
+        (
+            "total_owner_withdrawals_cents",
+            ledger.total_owner_withdrawals_cents,
+        ),
+        ("total_cash_drops_cents", ledger.total_cash_drops_cents),
+    ];
     let mut unit = unit.into();
-    match unit.backend().await? {
+    let matched = match unit.backend().await? {
         Backend::Mongo(mongo_db, session) => {
+            let mut increments = doc! { "version": 1_i64 };
+            for (column, cents) in deltas {
+                increments.insert(column, cents);
+            }
             crate::in_session!(
                 sessions_col(mongo_db).update_one(
-                    doc! { "key": session_key },
-                    doc! {
-                        "$inc": { col_name: amount_cents, "version": 1 },
-                        "$set": { "updated_at": now },
-                    },
+                    doc! { "key": session_key, "status": { "$in": ["open", "reopened"] } },
+                    doc! { "$inc": increments, "$set": { "updated_at": now } },
                 ),
                 session
-            )?;
-            Ok(())
+            )?
+            .matched_count
         }
         Backend::Sqlite(mut conn) => {
-            let updated_at_iso = bson_to_iso(&now);
+            let additions = deltas.map(|(column, _)| format!("{column} = {column} + ?"));
             let sql = format!(
-                r#"
-                UPDATE register_sessions SET
-                    {} = {} + ?,
-                    version = version + 1,
-                    updated_at = ?
-                WHERE key = ?
-                "#,
-                col_name, col_name
+                "UPDATE register_sessions SET {}, version = version + 1, updated_at = ? \
+                 WHERE key = ? AND status IN ('open', 'reopened')",
+                additions.join(", ")
             );
-            sqlx::query(&sql)
-                .bind(amount_cents)
-                .bind(&updated_at_iso)
+            let mut query = sqlx::query(&sql);
+            for (_, cents) in deltas {
+                query = query.bind(cents);
+            }
+            query
+                .bind(bson_to_iso(&now))
                 .bind(session_key)
                 .execute(&mut *conn)
-                .await?;
-            Ok(())
+                .await?
+                .rows_affected()
         }
-    }
-}
-
-/// Adds to the session's cash advance counters: cash taken in as customer advances, and cash
-/// paid back out as refunded advances. A zero delta leaves its counter alone.
-pub async fn increment_session_advances(
-    unit: impl Into<Unit<'_>>,
-    session_key: &str,
-    received_delta_cents: i64,
-    refunded_delta_cents: i64,
-) -> AppResult<()> {
-    let now = BsonDateTime::now();
-    let mut unit = unit.into();
-    match unit.backend().await? {
-        Backend::Mongo(mongo_db, session) => {
-            crate::in_session!(
-                sessions_col(mongo_db).update_one(
-                    doc! { "key": session_key },
-                    doc! {
-                        "$inc": {
-                            "total_cash_advances_cents": received_delta_cents,
-                            "total_cash_advance_refunds_cents": refunded_delta_cents,
-                            "version": 1,
-                        },
-                        "$set": { "updated_at": now },
-                    },
-                ),
-                session
-            )?;
-            Ok(())
-        }
-        Backend::Sqlite(mut conn) => {
-            sqlx::query(
-                r#"
-                UPDATE register_sessions SET
-                    total_cash_advances_cents = total_cash_advances_cents + ?,
-                    total_cash_advance_refunds_cents = total_cash_advance_refunds_cents + ?,
-                    version = version + 1,
-                    updated_at = ?
-                WHERE key = ?
-                "#,
-            )
-            .bind(received_delta_cents)
-            .bind(refunded_delta_cents)
-            .bind(bson_to_iso(&now))
-            .bind(session_key)
-            .execute(&mut *conn)
-            .await?;
-            Ok(())
-        }
-    }
-}
-
-/// Adds to the session refunds counter.
-pub async fn increment_session_refunds(
-    db: &Db,
-    session_key: &str,
-    refund_cash_delta: i64,
-) -> AppResult<()> {
-    let now = BsonDateTime::now();
-    match db {
-        Db::Mongo(mongo_db) => {
-            sessions_col(mongo_db)
-                .update_one(
-                    doc! { "key": session_key },
-                    doc! {
-                        "$inc": {
-                            "total_cash_refunds_cents": refund_cash_delta,
-                            "version": 1,
-                        },
-                        "$set": { "updated_at": now },
-                    },
-                )
-                .await?;
-            Ok(())
-        }
-        Db::Sqlite(pool) => {
-            let updated_at_iso = bson_to_iso(&now);
-            sqlx::query(
-                r#"
-                UPDATE register_sessions SET
-                    total_cash_refunds_cents = total_cash_refunds_cents + ?,
-                    version = version + 1,
-                    updated_at = ?
-                WHERE key = ?
-                "#,
-            )
-            .bind(refund_cash_delta)
-            .bind(&updated_at_iso)
-            .bind(session_key)
-            .execute(pool)
-            .await?;
-            Ok(())
-        }
-    }
-}
-
-/// Adds to the session sales counter.
-pub async fn increment_session_sales(
-    db: &Db,
-    session_key: &str,
-    cash_delta: i64,
-    card_delta: i64,
-    online_delta: i64,
-    credit_delta: i64,
-) -> AppResult<()> {
-    let now = BsonDateTime::now();
-    match db {
-        Db::Mongo(mongo_db) => {
-            sessions_col(mongo_db)
-                .update_one(
-                    doc! { "key": session_key },
-                    doc! {
-                        "$inc": {
-                            "total_cash_sales_cents": cash_delta,
-                            "total_card_sales_cents": card_delta,
-                            "total_online_sales_cents": online_delta,
-                            "total_credit_sales_cents": credit_delta,
-                            "version": 1,
-                        },
-                        "$set": { "updated_at": now },
-                    },
-                )
-                .await?;
-            Ok(())
-        }
-        Db::Sqlite(pool) => {
-            let updated_at_iso = bson_to_iso(&now);
-            sqlx::query(
-                r#"
-                UPDATE register_sessions SET
-                    total_cash_sales_cents = total_cash_sales_cents + ?,
-                    total_card_sales_cents = total_card_sales_cents + ?,
-                    total_online_sales_cents = total_online_sales_cents + ?,
-                    total_credit_sales_cents = total_credit_sales_cents + ?,
-                    version = version + 1,
-                    updated_at = ?
-                WHERE key = ?
-                "#,
-            )
-            .bind(cash_delta)
-            .bind(card_delta)
-            .bind(online_delta)
-            .bind(credit_delta)
-            .bind(&updated_at_iso)
-            .bind(session_key)
-            .execute(pool)
-            .await?;
-            Ok(())
-        }
-    }
+    };
+    Ok((matched > 0).then_some(()))
 }
 
 /// Inserts the session.
@@ -529,10 +430,10 @@ pub async fn insert_session<'a>(
 pub async fn list_sessions(
     db: &Db,
     query: &SessionListQuery,
+    skip: u64,
+    limit: u64,
 ) -> AppResult<(Vec<RegisterSessionDocument>, u64)> {
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(20).min(100);
-    let skip = (page - 1) * limit;
+    let days = ShopDays::parse(query.from.as_deref(), query.to.as_deref())?;
 
     match db {
         Db::Mongo(mongo_db) => {
@@ -561,17 +462,7 @@ pub async fn list_sessions(
                     );
                 }
             }
-            if let Some(from) = &query.from {
-                filter.insert("opened_at", doc! { "$gte": from });
-            }
-            if let Some(to) = &query.to {
-                filter
-                    .entry("opened_at".to_string())
-                    .or_insert_with(|| doc! {}.into());
-                if let Ok(d) = filter.get_document_mut("opened_at") {
-                    d.insert("$lte", to);
-                }
-            }
+            days.limit(&mut filter, "opened_at");
 
             let total = sessions_col(mongo_db)
                 .count_documents(filter.clone())
@@ -608,21 +499,21 @@ pub async fn list_sessions(
             if let Some(search) = &query.search {
                 let s = search.trim();
                 if !s.is_empty() {
-                    let pattern = format!("%{s}%");
-                    conditions.push("(session_number LIKE ? OR cashier_name_snapshot LIKE ? OR opening_note LIKE ? OR closing_note LIKE ?)".to_string());
+                    let pattern = contains_pattern(s);
+                    conditions.push(r"(session_number LIKE ? ESCAPE '\' OR cashier_name_snapshot LIKE ? ESCAPE '\' OR opening_note LIKE ? ESCAPE '\' OR closing_note LIKE ? ESCAPE '\')".to_string());
                     bindings.push(pattern.clone());
                     bindings.push(pattern.clone());
                     bindings.push(pattern.clone());
                     bindings.push(pattern);
                 }
             }
-            if let Some(from) = &query.from {
+            if let Some(since) = days.since {
                 conditions.push("opened_at >= ?".to_string());
-                bindings.push(from.clone());
+                bindings.push(since.to_rfc3339());
             }
-            if let Some(to) = &query.to {
-                conditions.push("opened_at <= ?".to_string());
-                bindings.push(to.clone());
+            if let Some(before) = days.before {
+                conditions.push("opened_at < ?".to_string());
+                bindings.push(before.to_rfc3339());
             }
 
             let where_clause = conditions.join(" AND ");

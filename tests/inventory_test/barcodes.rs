@@ -43,8 +43,8 @@ async fn create_product_with_multiple_suppliers_links_and_records_intake_atomica
     let supplier_a_key = seed_supplier(app.mongo()).await;
     let supplier_b_key = seed_supplier(app.mongo()).await;
 
-    let (status, created) = send(
-        &app,
+    let (status, created) = send_authed(
+        &app.router,
         "POST",
         "/api/inventory/products",
         Some(json!({
@@ -71,6 +71,7 @@ async fn create_product_with_multiple_suppliers_links_and_records_intake_atomica
                 }
             ]
         })),
+        &token_for_role(&app.config, Role::Admin),
     )
     .await;
 
@@ -178,8 +179,8 @@ async fn create_product_rejects_duplicate_suppliers_in_same_request() {
         seed_category_with_subcategory(app.mongo(), "Widgets").await;
     let supplier_key = seed_supplier(app.mongo()).await;
 
-    let (status, body) = send(
-        &app,
+    let (status, body) = send_authed(
+        &app.router,
         "POST",
         "/api/inventory/products",
         Some(json!({
@@ -201,6 +202,7 @@ async fn create_product_rejects_duplicate_suppliers_in_same_request() {
                 }
             ]
         })),
+        &token_for_role(&app.config, Role::Admin),
     )
     .await;
 
@@ -215,8 +217,8 @@ async fn create_product_rejects_nonexistent_supplier_in_intake_list() {
         seed_category_with_subcategory(app.mongo(), "Widgets").await;
     let valid_supplier_key = seed_supplier(app.mongo()).await;
 
-    let (status, body) = send(
-        &app,
+    let (status, body) = send_authed(
+        &app.router,
         "POST",
         "/api/inventory/products",
         Some(json!({
@@ -238,6 +240,7 @@ async fn create_product_rejects_nonexistent_supplier_in_intake_list() {
                 }
             ]
         })),
+        &token_for_role(&app.config, Role::Admin),
     )
     .await;
 
@@ -252,8 +255,8 @@ async fn create_product_rejects_zero_or_negative_supplier_quantity() {
         seed_category_with_subcategory(app.mongo(), "Widgets").await;
     let supplier_key = seed_supplier(app.mongo()).await;
 
-    let (status, body) = send(
-        &app,
+    let (status, body) = send_authed(
+        &app.router,
         "POST",
         "/api/inventory/products",
         Some(json!({
@@ -269,6 +272,7 @@ async fn create_product_rejects_zero_or_negative_supplier_quantity() {
                 }
             ]
         })),
+        &token_for_role(&app.config, Role::Admin),
     )
     .await;
 

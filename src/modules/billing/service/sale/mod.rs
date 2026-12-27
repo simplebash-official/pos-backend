@@ -12,11 +12,13 @@
 mod advance_application;
 mod charge_cost;
 mod complete_sale;
+mod hand_over_goods;
 mod job_customer;
 mod service_sale;
 
 pub use complete_sale::complete_sale;
 pub use service_sale::close_invoice;
 
+pub(crate) use hand_over_goods::hand_over_goods;
 pub(crate) use service_sale::resolve_sale_items;
 pub use service_sale::void_invoice;

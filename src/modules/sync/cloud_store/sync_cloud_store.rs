@@ -50,10 +50,9 @@ pub(crate) async fn current_seq(db: &Db) -> AppResult<i64> {
 
 pub(crate) const DEVICES: &str = "sync_device_state";
 
-/// Whether the device is registered for the tenant and not revoked. A device
-/// seen for the first time is registered on the spot (token issuance already
-/// authenticated it), so `Ok(true)` also covers "new".
-pub(crate) async fn ensure_device_active(db: &Db, device_id: &str) -> AppResult<bool> {
+/// Refuses a device the shop revoked. A device seen for the first time is
+/// registered on the spot (token issuance already authenticated it).
+pub(crate) async fn ensure_device_active(db: &Db, device_id: &str) -> AppResult<()> {
     // A plain read on the hot path (every pull); the upsert below only runs
     // the first time a device shows up.
     if let Some(known) = coll(db, DEVICES)?
@@ -65,7 +64,7 @@ pub(crate) async fn ensure_device_active(db: &Db, device_id: &str) -> AppResult<
                 "device {device_id} has no readable `revoked` flag: {e}"
             ))
         })?;
-        return Ok(!revoked);
+        return refuse_revoked(revoked);
     }
     let state = coll(db, DEVICES)?
         .find_one_and_update(
@@ -85,7 +84,17 @@ pub(crate) async fn ensure_device_active(db: &Db, device_id: &str) -> AppResult<
     let revoked = state.get_bool("revoked").map_err(|e| {
         AppError::internal(format!("device {device_id} has no `revoked` flag: {e}"))
     })?;
-    Ok(!revoked)
+    refuse_revoked(revoked)
+}
+
+fn refuse_revoked(revoked: bool) -> AppResult<()> {
+    if revoked {
+        return Err(AppError::forbidden_with_code(
+            "This device has been revoked",
+            "DEVICE_REVOKED",
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a device whose registered app is older than
@@ -141,7 +150,12 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
     }
 }
 
-/// The oldest desktop app that may sync with this cloud: 2.2.0 carries customer advances (the
+/// The oldest desktop app that may sync with this cloud: 2.8.0 is the first one that books cash,
+/// stock and voids by the same rules as the cloud, sends a quotation opened again by a voided sale
+/// (`reopenedCount`), and keeps the shop's choice to print a customer's other unpaid bills
+/// (`printOutstandingBills`), which an older app drops when it reads the shop profile and erases on
+/// the cloud when it pushes that profile back.
+/// 2.2.0 carries customer advances (the
 /// `advances` and `advanceSettlements` resources, the advance on a payment and an invoice, and the
 /// two advance totals on a shift), none of which an older app can read or keep.
 /// 2.1.0 keeps the service and item rows of
@@ -161,7 +175,7 @@ pub(super) async fn meta_i64(db: &Db, field: &str) -> AppResult<i64> {
 /// items, with print services, frame sizes, work costs and credit note customers; 1.36.0 the money
 /// ledgers and shop rules; 1.31.0 shared shop sessions and drawer state; 1.24.0 lot-priced
 /// purchase lines and receipt charges; 1.23.0 supplier receipts; 1.14.0 stock batches.)
-pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (2, 2, 0);
+pub(crate) const MIN_DESKTOP_APP_VERSION: (u64, u64, u64) = (2, 8, 0);
 
 /// `"1.13.0"` (a `-suffix` such as `-dev` is ignored) as comparable numbers;
 /// `None` for anything that is not three dot-separated numbers.

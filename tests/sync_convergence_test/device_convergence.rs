@@ -147,7 +147,7 @@ async fn random_op(d: &Device, catalog: &Catalog, rng: &mut Rng, step: usize) {
                 Some(json!({
                     "staff": { "cashierName": "Admin" },
                     "items": [{ "productKey": key, "sellingPriceCents": price, "quantity": quantity, "discountCents": 0, "sourceType": "retail" }],
-                    "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 1_000_000 },
+                    "payment": { "paymentMethod": "card", "advances": [], "isCredit": false, "amountReceivedCents": 1_000_000 },
                     "shopProfileSnapshot": { "name": "Shop", "address": "Colombo" }
                 })),
             )
@@ -565,16 +565,18 @@ async fn devices_with_persistent_clock_skew_still_converge() {
     cloud.mongo().drop().await.ok();
 }
 
-/// Two devices independently sell the SAME physical serial (offline, unaware of
-/// each other) to two different invoices. Both sales must survive the merge -
-/// selling twice is a real-world mistake to flag for a human, not data to
-/// silently drop - and it must be recorded as a `SERIAL_DOUBLE_SOLD` conflict.
-#[tokio::test]
-async fn concurrent_serial_sale_is_flagged_and_both_invoices_survive() {
+/// Two linked devices of one shop, both holding the same single serialized phone in stock: the
+/// cloud, the devices, the phone's product key and its serial number.
+async fn devices_sharing_one_phone(
+    first_id: usize,
+) -> (common::TestApp, Vec<Device>, String, String) {
     let cloud = common::spawn_app_multi_tenant().await;
     start_consumer(&cloud).await;
 
-    let mut devices = vec![Device::new(21, &cloud).await, Device::new(22, &cloud).await];
+    let mut devices = vec![
+        Device::new(first_id, &cloud).await,
+        Device::new(first_id + 1, &cloud).await,
+    ];
     for d in &devices {
         d.sync(
             "POST",
@@ -669,28 +671,41 @@ async fn concurrent_serial_sale_is_flagged_and_both_invoices_survive() {
     push_all(&cloud, &devices[0]).await;
     wait_for_cloud_quiet(&cloud).await;
     bootstrap(&cloud, &mut devices[1]).await;
+    (cloud, devices, product_key, serial)
+}
 
-    // Offline: both devices sell the SAME serial to their own new invoice.
-    let mut invoice_keys = Vec::new();
-    for d in &devices {
-        let sale = d
+/// Sells the serial by card on one device and answers the invoice's key.
+async fn sell_phone(d: &Device, product_key: &str, serial: &str) -> String {
+    let sale = d
             .api(
                 "POST",
                 "/api/billing/sales",
                 Some(json!({
                     "staff": { "cashierName": "Admin" },
                     "items": [{ "productKey": product_key, "quantity": 1, "discountCents": 0, "sourceType": "retail", "serialNumbers": [serial] }],
-                    "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 80000 },
+                    "payment": { "paymentMethod": "card", "advances": [], "isCredit": false, "amountReceivedCents": 80000 },
                     "shopProfileSnapshot": { "name": "Shop", "address": "Colombo" }
                 })),
             )
             .await;
-        invoice_keys.push(
-            sale["data"]["invoice"]["key"]
-                .as_str()
-                .expect("the value is a string")
-                .to_string(),
-        );
+    sale["data"]["invoice"]["key"]
+        .as_str()
+        .expect("the value is a string")
+        .to_string()
+}
+
+/// Two devices independently sell the SAME physical serial (offline, unaware of
+/// each other) to two different invoices. Both sales must survive the merge -
+/// selling twice is a real-world mistake to flag for a human, not data to
+/// silently drop - and it must be recorded as a `SERIAL_DOUBLE_SOLD` conflict.
+#[tokio::test]
+async fn concurrent_serial_sale_is_flagged_and_both_invoices_survive() {
+    let (cloud, mut devices, product_key, serial) = devices_sharing_one_phone(21).await;
+
+    // Offline: both devices sell the SAME serial to their own new invoice.
+    let mut invoice_keys = Vec::new();
+    for d in &devices {
+        invoice_keys.push(sell_phone(d, &product_key, &serial).await);
     }
     assert_ne!(invoice_keys[0], invoice_keys[1]);
 
@@ -785,6 +800,59 @@ async fn concurrent_serial_sale_is_flagged_and_both_invoices_survive() {
     cloud.mongo().drop().await.ok();
 }
 
+/// A unit that came back and was sold again on another device is not a double sale: the serial
+/// carries the credit note it came back on, so the cloud takes the second sale without a conflict.
+#[tokio::test]
+async fn a_returned_serial_sold_again_on_another_device_is_no_conflict() {
+    let (cloud, mut devices, product_key, serial) = devices_sharing_one_phone(23).await;
+    let first_sale = sell_phone(&devices[0], &product_key, &serial).await;
+    push_all(&cloud, &devices[0]).await;
+    wait_for_cloud_quiet(&cloud).await;
+    pull_all(&cloud, &mut devices[1]).await;
+
+    // Offline on the other device: the phone comes back and is sold to someone else.
+    devices[1]
+        .api(
+            "POST",
+            "/api/billing/credit-notes",
+            Some(json!({
+                "invoiceKey": first_sale, "paymentMethod": "card",
+                "returnedItems": [{ "productKey": product_key, "quantity": 1, "reason": "other",
+                                    "condition": "resalable", "serialNumber": serial }],
+            })),
+        )
+        .await;
+    let second_sale = sell_phone(&devices[1], &product_key, &serial).await;
+    push_all(&cloud, &devices[1]).await;
+    wait_for_cloud_quiet(&cloud).await;
+    pull_all(&cloud, &mut devices[0]).await;
+
+    assert!(
+        cloud_conflicts(&cloud, "SERIAL_DOUBLE_SOLD")
+            .await
+            .is_empty()
+    );
+    for d in &devices {
+        let conflicts: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_conflicts WHERE kind = 'SERIAL_DOUBLE_SOLD'",
+        )
+        .fetch_one(d.pool())
+        .await
+        .expect("the conflicts are counted");
+        assert_eq!(conflicts, 0, "{}", d.id);
+        let row: (String, String) = sqlx::query_as(
+            "SELECT status, invoice_key FROM product_serials WHERE serial_number = ?",
+        )
+        .bind(&serial)
+        .fetch_one(d.pool())
+        .await
+        .expect("the serial is stored");
+        assert_eq!(row, ("sold".to_string(), second_sale.clone()), "{}", d.id);
+    }
+
+    cloud.mongo().drop().await.ok();
+}
+
 /// Two devices independently refund the SAME invoice in full, offline and
 /// unaware of each other - each looks locally valid at the time. Once merged,
 /// the combined refund exceeds the invoice total: this must be *flagged*, not
@@ -814,7 +882,7 @@ async fn concurrent_full_refunds_raise_over_refund_not_silent_corruption() {
             Some(json!({
                 "staff": { "cashierName": "Admin" },
                 "items": [{ "productKey": product_key, "sellingPriceCents": 50000, "quantity": 2, "discountCents": 0, "sourceType": "retail" }],
-                "payment": { "paymentMethod": "cash", "advances": [], "isCredit": false, "amountReceivedCents": 100_000_000 },
+                "payment": { "paymentMethod": "card", "advances": [], "isCredit": false, "amountReceivedCents": 100_000_000 },
                 "shopProfileSnapshot": { "name": "Shop", "address": "Colombo" }
             })),
         )
@@ -841,7 +909,7 @@ async fn concurrent_full_refunds_raise_over_refund_not_silent_corruption() {
                 Some(json!({
                     "invoiceKey": invoice_key,
                     "returnedItems": [{ "productKey": product_key, "quantity": 2, "condition": "resalable", "reason": "customer_changed_mind" }],
-                    "paymentMethod": "cash"
+                    "paymentMethod": "card"
                 })),
             )
             .await;

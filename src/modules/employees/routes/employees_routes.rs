@@ -4,9 +4,10 @@ use crate::core::error::AppResult;
 use crate::core::middleware::auth::{AdminUser, CurrentUser};
 use crate::core::response::{ApiResponse, ErrorResponse};
 use crate::core::utils::parse_object_id as parse_mongo_id;
+use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::employees::{
-    CreateEmployeeRequest, CreateOwnerProfileRequest, DeleteEmployeesRequest,
-    DeleteEmployeesResponse, Employee, EmployeeListQuery, EmployeesResponse, UpdateEmployeeRequest,
+    CreateEmployeeRequest, CreateOwnerProfileRequest, DeleteEmployeesRequest, Employee,
+    EmployeeListQuery, EmployeesResponse, UpdateEmployeeRequest,
 };
 use crate::modules::employees::service;
 use axum::Json;
@@ -98,7 +99,7 @@ pub(super) async fn delete_employee(
 #[utoipa::path(delete, path = "/batch", tag = modules::EMPLOYEES, request_body = DeleteEmployeesRequest,
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Employees deleted", body = ApiResponse<DeleteEmployeesResponse>),
+        (status = 200, description = "Employees deleted", body = ApiResponse<BulkDeleteResponse>),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Missing employees:write permission", body = ErrorResponse),
     )
@@ -106,15 +107,13 @@ pub(super) async fn delete_employee(
 pub(super) async fn delete_employees_batch(
     user: CurrentUser,
     State(state): State<AppState>,
+    device_id: crate::core::middleware::sync_headers::DeviceId,
     Json(body): Json<DeleteEmployeesRequest>,
-) -> AppResult<Json<ApiResponse<DeleteEmployeesResponse>>> {
+) -> AppResult<Json<ApiResponse<BulkDeleteResponse>>> {
     user.require_permission(perm::EMPLOYEES_WRITE)?;
-    let deleted_count = service::delete_employees(&state.db, body.ids, user.role).await?;
-
-    Ok(Json(ApiResponse::success(
-        DeleteEmployeesResponse { deleted_count },
-        format!("{deleted_count} employees deleted successfully"),
-    )))
+    let done = service::delete_employees(&state.db, body.ids, user.role, device_id.0).await?;
+    let message = done.message("employees");
+    Ok(Json(ApiResponse::success(done, message)))
 }
 
 #[utoipa::path(get, path = "/{id}", tag = modules::EMPLOYEES,

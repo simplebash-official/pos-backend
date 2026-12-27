@@ -12,3 +12,4 @@ mod tests;
 pub(crate) use documents_service::print;
 pub(crate) use documents_service::print_design_status;
 pub(crate) use documents_service::render_uncached;
+pub(crate) use templates::PrintData;

@@ -5,16 +5,14 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
-use chrono::{Duration, Utc};
+use chrono::Utc;
 use mongodb::bson::DateTime as BsonDateTime;
 use serde_json::{Value, json};
 use simplebash_pos_backend::core::constants::roles;
 use simplebash_pos_backend::core::id::generate_id;
 use simplebash_pos_backend::domain::billing::{InvoiceItem, InvoiceStatus};
-use simplebash_pos_backend::domain::reports::TimeSeriesPoint;
 use simplebash_pos_backend::domain::users::Role;
 use simplebash_pos_backend::modules::billing::model::InvoiceDocument;
-use simplebash_pos_backend::modules::reports::engine::charts::enrich_timeseries;
 use tower::ServiceExt;
 
 async fn execute(router: &axum::Router, request: Request<Body>) -> (StatusCode, Value) {
@@ -228,56 +226,7 @@ async fn test_engine_feed_sales_and_profit_sections() {
 
     assert_eq!(status_p, StatusCode::OK, "{body_p}");
     assert_eq!(body_p["data"]["section"], "profit");
-    assert!(body_p["data"]["profit"]["monthlyProfit"].is_object());
     assert!(body_p["data"]["profit"]["timeseries"].is_object());
-}
-
-#[test]
-fn test_chart_vectorizer_enrichment() {
-    let now = Utc::now();
-    let points = vec![
-        TimeSeriesPoint {
-            period_start: now,
-            label: "Day 1".to_string(),
-            revenue_cents: 10_000,
-            retail_revenue_cents: 10_000,
-            repair_revenue_cents: 0,
-            print_revenue_cents: 0,
-            charge_revenue_cents: 0,
-            discount_cents: 0,
-            refunds_cents: 0,
-            cogs_cents: 5_000,
-            gross_profit_cents: 5_000,
-            gross_margin_bps: 5000,
-            commission_cents: 0,
-            net_profit_cents: 5_000,
-            invoice_count: 1,
-        },
-        TimeSeriesPoint {
-            period_start: now + Duration::days(1),
-            label: "Day 2".to_string(),
-            revenue_cents: 20_000,
-            retail_revenue_cents: 20_000,
-            repair_revenue_cents: 0,
-            print_revenue_cents: 0,
-            charge_revenue_cents: 0,
-            discount_cents: 0,
-            refunds_cents: 0,
-            cogs_cents: 8_000,
-            gross_profit_cents: 12_000,
-            gross_margin_bps: 6000,
-            commission_cents: 0,
-            net_profit_cents: 12_000,
-            invoice_count: 2,
-        },
-    ];
-
-    let enriched = enrich_timeseries(&points, 2);
-    assert_eq!(enriched.len(), 2);
-    assert_eq!(enriched[0].cumulative_revenue_cents, 10_000);
-    assert_eq!(enriched[1].cumulative_revenue_cents, 30_000);
-    assert_eq!(enriched[1].cumulative_profit_cents, 17_000);
-    assert_eq!(enriched[1].moving_avg_revenue_cents, Some(15_000));
 }
 
 #[tokio::test]
@@ -349,7 +298,6 @@ async fn test_pairwise_preset_configurations() {
                 assert!(body["data"]["sales"]["topProducts"].is_object());
             }
             "profit" => {
-                assert!(body["data"]["profit"]["monthlyProfit"].is_object());
                 assert!(body["data"]["profit"]["timeseries"].is_object());
             }
             "customers" => {

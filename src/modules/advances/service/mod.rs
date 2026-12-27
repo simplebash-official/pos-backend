@@ -20,7 +20,6 @@ pub(crate) use advance_reads::held_summary;
 pub(crate) use advance_reads::list_advances;
 pub(crate) use advance_receipt::print_receipt;
 pub(crate) use method_of_advance::AdvanceReceipt;
-pub(crate) use method_of_advance::methods_of_advances;
 pub(crate) use method_of_advance::receipts_of_advances;
 pub(crate) use receive_advance::IntakeAdvance;
 pub(crate) use receive_advance::PreparedAdvance;

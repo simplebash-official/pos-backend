@@ -69,6 +69,7 @@ pub(crate) async fn call(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = crate::common::on_loaded_job(router, request).await;
     let response = router
         .clone()
         .oneshot(request)

@@ -1,5 +1,6 @@
-//! A PDF printed before the current render revision is drawn again on the next print, and
-//! "original" still serves the first file the customer received. Runs on SQLite.
+//! A reprint shows the bill as it stands now, a print nothing changed on is served from the stored
+//! file, and "original" still serves the first file the customer received, whichever way it was
+//! stored. Runs on SQLite.
 
 mod common;
 
@@ -60,6 +61,7 @@ async fn stored(app: &common::TestApp) -> Vec<(String, String)> {
 #[tokio::test]
 async fn an_older_print_is_drawn_again_and_stays_the_original() {
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
     let (status, bytes) = call(
         &app,
         "/api/billing/sales",
@@ -88,7 +90,7 @@ async fn an_older_print_is_drawn_again_and_stays_the_original() {
     let (status, _) = call(&app, &print("current"), None).await;
     assert_eq!(status, StatusCode::OK);
     let (document_type, file_path) = stored(&app).await.remove(0);
-    assert_eq!(document_type, "a4-invoice--r3");
+    assert_eq!(without_digest(&document_type), "a4-invoice--r3");
     sqlx::query("UPDATE generated_documents SET document_type = 'a4-invoice'")
         .execute(pool(&app))
         .await
@@ -101,11 +103,135 @@ async fn an_older_print_is_drawn_again_and_stays_the_original() {
     assert_eq!(status, StatusCode::OK);
     assert_ne!(current, b"printed before");
     let types: Vec<String> = stored(&app).await.into_iter().map(|row| row.0).collect();
-    assert_eq!(types, ["a4-invoice", "a4-invoice--r3"]);
+    assert_eq!(types.len(), 2, "{types:?}");
+    assert_eq!(types[0], "a4-invoice");
+    assert_eq!(without_digest(&types[1]), "a4-invoice--r3");
 
     let (status, original) = call(&app, &print("original"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(original, b"printed before");
 
     std::fs::remove_dir_all(old_file.parent().expect("the file is in a folder")).ok();
+}
+
+/// `document_type` without the digest of the printed data, which differs from sale to sale.
+fn without_digest(document_type: &str) -> String {
+    let (design, rest) = document_type
+        .split_once("--data-")
+        .expect("an invoice print names its data");
+    let (digest, revision) = rest.split_at(16);
+    assert!(digest.bytes().all(|b| b.is_ascii_hexdigit()), "{digest}");
+    format!("{design}{revision}")
+}
+
+async fn sell_on_credit(app: &common::TestApp) -> String {
+    let customer_key = common::register_customer(app, "Nimal Perera", "0771234567").await;
+    let sale = ok(
+        app,
+        "/api/billing/sales",
+        json!({
+            "staff": { "cashierName": "Alice" },
+            "customer": { "customerKey": customer_key },
+            "items": [{
+                "name": "Screen", "unitPriceCents": 5_000, "quantity": 2,
+                "discountCents": 0, "sourceType": "retail",
+            }],
+            "payment": {
+                "paymentMethod": "cash", "advances": [], "isCredit": true,
+                "dueDate": "2099-01-01", "amountReceivedCents": 0,
+            },
+            "shopProfileSnapshot": { "tradingName": "TechFix" },
+        }),
+    )
+    .await;
+    sale["invoice"]["key"]
+        .as_str()
+        .expect("the sale has a key")
+        .to_string()
+}
+
+async fn ok(app: &common::TestApp, uri: &str, body: Value) -> Value {
+    let (status, bytes) = call(app, uri, Some(body)).await;
+    let reply: Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+    assert_eq!(status, StatusCode::OK, "{uri}: {reply}");
+    reply["data"].clone()
+}
+
+/// The PDF as text: the stand-in document-server writes the data it was given into it.
+async fn print(app: &common::TestApp, invoice: &str, document: &str) -> String {
+    let uri = format!("/api/billing/invoices/{invoice}/documents/{document}");
+    let (status, bytes) = call(app, &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[tokio::test]
+async fn a_reprint_shows_the_bill_as_it_stands_now() {
+    let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
+    let invoice = sell_on_credit(&app).await;
+    for document in [
+        "a4-invoice?design=current",
+        "thermal-receipt?design=current&paperWidthMm=80",
+    ] {
+        let before = stored(&app).await.len();
+        print(&app, &invoice, document).await;
+        print(&app, &invoice, document).await;
+        assert_eq!(
+            stored(&app).await.len(),
+            before + 1,
+            "nothing changed, so the stored file is served"
+        );
+    }
+    let first = print(&app, &invoice, "a4-invoice?design=current").await;
+    assert!(first.contains(r#""balanceDueCents":10000"#), "{first}");
+
+    ok(
+        &app,
+        &format!("/api/billing/invoices/{invoice}/payments"),
+        json!({ "amountCents": 4_000, "paymentMethod": "cash" }),
+    )
+    .await;
+    for document in [
+        "a4-invoice?design=current",
+        "thermal-receipt?design=current&paperWidthMm=80",
+    ] {
+        let paid = print(&app, &invoice, document).await;
+        assert!(paid.contains(r#""balanceDueCents":6000"#), "{paid}");
+    }
+
+    ok(
+        &app,
+        "/api/billing/credit-notes",
+        json!({
+            "invoiceKey": invoice, "paymentMethod": "cash",
+            "returnedItems": [{ "name": "Screen", "quantity": 1,
+                                "condition": "resalable", "reason": "defective" }],
+        }),
+    )
+    .await;
+    // The return hands the 4,000 paid back as cash, so the screen that was kept is still owed.
+    let returned = print(&app, &invoice, "a4-invoice?design=current").await;
+    assert!(returned.contains(r#""returnedQuantity":1"#), "{returned}");
+    assert!(returned.contains(r#""balanceDueCents":5000"#), "{returned}");
+
+    let original = print(&app, &invoice, "a4-invoice?design=original").await;
+    assert_eq!(original, first, "the original is the first file");
+}
+
+#[tokio::test]
+async fn a_voided_bill_reprints_as_voided() {
+    let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
+    let invoice = sell_on_credit(&app).await;
+    let first = print(&app, &invoice, "a4-invoice?design=current").await;
+    ok(
+        &app,
+        &format!("/api/billing/invoices/{invoice}/void"),
+        json!({ "reason": "Entered twice" }),
+    )
+    .await;
+    let voided = print(&app, &invoice, "a4-invoice?design=current").await;
+    assert_ne!(voided, first);
+    assert!(voided.contains(r#""status":"voided""#), "{voided}");
 }

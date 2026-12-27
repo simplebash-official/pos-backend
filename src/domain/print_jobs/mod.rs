@@ -21,7 +21,6 @@ pub use domain_print_jobs::PrintJobAssignment;
 pub use domain_print_jobs::PrintJobCustomer;
 pub use domain_print_jobs::PrintJobListQuery;
 pub use domain_print_jobs::PrintJobListResponse;
-pub use domain_print_jobs::PrintJobStats;
 pub use domain_print_jobs::UpdatePrintJobRequest;
 pub use print_frame_size::CreatePrintFrameSizeRequest;
 pub use print_frame_size::PrintFrameSize;

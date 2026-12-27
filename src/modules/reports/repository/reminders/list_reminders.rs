@@ -2,18 +2,16 @@ use super::reminders_raw::RemindersRaw;
 use crate::clients::db::Db;
 use crate::clients::sqlite::map_sqlite_row_to_document;
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
-use crate::core::calculations::invoice_paid_and_balance;
 use crate::core::error::{AppError, AppResult};
+use crate::core::utils::shop_today;
 use crate::domain::print_jobs::print_job_title;
 use crate::domain::reports::{ReminderEntry, ReminderKind};
+use crate::modules::billing::model::OpenCreditBill;
 use crate::modules::reports::repository::commissions::job_money;
-use crate::modules::reports::repository::sales::get_i64_flexible;
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use futures_util::TryStreamExt;
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{Bson, Document, doc};
-use sqlx::Row;
-use std::collections::HashMap;
 
 fn collection(db: &TenantDatabase, name: &str) -> ScopedCollection<Document> {
     db.collection(name)
@@ -57,17 +55,18 @@ fn print_quantity(doc: &Document, key: &str) -> AppResult<i64> {
     }
 }
 
-/// Merges the credit and job reminders worked out here with `late_claims` (warranty claims
+/// Merges the reminders of `credit_bills` and of the open jobs with `late_claims` (warranty claims
 /// waiting too long, all overdue), sorts them and returns one page.
 pub(crate) async fn list_reminders(
     db: &Db,
+    credit_bills: Vec<OpenCreditBill>,
     late_claims: Vec<ReminderEntry>,
     due_within_days: u32,
     page: u64,
     limit: u64,
     skip: u64,
 ) -> AppResult<RemindersRaw> {
-    let today = Utc::now().date_naive();
+    let today = shop_today();
     let window = due_within_days as i64;
 
     let mut overdue: Vec<ReminderEntry> = Vec::new();
@@ -88,36 +87,8 @@ pub(crate) async fn list_reminders(
         total_pages: 1,
     };
 
-    let (invoice_docs, paid_by_invoice, repair_docs, print_job_docs) = match db {
+    let (repair_docs, print_job_docs) = match db {
         Db::Mongo(db) => {
-            let mut invoice_cursor = collection(db, "invoices")
-                .find(doc! {
-                    "status": { "$in": ["pending", "partially_paid"] },
-                    "due_date": { "$ne": null },
-                })
-                .await?;
-            let mut invoice_docs = Vec::new();
-            let mut invoice_keys = Vec::new();
-            while let Some(doc) = invoice_cursor.try_next().await? {
-                if let Ok(k) = doc.get_str("key") {
-                    invoice_keys.push(k.to_string());
-                }
-                invoice_docs.push(doc);
-            }
-
-            let mut paid_by_invoice: HashMap<String, i64> = HashMap::new();
-            if !invoice_keys.is_empty() {
-                let mut p_cursor = collection(db, "payments")
-                    .find(doc! { "invoice_key": { "$in": &invoice_keys } })
-                    .await?;
-                while let Some(p) = p_cursor.try_next().await? {
-                    if let (Ok(ik), Ok(amt)) = (p.get_str("invoice_key"), p.get_i64("amount_cents"))
-                    {
-                        *paid_by_invoice.entry(ik.to_string()).or_insert(0) += amt;
-                    }
-                }
-            }
-
             let mut repair_docs = Vec::new();
             let mut r_cursor = collection(db, "repairs")
                 .find(doc! {
@@ -142,31 +113,9 @@ pub(crate) async fn list_reminders(
                 print_job_docs.push(doc);
             }
 
-            (invoice_docs, paid_by_invoice, repair_docs, print_job_docs)
+            (repair_docs, print_job_docs)
         }
         Db::Sqlite(pool) => {
-            let inv_rows = sqlx::query(
-                "SELECT * FROM invoices WHERE status IN ('pending', 'partially_paid') AND due_date IS NOT NULL",
-            )
-            .fetch_all(pool)
-            .await?;
-            let mut invoice_docs = Vec::new();
-            for r in inv_rows {
-                invoice_docs.push(map_sqlite_row_to_document(&r));
-            }
-
-            let p_rows = sqlx::query(
-                "SELECT invoice_key, SUM(amount_cents) as total FROM payments GROUP BY invoice_key",
-            )
-            .fetch_all(pool)
-            .await?;
-            let mut paid_by_invoice = HashMap::new();
-            for r in p_rows {
-                let ik: String = r.get("invoice_key");
-                let tot: i64 = r.get("total");
-                paid_by_invoice.insert(ik, tot);
-            }
-
             let rep_rows = sqlx::query(
                 "SELECT * FROM repairs WHERE promised_ready_at IS NOT NULL AND status NOT IN ('delivered', 'cancelled') AND deleted_at IS NULL",
             )
@@ -183,55 +132,33 @@ pub(crate) async fn list_reminders(
             let print_job_docs: Vec<Document> =
                 pj_rows.iter().map(map_sqlite_row_to_document).collect();
 
-            (invoice_docs, paid_by_invoice, repair_docs, print_job_docs)
+            (repair_docs, print_job_docs)
         }
     };
 
-    for doc in invoice_docs {
-        let Ok(due_date) = doc.get_str("due_date") else {
-            continue;
-        };
-        let Some(days) = days_from_due(today, due_date) else {
+    for bill in credit_bills {
+        let Some((due_date, days)) = bill.due_date.zip(bill.days_past_due(today)) else {
             continue;
         };
         let Some(bucket) = classify(days, window) else {
             continue;
         };
-        let key = doc.get_str("key").unwrap_or_default().to_string();
-        let total_cents = doc.get_i64("total_cents").unwrap_or(0);
-        let paid = paid_by_invoice.get(&key).copied().unwrap_or(0);
-        let (_, balance_due) = invoice_paid_and_balance(
-            true,
-            total_cents,
-            paid,
-            get_i64_flexible(&doc, "refunded_cents")?,
-        );
-        if balance_due <= 0 {
-            continue;
-        }
-        let customer_name = doc.get_str("customer_name_snapshot").ok().map(String::from);
+        let balance_due = bill.balance_due_cents;
         let entry = ReminderEntry {
             kind: match bucket {
                 Bucket::Overdue => ReminderKind::CreditOverdue,
                 Bucket::DueSoon => ReminderKind::CreditDueSoon,
             },
-            id: doc
-                .get_object_id("_id")
-                .map(|o: ObjectId| o.to_hex())
-                .unwrap_or_default(),
-            key: key.clone(),
-            reference_number: doc
-                .get_str("invoice_number")
-                .unwrap_or_default()
-                .to_string(),
-            title: customer_name
+            id: bill.id,
+            link_to: format!("/invoices?invoiceKey={}&action=recordPayment", bill.key),
+            key: bill.key,
+            reference_number: bill.invoice_number,
+            title: bill
+                .customer_name
                 .clone()
                 .unwrap_or_else(|| "Customer".to_string()),
-            customer_name,
-            customer_phone: doc
-                .get_str("customer_phone_snapshot")
-                .ok()
-                .map(String::from),
+            customer_name: bill.customer_name,
+            customer_phone: bill.customer_phone,
             amount_cents: balance_due,
             due_date: due_date.to_string(),
             days_from_due: days,
@@ -241,7 +168,6 @@ pub(crate) async fn list_reminders(
                 Bucket::DueSoon => "info",
             }
             .to_string(),
-            link_to: format!("/invoices?invoiceKey={key}&action=recordPayment"),
         };
         match bucket {
             Bucket::Overdue => {

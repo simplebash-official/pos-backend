@@ -16,6 +16,7 @@ use crate::domain::settings::{DocumentDesignChoice, DocumentDesignStatus};
 use crate::modules::billing::service;
 use crate::modules::billing::service::sale;
 use crate::modules::documents;
+use crate::modules::settings;
 use crate::modules::warranties;
 use axum::Json;
 use axum::body::Body;
@@ -92,7 +93,7 @@ pub(super) async fn complete_sale(
     }
     let caller = user.approval_caller(&state.db).await?;
     let response = sale::complete_sale(&state.db, body, caller, device_id.0).await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         response,
         "Sale completed successfully",
@@ -128,7 +129,7 @@ pub(super) async fn create_credit_note(
         device_id.0,
     )
     .await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         response,
         "Credit note processed successfully",
@@ -215,6 +216,7 @@ pub(super) async fn get_credit_note_document(
         params.design,
         &credit_note.key,
         credit_note_print_variant(&credit_note),
+        documents::service::PrintData::Fixed,
         data,
     )
     .await?;
@@ -342,8 +344,16 @@ pub(super) async fn get_invoice_document(
     };
     // The dated list of payments, advances included.
     service::print_payload::add_payments(&state.db, &mut data, &invoice, &payments).await?;
+    if settings::service::get_shop_profile(&state.db)
+        .await?
+        .print_outstanding_bills
+    {
+        service::print_payload::add_outstanding_bills(&state.db, &mut data, &invoice).await?;
+    }
     // Each covered line carries its warranties' numbers and end dates.
-    let warranties = warranties::service::for_invoice_print(&state.db, &invoice.key).await?;
+    let warranties =
+        warranties::service::for_invoice_print(&state.db, &invoice.key, invoice.items.len())
+            .await?;
     service::print_payload::add_line_warranties(&mut data, &warranties)?;
 
     let pdf_bytes = documents::service::print(
@@ -355,6 +365,7 @@ pub(super) async fn get_invoice_document(
         params.design,
         &invoice.key,
         &legacy_cache_key,
+        documents::service::PrintData::Live,
         data,
     )
     .await?;
@@ -532,7 +543,7 @@ pub(super) async fn record_payment(
         recorded_by_name,
     )
     .await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         payment,
         "Payment recorded successfully",
@@ -595,9 +606,16 @@ pub(super) async fn void_credit_note(
     Path(id): Path<String>,
     Json(body): Json<VoidCreditNoteRequest>,
 ) -> AppResult<Json<ApiResponse<CreditNote>>> {
-    let credit_note =
-        service::credit_notes::void_credit_note(&state.db, &id, body, admin.0.user_id).await?;
-    state.reports_engine.invalidate_active();
+    let voided_by_name = admin.0.resolve_name(&state.db).await?;
+    let credit_note = service::credit_notes::void_credit_note(
+        &state.db,
+        &id,
+        body,
+        admin.0.user_id,
+        voided_by_name,
+    )
+    .await?;
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         credit_note,
         "Credit note voided successfully",
@@ -627,7 +645,7 @@ pub(super) async fn resolve_credit_note(
     let caller = user.approval_caller(&state.db).await?;
     let credit_note =
         service::credit_notes::resolve_credit_note(&state.db, &id, &caller, body).await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         credit_note,
         "Credit note resolved successfully",
@@ -656,7 +674,7 @@ pub(super) async fn void_invoice(
     let voided_by_name = admin.0.resolve_name(&state.db).await?;
     let (invoice, warnings) =
         sale::void_invoice(&state.db, &id, body, admin.0.user_id, voided_by_name).await?;
-    state.reports_engine.invalidate_active();
+    state.reports_engine.invalidate_all();
     let message = if warnings.is_empty() {
         "Invoice voided successfully".to_string()
     } else {

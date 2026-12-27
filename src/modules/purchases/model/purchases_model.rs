@@ -4,9 +4,9 @@ use crate::domain::purchase_receipts::{
 };
 use crate::domain::purchases::{ProductSummary, Purchase, SupplierSummary};
 use crate::domain::supplier_credits::{CreditReason, SupplierCredit};
-use crate::modules::purchases::charges;
 use mongodb::bson::DateTime as BsonDateTime;
 use mongodb::bson::oid::ObjectId;
+use pos_calc_core::receipt::charges;
 use serde::{Deserialize, Serialize};
 
 /// A single stock-intake record. References `suppliers`/inventory

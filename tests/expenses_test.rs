@@ -82,6 +82,8 @@ async fn scenario(app: &common::TestApp) {
         assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
     }
     let electricity = cat(CashMovementType::RentAndBills, "Electricity");
+    let power = common::save_vendor(&app.router, &manager, "CEB").await;
+    let water = common::save_vendor(&app.router, &manager, "Water Board").await;
     let (status, _) = send(
         app,
         "POST",
@@ -98,7 +100,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity, "payeeName": "CEB",
+            "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity, "payeeKey": power,
             "amountCents": 1_200_000, "paidFrom": "bank", "referenceNo": "BILL-77", "note": "October"
         })),
         &manager,
@@ -124,13 +126,7 @@ async fn scenario(app: &common::TestApp) {
             .len(),
         1
     );
-    assert!(
-        paid["payeeKey"]
-            .as_str()
-            .expect("the value is a string")
-            .starts_with("pye_other_"),
-        "the typed name is saved for next time"
-    );
+    assert_eq!(paid["payeeName"], "CEB");
 
     // A bill still to pay, already past its due date.
     let (status, body) = send(
@@ -138,7 +134,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": "2020-01-05", "itemDescription": "Test cost", "categoryKey": electricity, "payeeName": "Water Board",
+            "expenseDate": "2020-01-05", "itemDescription": "Test cost", "categoryKey": electricity, "payeeKey": water,
             "amountCents": 100_000, "paidFrom": "unpaid", "dueDate": "2020-01-20"
         })),
         &manager,
@@ -162,7 +158,7 @@ async fn scenario(app: &common::TestApp) {
 
     // What can and cannot be entered.
     let bad = |extra: Value| {
-        let mut base = json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity, "amountCents": 100, "paidFrom": "bank" });
+        let mut base = json!({ "expenseDate": today(), "itemDescription": "Test cost", "categoryKey": electricity, "payeeKey": water, "amountCents": 100, "paidFrom": "bank" });
         base.as_object_mut()
             .expect("the value is an object")
             .extend(extra.as_object().expect("the value is an object").clone());
@@ -348,7 +344,7 @@ async fn scenario(app: &common::TestApp) {
         "POST",
         "/api/expenses",
         Some(json!({
-            "expenseDate": "2020-02-01", "itemDescription": "Test cost", "categoryKey": electricity, "payeeName": "Landlord Co",
+            "expenseDate": "2020-02-01", "itemDescription": "Test cost", "categoryKey": electricity, "payeeKey": power,
             "amountCents": 250_000, "paidFrom": "unpaid", "dueDate": "2020-02-10"
         })),
         &manager,

@@ -164,6 +164,7 @@ async fn test_seed_all_populates_database_and_allows_login() {
 #[tokio::test]
 async fn test_seeded_data_works_in_sale_transaction() {
     let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
 
     // Seed database
     seeds::seed_all(&app.db_handle, &app.config.seed_admin)
@@ -186,6 +187,7 @@ async fn test_seeded_data_works_in_sale_transaction() {
     let token = login_res["data"]["token"]
         .as_str()
         .expect("the value is a string");
+    common::open_shift_as(&app.router, token).await;
 
     // Fetch product
     let (_, prod_res) = send_request(

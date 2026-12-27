@@ -315,6 +315,28 @@ pub(crate) async fn keys_including_merged(db: &Db, key: &str) -> AppResult<Vec<S
     Ok(keys)
 }
 
+/// The cash drop that takes cash to the bank.
+const BANK_DEPOSIT: &str = "To bank deposit";
+
+/// The add-cash that brings cash back from the bank.
+const BANK_WITHDRAWAL: &str = "Bank withdrawal to drawer";
+
+/// The categories cash moves between the drawer and the bank under, merged ones included.
+#[derive(Debug)]
+pub(crate) struct BankTransferKeys {
+    pub deposit: Vec<String>,
+    pub withdrawal: Vec<String>,
+}
+
+pub(crate) async fn bank_transfer_keys(db: &Db) -> AppResult<BankTransferKeys> {
+    let deposit = category_key(CashMovementType::CashDrop, BANK_DEPOSIT);
+    let withdrawal = category_key(CashMovementType::AddCash, BANK_WITHDRAWAL);
+    Ok(BankTransferKeys {
+        deposit: keys_including_merged(db, &deposit).await?,
+        withdrawal: keys_including_merged(db, &withdrawal).await?,
+    })
+}
+
 /// Categories for the picker and the management screen, best first: pinned, then most
 /// used by this shop, then the shop's own order. Merged-away categories never appear.
 pub async fn list_categories(
@@ -509,7 +531,9 @@ pub(crate) async fn resolve_categories(
         out.insert(
             key.clone(),
             ResolvedCategory {
+                key: current.key.clone(),
                 name: current.name.clone(),
+                movement_type: current.movement_type,
                 report_group: current.report_group,
             },
         );
@@ -517,10 +541,12 @@ pub(crate) async fn resolve_categories(
     Ok(out)
 }
 
-/// What a category key stands for today: its live name and report group, following merges.
+/// What a category key stands for today, following merges.
 #[derive(Debug)]
 pub(crate) struct ResolvedCategory {
+    pub key: String,
     pub name: String,
+    pub movement_type: CashMovementType,
     pub report_group: ReportGroup,
 }
 

@@ -1,12 +1,11 @@
 use crate::app::AppState;
 use crate::clients::db::Db;
-use crate::core::error::{AppError, AppResult};
+use crate::core::error::AppResult;
 use crate::domain::job_receipts::{
     JobReceipt, JobReceiptKey, JobReceiptKind, JobReceiptPaper, JobReceiptSource,
 };
 use crate::domain::settings::DocumentDesignChoice;
 use crate::modules::{advances, billing, documents, print_jobs, repairs, settings};
-use sha2::{Digest, Sha256};
 
 /// The document kind a job receipt is printed as.
 const KIND: &str = "job-receipt";
@@ -54,14 +53,7 @@ pub(crate) async fn print(
         advances::service::advances_of_customer(&state.db, &receipt.customer.key).await?;
     let data =
         billing::service::print_payload::build_job_receipt_data(receipt, &shop, paper, &advances)?;
-    let serialized = serde_json::to_vec(&data)
-        .map_err(|err| AppError::internal(format!("job receipt payload is not JSON: {err}")))?;
-    let digest: String = Sha256::digest(&serialized)
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let cache_key = format!("{KIND}-{}-{digest}", paper.as_str());
+    let cache_key = format!("{KIND}-{}", paper.as_str());
     documents::service::print(
         &state.db,
         &state.document_server,
@@ -71,6 +63,7 @@ pub(crate) async fn print(
         DocumentDesignChoice::Current,
         &receipt.customer.key,
         &cache_key,
+        documents::service::PrintData::Live,
         data,
     )
     .await

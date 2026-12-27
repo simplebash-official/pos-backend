@@ -12,5 +12,3 @@ pub use domain_customers::CustomerListResponse;
 pub use domain_customers::CustomerStats;
 pub use domain_customers::CustomerTagsResponse;
 pub use domain_customers::DeleteCustomersRequest;
-pub use domain_customers::DeleteCustomersResponse;
-pub use domain_customers::UpdateCustomerRequest;

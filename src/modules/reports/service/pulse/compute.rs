@@ -3,7 +3,7 @@ use super::service_pulse::PulseInput;
 use super::service_pulse::percent;
 
 use crate::core::utils::shop_day;
-use crate::domain::billing::Invoice;
+use crate::domain::billing::{Invoice, InvoiceStatus};
 use crate::domain::employees::{EmployeeRole, EmployeeStatus};
 use crate::domain::inventory::Product;
 use crate::domain::print_jobs::PrintJob;
@@ -13,6 +13,7 @@ use crate::domain::reports::{
     DashboardPulse, PulseActivity, PulseFastMover, PulseLowStock, PulseQuotation,
     PulseQuotationItem, PulseReadyRepair, PulseStage, PulseTechnician,
 };
+use crate::modules::reports::service::best_sellers::best_sellers;
 
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -143,7 +144,7 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
     let print_delivered_today = input
         .print_jobs
         .iter()
-        .filter(|p| p.status == "delivered" && today(p.created_at))
+        .filter(|p| p.delivered_at.is_some_and(today))
         .count() as i64;
 
     let technicians = input
@@ -157,25 +158,24 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
                 )
         })
         .map(|tech| {
-            let mine = |r: &&Repair| {
-                r.assigned_employee_id.as_deref() == Some(tech.id.as_str())
-                    || r.assigned_employee_name.as_deref() == Some(tech.name.as_str())
-            };
-            let active: Vec<&Repair> = input
+            let is_theirs = |assigned: &Option<String>| assigned.as_ref() == Some(&tech.id);
+            let repairs = input
                 .repairs
                 .iter()
-                .filter(|r| is_active(&r.status))
-                .filter(mine)
-                .collect();
-            let completed_today = input
-                .repairs
+                .filter(|r| is_theirs(&r.assigned_employee_id));
+            let print_jobs = input
+                .print_jobs
                 .iter()
-                .filter(|r| {
-                    matches!(r.status.as_str(), "ready" | "delivered") && today(r.created_at)
-                })
-                .filter(mine)
+                .filter(|p| is_theirs(&p.assigned_employee_id));
+            let active: Vec<&Repair> = repairs.clone().filter(|r| is_active(&r.status)).collect();
+            let active_prints = print_jobs.clone().filter(|p| is_active(&p.status)).count();
+            let completed_today = repairs
+                .map(|r| r.delivered_at)
+                .chain(print_jobs.map(|p| p.delivered_at))
+                .flatten()
+                .filter(|at| today(*at))
                 .count() as i64;
-            let active_jobs = active.len() as i64;
+            let active_jobs = (active.len() + active_prints) as i64;
             PulseTechnician {
                 employee_key: tech.key.clone(),
                 name: tech.name.clone(),
@@ -199,47 +199,30 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
 
     let products: HashMap<&str, &Product> =
         input.products.iter().map(|p| (p.key.as_str(), p)).collect();
-    let mut sold: Vec<(String, PulseFastMover)> = Vec::new();
-    for invoice in input
+    // Bills come newest first.
+    let sold_today = input
         .today_invoices
         .iter()
-        .filter(|i| i.status.as_str() != "voided")
-    {
-        for item in invoice
-            .items
-            .iter()
-            .filter(|i| i.source_type.is_empty() || i.source_type == "retail")
-        {
-            let key = item
-                .product_key
-                .clone()
-                .unwrap_or_else(|| item.name.clone());
-            if let Some((_, mover)) = sold.iter_mut().find(|(k, _)| *k == key) {
-                mover.sold_today_units += item.quantity;
-                continue;
+        .rev()
+        .filter(|invoice| invoice.status != InvoiceStatus::Voided)
+        .flat_map(|invoice| &invoice.items)
+        .filter(|item| item.source_type == "retail");
+    let fast_movers = best_sellers(sold_today)
+        .into_iter()
+        .take(FAST_MOVERS_SHOWN)
+        .map(|sold| {
+            let product = sold.product_key.as_deref().and_then(|k| products.get(k));
+            PulseFastMover {
+                name: product.map_or(sold.name, |p| p.name.clone()),
+                sold_today_units: sold.units,
+                selling_price_cents: sold.unit_price_cents,
+                category: product.map(|p| p.category.clone()),
+                remaining_stock: product.filter(|p| !p.is_service).map(|p| p.stock_quantity),
+                min_threshold: product.and_then(|p| p.min_stock_threshold),
+                product_key: sold.product_key,
             }
-            let product = item.product_key.as_deref().and_then(|k| products.get(k));
-            sold.push((
-                key,
-                PulseFastMover {
-                    product_key: item.product_key.clone(),
-                    name: product.map_or_else(|| item.name.clone(), |p| p.name.clone()),
-                    sold_today_units: item.quantity,
-                    selling_price_cents: item.unit_price_cents,
-                    category: product.map(|p| p.category.clone()),
-                    remaining_stock: product.filter(|p| !p.is_service).map(|p| p.stock_quantity),
-                    min_threshold: product.and_then(|p| p.min_stock_threshold),
-                },
-            ));
-        }
-    }
-    let mut fast_movers: Vec<PulseFastMover> = sold.into_iter().map(|(_, m)| m).collect();
-    fast_movers.sort_by(|a, b| {
-        b.sold_today_units
-            .cmp(&a.sold_today_units)
-            .then(a.name.cmp(&b.name))
-    });
-    fast_movers.truncate(FAST_MOVERS_SHOWN);
+        })
+        .collect();
 
     let low_stock = input
         .products

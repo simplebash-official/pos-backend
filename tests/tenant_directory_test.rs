@@ -418,7 +418,6 @@ async fn deny_scope_refuses_initialization_and_writes_zero_deny_docs() {
         "products",
         "customers",
         "suppliers",
-        "api_keys",
     ] {
         let deny_count = raw
             .collection::<Document>(collection)

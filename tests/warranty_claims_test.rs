@@ -87,7 +87,7 @@ fn items(body: &Value) -> Vec<Value> {
         .clone()
 }
 
-/// A user of `role` with `pin`, and a token for them.
+/// A user of `role` with `pin` and an open shift, and a token for them.
 async fn user_with_pin(
     app: &common::TestApp,
     admin: &str,
@@ -119,6 +119,7 @@ async fn user_with_pin(
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    common::open_shift_as(&app.router, &token).await;
     token
 }
 
@@ -236,27 +237,42 @@ async fn test_warranty_conditions_lifecycle(
     staff: &str,
     warranty_key: &str,
 ) {
-    // 1. Initial list returns default fallback conditions when database is empty
-    let (status, body) = send(app, "GET", "/api/warranty-claims/conditions", None, staff).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let conditions = body["data"]["conditions"]
-        .as_array()
-        .expect("conditions array");
-    assert_eq!(conditions.len(), 4);
-    assert_eq!(conditions[0]["name"], "Physical damage / cracks");
+    let names = async || -> Vec<String> {
+        let (status, body) = send(app, "GET", "/api/warranty-claims/conditions", None, staff).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let listed = body["data"]["conditions"].as_array().expect("a list");
+        listed.iter().map(|c| text(&c["name"])).collect()
+    };
+    let add = async |name: &str| {
+        let uri = "/api/warranty-claims/conditions";
+        send(app, "POST", uri, Some(json!({ "name": name })), staff).await
+    };
+    let built_in = [
+        "Physical damage / cracks",
+        "Liquid damage",
+        "Seal broken",
+        "Opened or tampered with",
+    ];
 
-    // 2. Add custom condition
-    let (status, body) = send(
-        app,
-        "POST",
-        "/api/warranty-claims/conditions",
-        Some(json!({ "name": "Lens scratched" })),
-        staff,
-    )
-    .await;
+    // 1. Every shop starts with the built-in conditions
+    assert_eq!(names().await, built_in);
+
+    // 2. Add a custom condition: the built-in ones stay
+    let (status, body) = add("Lens scratched").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["name"], "Lens scratched");
     let lens_key = text(&body["data"]["key"]);
+    let mut expected = built_in.to_vec();
+    expected.push("Lens scratched");
+    assert_eq!(names().await, expected);
+
+    // A name is measured in letters, not in bytes.
+    let (status, body) = add(&"ක".repeat(100)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let long_key = text(&body["data"]["key"]);
+    let (status, body) = add(&"a".repeat(101)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let sinhala = "ග".repeat(40);
 
     // 3. Open a claim with custom conditions
     let (status, body) = send(
@@ -266,7 +282,7 @@ async fn test_warranty_conditions_lifecycle(
         Some(json!({
             "warrantyKey": warranty_key,
             "issueDescription": "Lens blurry",
-            "conditions": ["Lens scratched", "Loose USB port"],
+            "conditions": ["Lens scratched", "Loose USB port", sinhala],
         })),
         staff,
     )
@@ -276,7 +292,7 @@ async fn test_warranty_conditions_lifecycle(
     let claim_conditions = body["data"]["conditions"]
         .as_array()
         .expect("conditions array");
-    assert_eq!(claim_conditions.len(), 2);
+    assert_eq!(claim_conditions.len(), 3);
     assert_eq!(claim_conditions[0], "Lens scratched");
     assert_eq!(claim_conditions[1], "Loose USB port");
 
@@ -284,41 +300,32 @@ async fn test_warranty_conditions_lifecycle(
     inspect_and_decide(app, staff, &claim_key, "reject").await;
     ok_step(app, staff, &claim_key, "return", Value::Null).await;
 
-    // 4. Verify shop conditions now include "Loose USB port" because it auto-upserted
-    let (status, body) = send(app, "GET", "/api/warranty-claims/conditions", None, staff).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let updated_conditions = body["data"]["conditions"]
-        .as_array()
-        .expect("conditions array");
-    assert!(
-        updated_conditions
-            .iter()
-            .any(|c| c["name"] == "Lens scratched")
-    );
-    assert!(
-        updated_conditions
-            .iter()
-            .any(|c| c["name"] == "Loose USB port")
-    );
+    // 4. The conditions typed on the claim are now on the shop's list
+    let listed = names().await;
+    assert!(listed.contains(&"Loose USB port".to_string()), "{listed:?}");
+    assert!(listed.contains(&sinhala), "{listed:?}");
 
-    // 5. Delete / deactivate a condition
-    let (status, body) = send(
-        app,
-        "DELETE",
-        &format!("/api/warranty-claims/conditions/{lens_key}"),
-        None,
-        staff,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-
-    // 6. Verify deactivated condition is no longer in active list
-    let (status, body) = send(app, "GET", "/api/warranty-claims/conditions", None, staff).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let after_delete = body["data"]["conditions"]
+    // 5. Any condition can be removed, a built-in one too, and added again
+    let (_, body) = send(app, "GET", "/api/warranty-claims/conditions", None, staff).await;
+    let all: Vec<String> = body["data"]["conditions"]
         .as_array()
-        .expect("conditions array");
-    assert!(!after_delete.iter().any(|c| c["key"] == lens_key));
+        .expect("a list")
+        .iter()
+        .map(|c| text(&c["key"]))
+        .collect();
+    assert!(all.contains(&lens_key) && all.contains(&long_key));
+    for key in all {
+        let uri = format!("/api/warranty-claims/conditions/{key}");
+        let (status, body) = send(app, "DELETE", &uri, None, staff).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    assert!(names().await.is_empty());
+    let uri = "/api/warranty-claims/conditions/wcon_unknown";
+    let (status, body) = send(app, "DELETE", uri, None, staff).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = add("Seal broken").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(names().await, ["Seal broken"]);
 }
 
 /// Moves a warranty's end date to yesterday, straight in the store.
@@ -349,10 +356,12 @@ async fn run_out(app: &common::TestApp, key: &str) {
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     simplebash_pos_backend::seeds::admin::seed_admin(&app.db_handle, &app.config.seed_admin)
         .await
         .expect("the admin is seeded");
     let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
     user_with_pin(app, &admin, "mgr", (Role::Manager, "manager"), MANAGER_PIN).await;
     let staff = user_with_pin(app, &admin, "kamal", (Role::Staff, "staff"), STAFF_PIN).await;
 
@@ -1327,10 +1336,12 @@ async fn process(app: &common::TestApp, token: &str, body: Value) -> (StatusCode
 /// One request opens, inspects and decides a claim and carries out the decision's outcome.
 /// Everything that can be refused is refused before anything is written.
 async fn process_claim_scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     simplebash_pos_backend::seeds::admin::seed_admin(&app.db_handle, &app.config.seed_admin)
         .await
         .expect("the admin is seeded");
     let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
     user_with_pin(app, &admin, "mgr", (Role::Manager, "manager"), MANAGER_PIN).await;
     let staff = user_with_pin(app, &admin, "kamal", (Role::Staff, "staff"), STAFF_PIN).await;
 
@@ -1789,6 +1800,406 @@ async fn process_claim_scenario(app: &common::TestApp) {
     let units = serial_list(app, &admin, &phone).await;
     assert_eq!(unit(&units, &serials[4])["status"], "in_stock");
     assert_eq!(unit(&units, &serials[0])["status"], "returned_faulty");
+}
+
+/// A rejected claim on a fresh sale of one unit, ready to become a paid job.
+async fn rejected_claim(app: &common::TestApp, admin: &str) -> String {
+    let category =
+        json!({ "name": "Cables", "icon": "Box", "color": "blue", "subcategories": ["USB"] });
+    let uri = "/api/inventory/categories";
+    let (status, category) = send(app, "POST", uri, Some(category), admin).await;
+    assert_eq!(status, StatusCode::CREATED, "{category}");
+    let cable = json!({
+        "name": "Cable", "minStockThreshold": 1,
+        "categoryKey": category["data"]["key"],
+        "subcategoryKey": category["data"]["subcategories"][0]["key"],
+        "warranty": { "coverage": { "kind": "limited", "value": 6, "unit": "months" },
+                      "warrantyType": "shop" },
+        "openingStock": { "quantity": 5, "unitCostCents": 500, "sellingPriceCents": 1_500 },
+    });
+    let key = product(app, admin, cable).await;
+    let bill = sale(
+        json!([{ "productKey": key, "sellingPriceCents": 1_500, "quantity": 1,
+                             "discountCents": 0, "sourceType": "retail" }]),
+    );
+    let (status, sold) = send(app, "POST", "/api/billing/sales", Some(bill), admin).await;
+    assert_eq!(status, StatusCode::OK, "{sold}");
+    let invoice = text(&sold["data"]["invoice"]["key"]);
+    let warranty = text(&warranties_of(app, admin, &invoice).await[0]["key"]);
+    let claim = text(&open(app, admin, &warranty).await["key"]);
+    let inspected = json!({ "inspectionNotes": "Bent plug" });
+    ok_step(app, admin, &claim, "inspect", inspected).await;
+    ok_step(
+        app,
+        admin,
+        &claim,
+        "decide",
+        json!({ "decision": "reject" }),
+    )
+    .await;
+    claim
+}
+
+/// Claims on warranties cancelled while the item was with the shop give no new unit and can still
+/// be closed.
+async fn cancelled_warranty_scenario(app: &common::TestApp) {
+    let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
+    let category =
+        json!({ "name": "Chargers", "icon": "Box", "color": "blue", "subcategories": ["Wall"] });
+    let uri = "/api/inventory/categories";
+    let (status, category) = send(app, "POST", uri, Some(category), &admin).await;
+    assert_eq!(status, StatusCode::CREATED, "{category}");
+    let charger = json!({
+        "name": "Charger", "minStockThreshold": 1,
+        "categoryKey": category["data"]["key"],
+        "subcategoryKey": category["data"]["subcategories"][0]["key"],
+        "warranty": { "coverage": { "kind": "limited", "value": 6, "unit": "months" },
+                      "warrantyType": "shop" },
+        "openingStock": { "quantity": 10, "unitCostCents": 500, "sellingPriceCents": 1_500 },
+    });
+    let charger = product(app, &admin, charger).await;
+    // Sells one and claims it as far as `decision`; the invoice, warranty and claim.
+    let claimed = async |decision: Option<&str>| {
+        let bill = sale(
+            json!([{ "productKey": charger, "sellingPriceCents": 1_500, "quantity": 1,
+                                 "discountCents": 0, "sourceType": "retail" }]),
+        );
+        let (status, sold) = send(app, "POST", "/api/billing/sales", Some(bill), &admin).await;
+        assert_eq!(status, StatusCode::OK, "{sold}");
+        let invoice = text(&sold["data"]["invoice"]["key"]);
+        let warranty = text(&warranties_of(app, &admin, &invoice).await[0]["key"]);
+        let claim = text(&open(app, &admin, &warranty).await["key"]);
+        let found = json!({ "inspectionNotes": "Burnt" });
+        ok_step(app, &admin, &claim, "inspect", found).await;
+        if let Some(decision) = decision {
+            let body = json!({ "decision": decision });
+            ok_step(app, &admin, &claim, "decide", body).await;
+        }
+        (invoice, warranty, claim)
+    };
+    let void_bill = async |invoice: &str| {
+        let uri = format!("/api/billing/invoices/{invoice}/void");
+        let body = json!({ "reason": "Customer changed their mind" });
+        let (status, body) = send(app, "POST", &uri, Some(body), &admin).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    };
+    let refused = async |claim: &str, path: &str, body: Value, code: &str| {
+        let (status, answer) = claim_step(app, &admin, claim, path, Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert_eq!(answer["code"], code, "{answer}");
+    };
+    let new_unit = json!({ "replacement": { "sellingPriceCents": 1_500 } });
+    let reject = json!({ "decision": "reject" });
+
+    // The bill is voided after a replacement was decided.
+    let (invoice, warranty, claim) = claimed(Some("replace")).await;
+    refused(&claim, "decide", reject.clone(), "CLAIM_STEP_NOT_ALLOWED").await;
+    void_bill(&invoice).await;
+    refused(&claim, "resolve", new_unit.clone(), "WARRANTY_NOT_ACTIVE").await;
+    assert_eq!(batch_units(app, &admin, &charger).await, [10]);
+    assert_eq!(warranties_of(app, &admin, &invoice).await.len(), 1);
+    let closed = ok_step(app, &admin, &claim, "decide", reject.clone()).await;
+    assert_eq!(closed["status"], "resolved", "{closed}");
+    assert_eq!(closed["decision"], "reject", "{closed}");
+    let given_back = ok_step(app, &admin, &claim, "return", Value::Null).await;
+    assert_eq!(given_back["status"], "returned", "{given_back}");
+    let cancelled = detail(app, &admin, &warranty).await;
+    assert_eq!(cancelled["warranty"]["state"], "void", "{cancelled}");
+    assert_eq!(cancelled["warranty"]["claimedQuantity"], 0, "{cancelled}");
+    assert!(!cancelled["events"].to_string().contains("Back in force"));
+
+    // The warranty itself is cancelled by a manager.
+    let (_, warranty, claim) = claimed(Some("replace")).await;
+    let uri = format!("/api/warranties/{warranty}/void");
+    let body = json!({});
+    let (status, body) = send(app, "POST", &uri, Some(body), &admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    refused(&claim, "resolve", new_unit, "WARRANTY_NOT_ACTIVE").await;
+    assert_eq!(batch_units(app, &admin, &charger).await, [9]);
+
+    // Voided before the decision: only a rejection is left.
+    let (invoice, _, claim) = claimed(None).await;
+    void_bill(&invoice).await;
+    let replace = json!({ "decision": "replace" });
+    refused(&claim, "decide", replace, "WARRANTY_NOT_ACTIVE").await;
+    ok_step(app, &admin, &claim, "decide", reject.clone()).await;
+
+    // A decided repair is finished: the item still has to go back.
+    let (invoice, warranty, claim) = claimed(Some("repair")).await;
+    void_bill(&invoice).await;
+    refused(&claim, "decide", reject, "CLAIM_STEP_NOT_ALLOWED").await;
+    ok_step(app, &admin, &claim, "resolve", json!({})).await;
+    let cancelled = detail(app, &admin, &warranty).await;
+    assert_eq!(cancelled["warranty"]["state"], "void", "{cancelled}");
+    assert!(!cancelled["events"].to_string().contains("Back in force"));
+}
+
+#[tokio::test]
+async fn claims_on_cancelled_warranties_on_sqlite() {
+    let app = common::spawn_app_sqlite().await;
+    cancelled_warranty_scenario(&app).await;
+}
+
+#[tokio::test]
+async fn claims_on_cancelled_warranties_on_mongo() {
+    let app = common::spawn_app_isolated().await;
+    cancelled_warranty_scenario(&app).await;
+    app.mongo().drop().await.ok();
+}
+
+/// The keys of the customer's repair jobs.
+async fn repair_keys(app: &common::TestApp, token: &str, customer: &str) -> Vec<String> {
+    let uri = format!("/api/repairs?customerKey={customer}");
+    let (status, body) = send(app, "GET", &uri, None, token).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]["repairs"]
+        .as_array()
+        .expect("the jobs are a list")
+        .iter()
+        .map(|job| text(&job["key"]))
+        .collect()
+}
+
+/// Two requests at once turn a rejected claim into one paid job.
+async fn paid_repair_race_scenario(app: &common::TestApp) {
+    let admin = token_for(app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
+    let claim = rejected_claim(app, &admin).await;
+    let customer = common::register_customer(app, "Nimal Perera", "0771234567").await;
+    let convert = || {
+        let body = json!({ "customerKey": customer });
+        claim_step(app, &admin, &claim, "paid-repair", Some(body))
+    };
+    let answers: [(StatusCode, Value); 2] = tokio::join!(convert(), convert()).into();
+    let (opened, refused): (Vec<_>, Vec<_>) = answers
+        .into_iter()
+        .partition(|(status, _)| status.is_success());
+    assert_eq!((opened.len(), refused.len()), (1, 1), "{refused:?}");
+    assert_eq!(refused[0].0, StatusCode::CONFLICT, "{refused:?}");
+    let paid = text(&opened[0].1["data"]["paidRepairKey"]);
+    assert_eq!(repair_keys(app, &admin, &customer).await, [paid]);
+}
+
+#[tokio::test]
+async fn paid_repair_race_on_sqlite() {
+    let app = common::spawn_app_sqlite().await;
+    paid_repair_race_scenario(&app).await;
+}
+
+#[tokio::test]
+async fn paid_repair_race_on_mongo() {
+    let app = common::spawn_app_isolated().await;
+    paid_repair_race_scenario(&app).await;
+    app.mongo().drop().await.ok();
+}
+
+#[tokio::test]
+async fn a_job_is_not_left_behind_when_its_claim_cannot_be_saved() {
+    let app = common::spawn_app_sqlite().await;
+    let simplebash_pos_backend::clients::db::Db::Sqlite(pool) = &app.db_handle else {
+        panic!("the test runs on SQLite");
+    };
+    let admin = token_for(&app, "admin", Role::Admin, "Owner Olivia");
+    common::open_shift_as(&app.router, &admin).await;
+    let claim = rejected_claim(&app, &admin).await;
+    let customer = common::register_customer(&app, "Nimal Perera", "0771234567").await;
+    sqlx::query(
+        "CREATE TRIGGER stop_claim BEFORE UPDATE ON warranty_claims \
+         WHEN NEW.paid_repair_key IS NOT NULL BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+    )
+    .execute(pool)
+    .await
+    .expect("the trigger is made");
+    let body = json!({ "customerKey": customer });
+    let (status, answer) =
+        claim_step(&app, &admin, &claim, "paid-repair", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{answer}");
+    assert!(repair_keys(&app, &admin, &customer).await.is_empty());
+
+    sqlx::query("DROP TRIGGER stop_claim")
+        .execute(pool)
+        .await
+        .expect("the trigger is dropped");
+    let paid = ok_step(&app, &admin, &claim, "paid-repair", body).await;
+    let paid = text(&paid["paidRepairKey"]);
+    assert_eq!(repair_keys(&app, &admin, &customer).await, [paid]);
+}
+
+/// The units left in each batch of a product, oldest batch first.
+async fn batch_units(app: &common::TestApp, token: &str, product_key: &str) -> Vec<i64> {
+    let (status, body) = send(
+        app,
+        "GET",
+        &format!("/api/inventory/products/{product_key}/batches"),
+        None,
+        token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Listed newest first.
+    items(&body)
+        .iter()
+        .rev()
+        .map(|batch| batch["remainingQuantity"].as_i64().expect("a number"))
+        .collect()
+}
+
+/// A claim on several units replaces all of them, and voiding the bill takes each faulty one out
+/// of the batch it was sold from.
+async fn several_units_scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
+    let admin = common::mint_token(
+        &app.config,
+        Some(Role::Admin),
+        roles::default_permissions(Role::Admin),
+    );
+    let staff = user_with_pin(app, &admin, "kamal", (Role::Staff, "staff"), STAFF_PIN).await;
+    user_with_pin(app, &admin, "mgr", (Role::Manager, "manager"), MANAGER_PIN).await;
+    let category =
+        json!({ "name": "Cables", "icon": "Box", "color": "blue", "subcategories": ["USB"] });
+    let (status, category) = send(
+        app,
+        "POST",
+        "/api/inventory/categories",
+        Some(category),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{category}");
+    let cable = |name: &str, units: i64| {
+        json!({
+            "name": name, "minStockThreshold": 1,
+            "categoryKey": category["data"]["key"],
+            "subcategoryKey": category["data"]["subcategories"][0]["key"],
+            "warranty": { "coverage": { "kind": "limited", "value": 6, "unit": "months" },
+                          "warrantyType": "shop" },
+            "openingStock": { "quantity": units, "unitCostCents": 500, "sellingPriceCents": 1_500 },
+        })
+    };
+    let bill = |key: &str, quantity: i64| {
+        sale(
+            json!([{ "productKey": key, "sellingPriceCents": 1_500, "quantity": quantity,
+                      "discountCents": 0, "sourceType": "retail" }]),
+        )
+    };
+    let (status, created) = send(
+        app,
+        "POST",
+        "/api/inventory/products",
+        Some(cable("Cable", 2)),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let key = text(&created["data"]["key"]);
+    let id = text(&created["data"]["id"]);
+    let (status, body) = send(
+        app,
+        "PATCH",
+        &format!("/api/inventory/products/{id}/stock"),
+        Some(json!({ "delta": 8, "reason": "New delivery",
+                     "unitCostCents": 500, "sellingPriceCents": 1_500 })),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(batch_units(app, &admin, &key).await, [2, 8]);
+
+    let (status, sold) = send(
+        app,
+        "POST",
+        "/api/billing/sales",
+        Some(bill(&key, 4)),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sold}");
+    let invoice = text(&sold["data"]["invoice"]["key"]);
+    assert_eq!(batch_units(app, &admin, &key).await, [0, 6]);
+    let warranty = text(&warranties_of(app, &staff, &invoice).await[0]["key"]);
+
+    for (units, left_on_old, stock) in [(3, 1, [0, 3]), (1, 0, [0, 2])] {
+        let (status, claim) = send(
+            app,
+            "POST",
+            "/api/warranty-claims",
+            Some(json!({ "warrantyKey": warranty, "quantity": units,
+                         "issueDescription": "Do not charge", "voidChecks": checks() })),
+            &staff,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{claim}");
+        let claim = text(&claim["data"]["key"]);
+        inspect_and_decide(app, &staff, &claim, "replace").await;
+        let new_unit = json!({ "replacement": { "sellingPriceCents": 1_500 } });
+        let resolved = ok_step(app, &staff, &claim, "resolve", new_unit).await;
+        assert_eq!(
+            batch_units(app, &admin, &key).await,
+            stock,
+            "{units} replaced"
+        );
+        let given = detail(app, &staff, &text(&resolved["replacementWarrantyKey"])).await;
+        assert_eq!(given["warranty"]["quantity"], units, "{given}");
+        let old = detail(app, &staff, &warranty).await;
+        assert_eq!(old["warranty"]["quantity"], left_on_old, "{old}");
+    }
+
+    let (status, voided) = send(
+        app,
+        "POST",
+        &format!("/api/billing/invoices/{invoice}/void"),
+        Some(json!({ "reason": "Customer changed their mind" })),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{voided}");
+    // Ten units, less the four faulty ones, each out of the batch it was sold from.
+    assert_eq!(batch_units(app, &admin, &key).await, [0, 6]);
+
+    // ---- A price with too few units is refused before the claim is opened. ----
+    let key = product(app, &admin, cable("Adapter", 5)).await;
+    let (status, sold) = send(
+        app,
+        "POST",
+        "/api/billing/sales",
+        Some(bill(&key, 4)),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sold}");
+    let invoice = text(&sold["data"]["invoice"]["key"]);
+    let warranty = text(&warranties_of(app, &staff, &invoice).await[0]["key"]);
+    let (status, body) = send(
+        app,
+        "POST",
+        "/api/warranty-claims/process",
+        Some(json!({
+            "warrantyKey": warranty, "quantity": 2, "issueDescription": "Do not charge",
+            "inspectionNotes": "Burnt", "voidChecks": checks(),
+            "approval": approval(MANAGER_PIN, "Covered fault"),
+            "outcome": { "decision": "replace", "replacement": { "sellingPriceCents": 1_500 } },
+        })),
+        &staff,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "INSUFFICIENT_STOCK");
+    assert_eq!(batch_units(app, &admin, &key).await, [1]);
+    assert!(claims_of(app, &staff, &warranty).await.is_empty());
+}
+
+#[tokio::test]
+async fn several_units_replaced_on_sqlite() {
+    let app = common::spawn_app_sqlite().await;
+    several_units_scenario(&app).await;
+}
+
+#[tokio::test]
+async fn several_units_replaced_on_mongo() {
+    let app = common::spawn_app_isolated().await;
+    several_units_scenario(&app).await;
+    app.mongo().drop().await.ok();
 }
 
 #[tokio::test]

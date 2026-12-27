@@ -206,6 +206,12 @@ pub(super) fn build_invoice_where_clause(filter: &Document) -> SqlFilter {
                 "0".to_string()
             });
         }
+        if let Ok(due) = doc.get_document("due_date")
+            && let Ok(before) = due.get_str("$lt")
+        {
+            conditions.push("due_date < ?".to_string());
+            bindings.push(before.to_string());
+        }
         if let Ok(created_at_doc) = doc.get_document("created_at") {
             if let Ok(gte) = created_at_doc.get_datetime("$gte") {
                 conditions.push("created_at >= ?".to_string());

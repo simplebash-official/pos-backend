@@ -3,19 +3,19 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::logging::domain::tracked;
-use crate::core::utils::shop_day;
+use crate::core::utils::{calculate_pagination, clean_text, parse_day};
+use crate::core::utils::{shop_day, shop_today};
 use crate::domain::cash_categories::{ReportGroup, normalize_name};
 use crate::domain::incomes::{
     CreateIncomeRequest, IncomeListQuery, IncomeListResponse, IncomeRow, IncomeSource, IncomeStats,
     ReceivedInto,
 };
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::modules::cash_categories::service::ResolvedCategory;
 use crate::modules::incomes::model::IncomeDocument;
 use crate::modules::incomes::repository;
 use crate::modules::sessions::model::CashMovementDocument;
 use crate::modules::{cash_categories, payees, sequences, sessions};
-use chrono::{Months, NaiveDate, Utc};
+use chrono::Months;
 use mongodb::bson::DateTime as BsonDateTime;
 
 pub(crate) async fn account_receipts_since(
@@ -96,18 +96,6 @@ pub(super) async fn all_rows(
     Ok(rows)
 }
 
-pub(super) fn clean(label: &str, value: Option<&str>, max: usize) -> AppResult<Option<String>> {
-    let Some(text) = value.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(None);
-    };
-    if text.chars().count() > max {
-        return Err(AppError::validation(format!(
-            "{label} can have up to {max} letters."
-        )));
-    }
-    Ok(Some(text.to_string()))
-}
-
 const TEXT_MAX: usize = 200;
 
 const ITEM_DESCRIPTION_MAX: usize = 100;
@@ -137,14 +125,14 @@ pub async fn create_income(
         parse_day("income date", &body.income_date)?;
         let category = cash_categories::service::category_for_income(db, &body.category_key).await?;
 
-        let item_description = clean(
+        let item_description = clean_text(
             "What it was received for",
             body.item_description.as_deref(),
             ITEM_DESCRIPTION_MAX,
         )?
         .ok_or_else(|| AppError::validation("Please type what the money was received for."))?;
 
-        let typed = clean("The name", body.payee_name.as_deref(), NAME_MAX)?;
+        let typed = clean_text("The name", body.payee_name.as_deref(), NAME_MAX)?;
         let (payee_key, payee_name) = match (&body.payee_key, typed) {
             (Some(key), _) => {
                 let resolved = payees::service::resolve_payee(db, key).await?;
@@ -157,18 +145,7 @@ pub async fn create_income(
             (None, None) => (None, None),
         };
 
-        let reservation = sequences::service::reserve_sequence(
-            db,
-            "income".to_string(),
-            ReserveSequenceRequest { block_size: Some(1), device_id },
-        )
-        .await?;
-        let income_number = format!(
-            "{}{:0width$}",
-            reservation.prefix,
-            reservation.start,
-            width = reservation.padding
-        );
+        let income_number = sequences::service::next_number(db, "income", device_id).await?;
 
         let now = BsonDateTime::now();
         let income = repository::insert_income(
@@ -184,8 +161,8 @@ pub async fn create_income(
                 amount_cents: body.amount_cents,
                 received_into: body.received_into,
                 item_description: Some(item_description),
-                reference_no: clean("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
-                note: clean("The note", body.note.as_deref(), TEXT_MAX)?,
+                reference_no: clean_text("The reference", body.reference_no.as_deref(), REFERENCE_MAX)?,
+                note: clean_text("The note", body.note.as_deref(), TEXT_MAX)?,
                 recorded_by_user_id,
                 recorded_by_name_snapshot: recorded_by_name,
                 version: 1,
@@ -201,7 +178,7 @@ pub async fn create_income(
 }
 
 /// One ledger income.
-pub async fn get_income(db: &Db, key: &str) -> AppResult<IncomeRow> {
+pub(crate) async fn get_income(db: &Db, key: &str) -> AppResult<IncomeRow> {
     let income = repository::find_income_by_key(db, key)
         .await?
         .ok_or_else(|| {
@@ -218,7 +195,7 @@ pub async fn get_income(db: &Db, key: &str) -> AppResult<IncomeRow> {
 /// Headline figures: this month's and last month's other income.
 pub async fn get_stats(db: &Db) -> AppResult<IncomeStats> {
     let rows = all_rows(db, None, None).await?;
-    let today = shop_day(Utc::now());
+    let today = shop_today();
     let month = today.format("%Y-%m").to_string();
     let last_month = (today - Months::new(1)).format("%Y-%m").to_string();
     let mut stats = IncomeStats {
@@ -285,8 +262,7 @@ pub async fn list_incomes(db: &Db, query: IncomeListQuery) -> AppResult<IncomeLi
         .map(normalize_name)
         .filter(|s| !s.is_empty());
 
-    let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(50).min(200);
+    let (page, limit, skip) = calculate_pagination(query.page, query.limit, 50, 200);
 
     let rows: Vec<IncomeRow> = all_rows(db, query.from.as_deref(), query.to.as_deref())
         .await?
@@ -321,19 +297,17 @@ pub async fn list_incomes(db: &Db, query: IncomeListQuery) -> AppResult<IncomeLi
         .collect();
 
     let total = rows.len() as u64;
-    let start = ((page - 1) * limit) as usize;
     Ok(IncomeListResponse {
-        incomes: rows.into_iter().skip(start).take(limit as usize).collect(),
+        incomes: rows
+            .into_iter()
+            .skip(skip as usize)
+            .take(limit as usize)
+            .collect(),
         total,
         page,
         limit,
         total_pages: total.div_ceil(limit),
     })
-}
-
-pub(super) fn parse_day(label: &str, value: &str) -> AppResult<NaiveDate> {
-    NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
-        .map_err(|_| AppError::validation(format!("Please pick a valid {label}.")))
 }
 
 /// What was received into the bank, a card or online on or after `since` (`YYYY-MM-DD`), as `(account, cents)`.

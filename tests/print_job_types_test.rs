@@ -7,7 +7,6 @@ mod common;
 use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{Request, StatusCode};
-use chrono::Utc;
 use serde_json::{Value, json};
 use simplebash_pos_backend::core::constants::roles;
 use simplebash_pos_backend::domain::users::Role;
@@ -32,6 +31,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -69,7 +69,7 @@ fn order(customer: &str, job_type: &str, employee: &str) -> Value {
         "assignment": { "assignedEmployeeId": employee, "splitType": "fixed", "splitValue": 100.0 },
         "jobType": job_type,
         "quantity": 20,
-        "promisedReadyAt": Utc::now().date_naive().to_string(),
+        "promisedReadyAt": simplebash_pos_backend::core::utils::shop_today().to_string(),
         "items": [{ "description": "Copies", "quantity": 20,
                     "source": { "type": "service", "unitPriceCents": 1000 },
                     "warranty": { "coverage": { "kind": "none" } } }],
@@ -89,6 +89,7 @@ async fn found(app: &common::TestApp, search: &str, token: &str) -> Vec<String> 
 }
 
 async fn scenario(app: &common::TestApp) {
+    common::open_shift(&app.router, &app.config).await;
     let admin = common::mint_token(
         &app.config,
         Some(Role::Admin),

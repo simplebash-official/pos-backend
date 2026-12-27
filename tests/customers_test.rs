@@ -406,21 +406,6 @@ async fn replace_and_update_customer_maintains_invariants() {
     assert_eq!(put_body["data"]["name"], "Replaced Customer");
     assert_eq!(put_body["data"]["primaryPhone"], "0772222222");
     assert_eq!(put_body["data"]["notes"], Value::Null); // Omitted notes are cleared in full PUT replacement
-
-    // PATCH partial update
-    let (status, patch_body) = send_authed(
-        &app.router,
-        "PATCH",
-        &format!("/api/customers/{id}"),
-        Some(json!({
-            "notes": "Added patch note"
-        })),
-        &token,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(patch_body["data"]["name"], "Replaced Customer"); // Retained
-    assert_eq!(patch_body["data"]["notes"], "Added patch note");
 }
 
 #[tokio::test]
@@ -566,7 +551,7 @@ async fn batch_delete_customers_succeeds() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(batch_body["success"], true);
     assert_eq!(batch_body["data"]["deletedCount"], 2);
-    assert_eq!(batch_body["message"], "2 Customers deleted successfully");
+    assert_eq!(batch_body["message"], "2 customers deleted, 1 kept");
 }
 
 #[tokio::test]

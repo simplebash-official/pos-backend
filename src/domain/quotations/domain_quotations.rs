@@ -179,6 +179,8 @@ pub struct SyncQuotation {
     pub quotation_number: String,
     pub status: String,
     pub has_out_of_stock_items: bool,
+    /// How many times a voided sale opened it again: with `status`, how far along it is.
+    pub reopened_count: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fulfilled_by_invoice_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

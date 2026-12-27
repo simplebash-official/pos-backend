@@ -96,7 +96,7 @@ pub(crate) async fn set_tenant_suspended(
     Ok(result.matched_count > 0)
 }
 
-/// Renames a tenant (identity is the source of truth for the shop name).
+/// Renames a tenant. The shop's own settings are the source of truth for the name.
 pub(crate) async fn update_tenant_name(db: &Db, key: &str, name: &str) -> AppResult<()> {
     directory(db)?
         .update_one(

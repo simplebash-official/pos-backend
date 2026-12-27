@@ -1,6 +1,7 @@
 use crate::clients::db::Db;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
 use crate::modules::warranties::model::{WarrantyDocument, WarrantyEventDocument};
 use futures_util::TryStreamExt;
@@ -132,16 +133,17 @@ async fn collect<T: serde::de::DeserializeOwned + Send + Sync + Unpin>(
 
 /// Stores a new warranty. Returns it with its id.
 pub(crate) async fn insert_warranty(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     mut warranty: WarrantyDocument,
 ) -> AppResult<WarrantyDocument> {
-    match db {
-        Db::Mongo(mongo) => {
-            let result = warranties(mongo).insert_one(&warranty).await?;
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(mongo, session) => {
+            let result = warranties(mongo).insert_one_in(&warranty, session).await?;
             warranty.id = result.inserted_id.as_object_id();
             Ok(warranty)
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id = warranty.id.map_or_else(generate_id_hex, |oid| oid.to_hex());
             let coverage = serde_json::to_string(&warranty.coverage)
                 .expect("a warranty coverage serializes to JSON");
@@ -185,7 +187,7 @@ pub(crate) async fn insert_warranty(
             .bind(bson_to_iso(&warranty.created_at))
             .bind(bson_to_iso(&warranty.updated_at))
             .bind(&warranty.updated_by_device)
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
             warranty.id = Some(
                 ObjectId::parse_str(&id).expect("generate_id_hex returns an ObjectId hex string"),
@@ -400,14 +402,17 @@ pub(crate) async fn list(
 }
 
 /// Appends one line to a warranty's activity log.
-pub(crate) async fn insert_event(db: &Db, mut event: WarrantyEventDocument) -> AppResult<()> {
-    match db {
-        Db::Mongo(mongo) => {
-            let result = events(mongo).insert_one(&event).await?;
-            event.id = result.inserted_id.as_object_id();
+pub(crate) async fn insert_event(
+    unit: impl Into<Unit<'_>>,
+    event: WarrantyEventDocument,
+) -> AppResult<()> {
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(mongo, session) => {
+            events(mongo).insert_one_in(&event, session).await?;
             Ok(())
         }
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let id = event.id.map_or_else(generate_id_hex, |oid| oid.to_hex());
             sqlx::query(&format!(
                 "INSERT INTO warranty_events ({EVENT_COLUMNS}) VALUES \
@@ -429,7 +434,7 @@ pub(crate) async fn insert_event(db: &Db, mut event: WarrantyEventDocument) -> A
             .bind(bson_to_iso(&event.created_at))
             .bind(bson_to_iso(&event.updated_at))
             .bind(&event.updated_by_device)
-            .execute(pool)
+            .execute(&mut *conn)
             .await?;
             Ok(())
         }

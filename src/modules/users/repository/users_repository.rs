@@ -326,21 +326,24 @@ fn retain_matching(users: &mut Vec<UserDocument>, clause: &Document) -> AppResul
     Ok(())
 }
 
-/// `set_doc` is built by the caller (`service::update_user`), which decides
-/// which fields actually change — this just applies it.
+/// `set_doc` is built by the caller, which decides which fields change. `updated_at` is stamped
+/// here for all of them: sync compares it, so a change without it never reaches a linked desktop.
 pub(crate) async fn update_user(
     db: &Db,
     id: ObjectId,
-    set_doc: Document,
+    mut set_doc: Document,
 ) -> AppResult<Option<UserDocument>> {
     match db {
-        Db::Mongo(db) => Ok(users(db)
-            .find_one_and_update(
-                doc! { "_id": id, "deleted_at": Bson::Null },
-                doc! { "$set": set_doc },
-            )
-            .return_document(ReturnDocument::After)
-            .await?),
+        Db::Mongo(db) => {
+            set_doc.insert("updated_at", BsonDateTime::now());
+            Ok(users(db)
+                .find_one_and_update(
+                    doc! { "_id": id, "deleted_at": Bson::Null },
+                    doc! { "$set": set_doc },
+                )
+                .return_document(ReturnDocument::After)
+                .await?)
+        }
         Db::Sqlite(pool) => {
             let id_hex = id.to_hex();
             let mut updates = Vec::new();

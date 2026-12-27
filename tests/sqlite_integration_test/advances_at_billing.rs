@@ -107,6 +107,7 @@ fn applied(advance_key: &str, cents: i64) -> Value {
 #[tokio::test]
 async fn advances_pay_part_or_all_of_a_bill_and_every_refusal_writes_nothing() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let product_key = product(&ctx, &token).await;
     let payer = customer(&ctx, &token, "Payer", "0771111111").await;
@@ -247,6 +248,7 @@ async fn advances_pay_part_or_all_of_a_bill_and_every_refusal_writes_nothing() {
 #[tokio::test]
 async fn a_return_pays_the_advance_part_back_the_way_the_advance_came_in() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
     let product_key = product(&ctx, &token).await;
     let payer = customer(&ctx, &token, "Payer", "0771111111").await;

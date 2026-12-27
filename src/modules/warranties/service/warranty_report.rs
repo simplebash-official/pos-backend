@@ -4,7 +4,7 @@
 
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::shop_day;
+use crate::core::utils::{shop_day, shop_today};
 use crate::domain::job_reports::{JobTechnician, PrintJobFacts, ReworkCost};
 use crate::domain::warranties::{
     ClaimRateRow, ReworkMonth, SupplierClaimRow, SupplierOutcome, WarrantyReport,
@@ -286,7 +286,7 @@ pub(crate) async fn report(
     start: DateTime<Utc>,
     end: DateTime<Utc>,
 ) -> AppResult<WarrantyReport> {
-    let today = shop_day(Utc::now());
+    let today = shop_today();
     let issued: Vec<WarrantyDocument> = repository::issued_between(db, start, end)
         .await?
         .into_iter()

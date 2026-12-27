@@ -1,15 +1,15 @@
 use super::apply_records_in_tx::apply_records_in_tx;
 use crate::clients::db::Db;
 use crate::core::config::Config;
-use crate::core::constants::app_version::APP_VERSION;
 use crate::core::error::AppResult;
 use crate::domain::sync_v2::{
-    ApplyMode, ApplyOrigin, ApplyOutcome, ApplyRequest, ApplyResponse, ChangeRecord, DerivedScope,
+    ApplyMode, ApplyOrigin, ApplyRequest, ApplyResponse, ChangeRecord, DerivedScope,
 };
 use crate::modules::sync::derived_sqlite;
 use crate::modules::sync::resources::{Phase, SYNC_RESOURCES};
 use crate::modules::sync::state::pool_of;
-use sqlx::{SqliteConnection, SqlitePool};
+use crate::modules::system;
+use sqlx::SqliteConnection;
 
 /// Empties every synced table (first page of a bootstrap).
 async fn wipe_synced_tables(conn: &mut SqliteConnection) -> AppResult<()> {
@@ -64,34 +64,20 @@ async fn adopt_cloud_setup(
     }
     let now = chrono::Utc::now().to_rfc3339();
     // The snapshot replaced whatever demo rows were here; the flag follows the cloud's.
-    let sample = i64::from(cloud_sample_data_loaded.unwrap_or(false));
+    let sample_data_loaded = cloud_sample_data_loaded.unwrap_or(false);
     let updated = sqlx::query(
         "UPDATE system_installations \
          SET setup_completed = 1, sample_data_loaded = ?2, \
              setup_completed_at = COALESCE(setup_completed_at, ?1), updated_at = ?1",
     )
     .bind(&now)
-    .bind(sample)
+    .bind(i64::from(sample_data_loaded))
     .execute(&mut *tx)
     .await?
     .rows_affected();
     if updated == 0 {
         // No installation row yet (setup was never opened): create it, already complete.
-        sqlx::query(
-            "INSERT INTO system_installations \
-             (key, id, installation_id, app_version, platform, installed_at, setup_completed, \
-              setup_completed_at, sample_data_loaded, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?6, ?7, ?6, ?6)",
-        )
-        .bind(format!("inst_{}", nanoid::nanoid!(16)))
-        .bind(format!("inst_{}", nanoid::nanoid!(16)))
-        .bind(&config.installation_id)
-        .bind(APP_VERSION)
-        .bind(&config.platform)
-        .bind(&now)
-        .bind(sample)
-        .execute(&mut *tx)
-        .await?;
+        system::service::record_joined_installation(tx, config, sample_data_loaded).await?;
     }
     Ok(())
 }
@@ -165,34 +151,4 @@ pub async fn apply_batch(db: &Db, config: &Config, req: ApplyRequest) -> AppResu
         })
     })
     .await
-}
-
-/// SQLite arm of the per-module `apply_sync_documents` functions: applies the
-/// given records in their own transaction and reports what happened.
-pub async fn apply_records(
-    db: &Db,
-    pool: &SqlitePool,
-    changes: &[&ChangeRecord],
-    origin: ApplyOrigin,
-) -> AppResult<ApplyOutcome> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("UPDATE sync_state SET applying = 1 WHERE id = 1")
-        .execute(&mut *tx)
-        .await?;
-    let mut scope = DerivedScope::default();
-    let mut conflicts = Vec::new();
-    let counts =
-        apply_records_in_tx(db, &mut tx, changes, &origin, &mut scope, &mut conflicts).await?;
-    conflicts.extend(derived_sqlite::recompute(&mut tx, &scope).await?);
-    derived_sqlite::store_conflicts(&mut tx, &conflicts).await?;
-    sqlx::query("UPDATE sync_state SET applying = 0 WHERE id = 1")
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(ApplyOutcome {
-        applied: counts.applied,
-        duplicates: counts.duplicates,
-        conflicts,
-        touched: scope,
-    })
 }

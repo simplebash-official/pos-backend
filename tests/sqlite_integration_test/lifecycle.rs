@@ -52,6 +52,7 @@ pub(crate) async fn send_authed_raw(
 #[tokio::test]
 async fn test_sqlite_complete_pos_lifecycle() {
     let ctx = setup_sqlite_app().await;
+    crate::common::open_shift(&ctx.router, &ctx.config).await;
     let token = admin_token(&ctx.config);
 
     // 1. Health check
@@ -624,21 +625,6 @@ async fn test_sqlite_complete_pos_lifecycle() {
     assert_eq!(cn_cached_bytes, cn_bytes);
 
     // 11. Reports Engine Feeds
-    let (status, dashboard) = send_authed(
-        &ctx.router,
-        "GET",
-        "/api/reports/dashboard?preset=today",
-        None,
-        &token,
-    )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "dashboard report failed: {dashboard}"
-    );
-    assert!(dashboard["data"]["totalRevenueCents"].as_i64().is_some());
-
     let (status, feed) = send_authed(
         &ctx.router,
         "GET",
@@ -650,24 +636,6 @@ async fn test_sqlite_complete_pos_lifecycle() {
     assert_eq!(status, StatusCode::OK, "engine feed failed: {feed}");
     assert!(feed["data"]["overview"].is_object());
     assert!(feed["data"]["overview"]["summary"].is_object());
-
-    // 12. Sync Changes
-    let (status, sync_res) = send_authed(
-        &ctx.router,
-        "GET",
-        "/api/sync/changes?since=2020-01-01T00:00:00Z",
-        None,
-        &token,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "sync changes failed: {sync_res}");
-    let changes = sync_res["data"]["changes"]
-        .as_object()
-        .expect("the value is an object");
-    assert!(
-        !changes.is_empty(),
-        "Changelog should contain sync mutations"
-    );
 }
 
 #[tokio::test]

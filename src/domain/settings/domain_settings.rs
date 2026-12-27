@@ -148,6 +148,8 @@ pub struct ShopProfileResponse {
     pub allow_shared_user_sessions: bool,
     #[serde(rename = "allowStaffMultiDeviceSessions")]
     pub allow_staff_multi_device_sessions: bool,
+    /// Whether invoices and receipts list the customer's other unpaid bills.
+    pub print_outstanding_bills: bool,
 }
 
 /// How active register sessions and cash drawers are scoped within a shop.
@@ -288,4 +290,6 @@ pub struct UpdateShopProfileRequest {
     pub allow_shared_user_sessions: Option<bool>,
     #[serde(rename = "allowStaffMultiDeviceSessions")]
     pub allow_staff_multi_device_sessions: Option<bool>,
+    /// Whether invoices and receipts list the customer's other unpaid bills.
+    pub print_outstanding_bills: Option<bool>,
 }

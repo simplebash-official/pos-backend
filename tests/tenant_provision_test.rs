@@ -478,7 +478,7 @@ async fn multi_tenant_onboarding_and_sample_data_seeding() {
 }
 
 #[tokio::test]
-async fn replaying_with_a_new_name_refreshes_names_but_keeps_the_password() {
+async fn replaying_with_new_names_renames_the_owner_but_not_the_shop() {
     let app = common::spawn_app_multi_tenant_with_secret(Some(SECRET)).await;
     ensure_indexes(app.mongo(), TenantMode::Multi).await;
     let hash = argon2_hash(PASSWORD);
@@ -492,7 +492,15 @@ async fn replaying_with_a_new_name_refreshes_names_but_keeps_the_password() {
     .await;
     assert_eq!(first, StatusCode::OK);
 
-    // Identity renamed the owner and the shop, and (say) rotated its own hash.
+    let accounts = app.mongo().collection::<mongodb::bson::Document>("users");
+    let before = accounts
+        .find_one(doc! { "username": "admin" })
+        .await
+        .expect("the awaited step succeeds")
+        .expect("owner user stored");
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+
+    // Identity renamed the owner, still has the shop under another name, and rotated its own hash.
     let renamed = json!({
         "tenantId": TENANT_A,
         "shopCode": "ann-s-phones",
@@ -521,6 +529,11 @@ async fn replaying_with_a_new_name_refreshes_names_but_keeps_the_password() {
             .expect("the document has this string field"),
         "Ann Perera"
     );
+    assert!(
+        user.get_datetime("updated_at").expect("a time")
+            > before.get_datetime("updated_at").expect("a time"),
+        "without a newer time, linked devices keep the old name"
+    );
 
     let tenant = app
         .mongo()
@@ -533,7 +546,8 @@ async fn replaying_with_a_new_name_refreshes_names_but_keeps_the_password() {
         tenant
             .get_str("name")
             .expect("the document has this string field"),
-        "Ann Mobile"
+        "Ann's Phones",
+        "the shop names itself in its own settings"
     );
 
     // The local password is untouched by a replay.
@@ -545,6 +559,105 @@ async fn replaying_with_a_new_name_refreshes_names_but_keeps_the_password() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+
+    let _ = app.mongo().drop().await;
+}
+
+async fn internal_get(router: &Router, uri: &str) -> Value {
+    let request = Request::builder()
+        .uri(uri)
+        .header("x-provision-secret", SECRET)
+        .body(Body::empty())
+        .expect("the request is well formed");
+    let response = router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("the awaited step succeeds");
+    assert_eq!(response.status(), StatusCode::OK, "{uri}");
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("the awaited step succeeds");
+    serde_json::from_slice(&bytes).expect("the text is valid JSON")
+}
+
+/// The operator console sees a shop's accounts as the shop does: a removed cashier is neither
+/// listed nor counted, while what they did stays in the login history and the activity list.
+#[tokio::test]
+async fn the_console_does_not_show_a_removed_account() {
+    let app = common::spawn_app_multi_tenant_with_secret(Some(SECRET)).await;
+    ensure_indexes(app.mongo(), TenantMode::Multi).await;
+    let (status, _) = post(
+        &app.router,
+        "/api/internal/provision",
+        Some(SECRET),
+        shop(TENANT_A, "ann-s-phones", Some(&argon2_hash(PASSWORD))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let sign_in = |username: &str, password: &str| json!({ "username": username, "password": password, "shopCode": "ann-s-phones" });
+    let (_, login) = post(
+        &app.router,
+        "/api/auth/login",
+        None,
+        sign_in("admin", PASSWORD),
+    )
+    .await;
+    let token = login["data"]["token"].as_str().expect("signed in");
+
+    let (status, cashier) = post_with_token(
+        &app.router,
+        "/api/users",
+        Some(token),
+        json!({ "name": "Kasun", "username": "kasun", "password": PASSWORD, "role": "staff" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{cashier}");
+    let (status, _) = post(
+        &app.router,
+        "/api/auth/login",
+        None,
+        sign_in("kasun", PASSWORD),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let base = format!("/api/internal/tenants/{TENANT_A}");
+    let users = internal_get(&app.router, &format!("{base}/users")).await;
+    let users = users["data"].as_array().expect("a list");
+    assert_eq!(users.len(), 2);
+    assert_eq!(users[0]["username"], "admin", "oldest first");
+    assert!(users[1]["lastLoginAt"].is_string());
+    let usage = internal_get(&app.router, &format!("{base}/usage")).await;
+    assert_eq!(usage["data"]["users"], 2);
+
+    let id = cashier["data"]["id"].as_str().expect("an id");
+    let removal = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/users/{id}"))
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("the request is well formed");
+    let response = app
+        .router
+        .clone()
+        .oneshot(removal)
+        .await
+        .expect("the awaited step succeeds");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let users = internal_get(&app.router, &format!("{base}/users")).await;
+    assert_eq!(users["data"].as_array().expect("a list").len(), 1);
+    let usage = internal_get(&app.router, &format!("{base}/usage")).await;
+    assert_eq!(usage["data"]["users"], 1);
+
+    let key = cashier["data"]["key"].as_str().expect("a key");
+    let logins = internal_get(&app.router, &format!("{base}/logins?userKey={key}")).await;
+    assert_eq!(logins["data"]["total"], 1, "{logins}");
+    assert_eq!(logins["data"]["limit"], 25);
+    assert_eq!(logins["data"]["items"][0]["username"], "kasun");
+    let activities = internal_get(&app.router, &format!("{base}/activities?userKey={key}")).await;
+    assert_eq!(activities["data"]["total"], 0, "{activities}");
 
     let _ = app.mongo().drop().await;
 }

@@ -1,10 +1,16 @@
 use super::super::db::Db;
 use super::super::tenant_db::TenantDatabase;
-use crate::core::error::AppResult;
+use crate::core::error::{AppError, AppResult};
 use mongodb::ClientSession;
 use sqlx::pool::PoolConnection;
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::ops::{Deref, DerefMut};
+use std::time::Duration;
+
+/// How often `retry_conflicts` tries before it gives up, about 1.3 seconds in all.
+const TRANSACTION_ATTEMPTS: u32 = 8;
+
+const FIRST_RETRY_WAIT: Duration = Duration::from_millis(10);
 
 /// What a repository needs to run its query on the engine behind a `Unit`.
 #[derive(Debug)]
@@ -35,6 +41,24 @@ impl Db {
             }
         }
     }
+}
+
+/// Runs `attempt`, which opens, writes and commits one transaction. When two transactions write
+/// the same record at once (two sales on one shift), MongoDB stops the later one instead of letting
+/// it wait, so `attempt` runs again from the start. It must write nothing outside its transaction.
+pub async fn retry_conflicts<T, Attempt>(attempt: impl Fn() -> Attempt) -> AppResult<T>
+where
+    Attempt: Future<Output = AppResult<T>>,
+{
+    let mut wait = FIRST_RETRY_WAIT;
+    for _ in 1..TRANSACTION_ATTEMPTS {
+        match attempt().await {
+            Err(AppError::WriteConflict) => tokio::time::sleep(wait).await,
+            outcome => return outcome,
+        }
+        wait *= 2;
+    }
+    attempt().await
 }
 
 #[derive(Debug)]

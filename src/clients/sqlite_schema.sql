@@ -428,7 +428,7 @@ CREATE INDEX IF NOT EXISTS idx_invoices_sync ON invoices(updated_at, key);
 CREATE TABLE IF NOT EXISTS payments (
     key TEXT PRIMARY KEY,
     id TEXT NOT NULL,
-    invoice_key TEXT NOT NULL,
+    invoice_key TEXT,
     amount_cents INTEGER NOT NULL,
     payment_method TEXT NOT NULL,
     notes TEXT,
@@ -648,7 +648,8 @@ CREATE TABLE IF NOT EXISTS quotations (
     updated_by_device TEXT,
     fulfilled_by_invoice_key TEXT,
     fulfilled_at TEXT,
-    has_out_of_stock_items INTEGER NOT NULL DEFAULT 0
+    has_out_of_stock_items INTEGER NOT NULL DEFAULT 0,
+    reopened_count INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_quotations_created_at ON quotations(created_at);
@@ -672,16 +673,6 @@ CREATE TABLE IF NOT EXISTS generated_documents (
 );
 
 CREATE INDEX IF NOT EXISTS idx_generated_documents_lookup ON generated_documents(entity_key, document_type, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS api_keys (
-    key TEXT PRIMARY KEY,
-    id TEXT NOT NULL,
-    hashed_key TEXT NOT NULL,
-    name TEXT NOT NULL,
-    role TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS system_installations (
     key TEXT PRIMARY KEY,
@@ -1145,6 +1136,7 @@ CREATE TABLE IF NOT EXISTS shop_profiles (
     daily_sales_goal_cents INTEGER,
     allow_shared_user_sessions INTEGER NOT NULL DEFAULT 0,
     allow_staff_multi_device_sessions INTEGER NOT NULL DEFAULT 0,
+    print_outstanding_bills INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,

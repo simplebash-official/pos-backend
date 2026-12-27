@@ -1,13 +1,13 @@
 use super::warranty_events::{self, NewEvent, WarrantyActor};
 use crate::clients::db::Db;
+use crate::clients::uow::Unit;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
-use crate::core::utils::shop_day;
+use crate::core::utils::{shop_day, shop_today};
 use crate::domain::job_one_line::JobOneLine;
 use crate::domain::print_jobs::{PrintItemSource, PrintJobItem};
 use crate::domain::repairs::RepairItem;
-use crate::domain::sequences::ReserveSequenceRequest;
 use crate::domain::warranties::{
     ProductWarranty, WarrantyEventKind, WarrantySourceType, WarrantyStatus,
 };
@@ -40,8 +40,25 @@ pub(crate) struct SaleLine<'a> {
     pub serial_numbers: &'a [String],
     /// The product's warranty, or the cashier's override for this line.
     pub warranty: &'a ProductWarranty,
+    /// Set when the goods were given in exchange on a credit note, not sold on the invoice.
+    pub exchange: Option<ExchangeSource<'a>>,
     pub actor: &'a WarrantyActor,
     pub device_id: Option<String>,
+}
+
+/// The credit note that gave goods in exchange, and which of its exchange items they are.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ExchangeSource<'a> {
+    pub credit_note_key: &'a str,
+    pub credit_note_number: &'a str,
+    /// Zero-based position in the note's exchange items.
+    pub position: usize,
+}
+
+/// The key of the warranty for one unit (or whole line, `unit` 0) given in exchange. It is worked
+/// out from the note, so voiding the note finds exactly the warranties it gave.
+pub(super) fn exchange_warranty_key(credit_note_key: &str, position: usize, unit: usize) -> String {
+    format!("{}_{credit_note_key}_{position}_{unit}", prefixes::WARRANTY)
 }
 
 /// The last nine digits of a phone number, which is what a phone lookup compares, so
@@ -52,113 +69,191 @@ pub(crate) fn phone_tail(phone: &str) -> Option<String> {
     (digits.len() >= 9).then(|| digits[digits.len() - 9..].iter().collect())
 }
 
-/// The next number of a sequence (`warranty` gives `WTY-000001`, `warranty_claim` `WCL-…`).
-pub(super) async fn next_number(
-    db: &Db,
-    sequence: &str,
+/// One warranty to give: what it covers, where it came from and who gets it.
+#[derive(Debug)]
+struct NewWarranty<'a> {
+    key: String,
+    source_type: WarrantySourceType,
+    invoice_key: &'a str,
+    invoice_number: &'a str,
+    line_index: usize,
+    product_key: Option<&'a str>,
+    repair_key: Option<&'a str>,
+    repair_item_key: Option<&'a str>,
+    print_job_key: Option<&'a str>,
+    print_job_item_key: Option<&'a str>,
+    item_name: String,
+    serial_number: Option<&'a str>,
+    quantity: i64,
+    unit_price_cents: i64,
+    customer_key: Option<&'a str>,
+    customer_name: Option<&'a str>,
+    customer_phone: Option<&'a str>,
+    begins_at: DateTime<Utc>,
+    warranty: &'a ProductWarranty,
+    /// The first line of its log.
+    note: String,
+    actor: &'a WarrantyActor,
     device_id: Option<String>,
-) -> AppResult<String> {
-    let reservation = sequences::service::reserve_sequence(
-        db,
-        sequence.to_string(),
-        ReserveSequenceRequest {
-            block_size: Some(1),
-            device_id,
-        },
-    )
-    .await?;
-    Ok(format!(
-        "{}{:0width$}",
-        reservation.prefix,
-        reservation.start,
-        width = reservation.padding
-    ))
 }
 
-/// Gives a sold line its warranties: one per serial of a serialized product, one for the whole
-/// line otherwise, none when the line is not covered. Each starts on the shop-local day of the
-/// sale and keeps a copy of the coverage, type and terms, so a later product edit never changes
-/// a warranty already given.
-pub(crate) async fn issue_for_sale_line(
-    db: &Db,
-    line: SaleLine<'_>,
-) -> AppResult<Vec<WarrantyDocument>> {
-    if !line.warranty.is_covered() {
-        return Ok(Vec::new());
+/// A warranty ready to be saved, with its number taken.
+#[derive(Debug)]
+pub(crate) struct PreparedWarranty {
+    document: WarrantyDocument,
+    /// The first line of its log.
+    note: String,
+    actor: WarrantyActor,
+}
+
+/// Prepares one warranty, starting on the shop-local day of `begins_at`, with a copy of the
+/// coverage, type and terms, so a later product edit never changes it. `None` when the item is not
+/// covered.
+async fn prepare(db: &Db, new: NewWarranty<'_>) -> AppResult<Option<PreparedWarranty>> {
+    if !new.warranty.is_covered() {
+        return Ok(None);
     }
-    let warranty_type = line.warranty.warranty_type.ok_or_else(|| {
-        AppError::internal("a covered product warranty always has a warranty type")
-    })?;
-    let starts_on = shop_day(line.sold_at);
-    let ends_on = match warranty::ends_on(starts_on, line.warranty.coverage)? {
+    let warranty_type = new
+        .warranty
+        .warranty_type
+        .ok_or_else(|| AppError::internal("a covered warranty always has a warranty type"))?;
+    let starts_on = shop_day(new.begins_at);
+    let ends_on = match warranty::ends_on(starts_on, new.warranty.coverage)? {
         WarrantyEnd::On(day) => Some(day.to_string()),
         WarrantyEnd::Never => None,
     };
-    let units: Vec<(Option<&String>, i64)> = if line.serial_numbers.is_empty() {
-        vec![(None, line.quantity)]
-    } else {
-        line.serial_numbers.iter().map(|s| (Some(s), 1)).collect()
+    let now = BsonDateTime::now();
+    let document = WarrantyDocument {
+        id: None,
+        key: new.key,
+        warranty_number: sequences::service::next_number(db, "warranty", new.device_id).await?,
+        source_type: new.source_type,
+        invoice_key: new.invoice_key.to_string(),
+        invoice_number: new.invoice_number.to_string(),
+        line_index: i64::try_from(new.line_index).expect("an invoice has few lines"),
+        product_key: new.product_key.map(str::to_string),
+        repair_key: new.repair_key.map(str::to_string),
+        repair_item_key: new.repair_item_key.map(str::to_string),
+        print_job_key: new.print_job_key.map(str::to_string),
+        print_job_item_key: new.print_job_item_key.map(str::to_string),
+        item_name: new.item_name,
+        serial_number: new.serial_number.map(str::to_string),
+        quantity: new.quantity,
+        claimed_quantity: Some(0),
+        customer_key: new.customer_key.map(str::to_string),
+        customer_name: new.customer_name.map(str::to_string),
+        customer_phone: new.customer_phone.map(str::to_string),
+        customer_phone_tail: new.customer_phone.and_then(phone_tail),
+        coverage: new.warranty.coverage,
+        warranty_type,
+        terms: new.warranty.terms.clone(),
+        unit_price_cents: new.unit_price_cents,
+        starts_on: starts_on.to_string(),
+        ends_on,
+        status: WarrantyStatus::Active,
+        void_reason: None,
+        replaces_warranty_key: None,
+        replaced_by_warranty_key: None,
+        claim_count: 0,
+        version: 1,
+        created_at: now,
+        updated_at: now,
+        updated_by_device: None,
     };
-    let line_index = i64::try_from(line.line_index).expect("an invoice has few lines");
+    Ok(Some(PreparedWarranty {
+        document,
+        note: new.note,
+        actor: new.actor.clone(),
+    }))
+}
 
-    let mut issued = Vec::with_capacity(units.len());
-    for (serial_number, quantity) in units {
-        let now = BsonDateTime::now();
-        let document = WarrantyDocument {
-            id: None,
-            key: generate_id(prefixes::WARRANTY),
-            warranty_number: next_number(db, "warranty", line.device_id.clone()).await?,
-            source_type: WarrantySourceType::ProductSale,
-            invoice_key: line.invoice_key.to_string(),
-            invoice_number: line.invoice_number.to_string(),
-            line_index,
-            product_key: Some(line.product_key.to_string()),
-            repair_key: None,
-            repair_item_key: None,
-            print_job_key: None,
-            print_job_item_key: None,
-            item_name: line.item_name.to_string(),
-            serial_number: serial_number.cloned(),
-            quantity,
-            claimed_quantity: Some(0),
-            customer_key: line.customer_key.map(str::to_string),
-            customer_name: line.customer_name.map(str::to_string),
-            customer_phone: line.customer_phone.map(str::to_string),
-            customer_phone_tail: line.customer_phone.and_then(phone_tail),
-            coverage: line.warranty.coverage,
-            warranty_type,
-            terms: line.warranty.terms.clone(),
-            unit_price_cents: line.unit_price_cents,
-            starts_on: starts_on.to_string(),
-            ends_on: ends_on.clone(),
-            status: WarrantyStatus::Active,
-            void_reason: None,
-            replaces_warranty_key: None,
-            replaced_by_warranty_key: None,
-            claim_count: 0,
-            version: 1,
-            created_at: now,
-            updated_at: now,
-            updated_by_device: None,
-        };
-        let inserted = repository::insert_warranty(db, document).await?;
+/// Prepares a warranty for every covered one of `covers`.
+async fn prepare_each(db: &Db, covers: Vec<NewWarranty<'_>>) -> AppResult<Vec<PreparedWarranty>> {
+    let mut prepared = Vec::with_capacity(covers.len());
+    for cover in covers {
+        prepared.extend(prepare(db, cover).await?);
+    }
+    Ok(prepared)
+}
+
+/// Saves prepared warranties, each with the first line of its log.
+pub(crate) async fn save_prepared(
+    unit: impl Into<Unit<'_>>,
+    warranties: &[PreparedWarranty],
+) -> AppResult<Vec<WarrantyDocument>> {
+    let mut unit = unit.into();
+    let mut saved = Vec::with_capacity(warranties.len());
+    for warranty in warranties {
+        let inserted = repository::insert_warranty(&mut unit, warranty.document.clone()).await?;
         warranty_events::record(
-            db,
+            &mut unit,
             NewEvent {
                 warranty_key: &inserted.key,
                 claim_key: None,
                 kind: WarrantyEventKind::Created,
                 from_status: None,
                 to_status: Some(WarrantyStatus::Active.as_str()),
-                note: Some(format!("Sold on {}", line.invoice_number)),
-                actor: line.actor,
+                note: Some(warranty.note.clone()),
+                actor: &warranty.actor,
                 approved_by: None,
             },
         )
         .await?;
-        issued.push(inserted);
+        saved.push(inserted);
     }
-    Ok(issued)
+    Ok(saved)
+}
+
+/// Gives a sold line its warranties: one per serial of a serialized product, one for the whole
+/// line otherwise, none when the line is not covered.
+pub(crate) async fn issue_for_sale_line(
+    db: &Db,
+    line: SaleLine<'_>,
+) -> AppResult<Vec<WarrantyDocument>> {
+    let units: Vec<(Option<&str>, i64)> = if line.serial_numbers.is_empty() {
+        vec![(None, line.quantity)]
+    } else {
+        let serials = line.serial_numbers.iter();
+        serials.map(|serial| (Some(serial.as_str()), 1)).collect()
+    };
+    let mut covers = Vec::with_capacity(units.len());
+    for (unit, (serial_number, quantity)) in units.into_iter().enumerate() {
+        let (key, note) = match line.exchange {
+            None => (
+                generate_id(prefixes::WARRANTY),
+                format!("Sold on {}", line.invoice_number),
+            ),
+            Some(source) => (
+                exchange_warranty_key(source.credit_note_key, source.position, unit),
+                format!("Given in exchange on {}", source.credit_note_number),
+            ),
+        };
+        covers.push(NewWarranty {
+            key,
+            source_type: WarrantySourceType::ProductSale,
+            invoice_key: line.invoice_key,
+            invoice_number: line.invoice_number,
+            line_index: line.line_index,
+            product_key: Some(line.product_key),
+            repair_key: None,
+            repair_item_key: None,
+            print_job_key: None,
+            print_job_item_key: None,
+            item_name: line.item_name.to_string(),
+            serial_number,
+            quantity,
+            unit_price_cents: line.unit_price_cents,
+            customer_key: line.customer_key,
+            customer_name: line.customer_name,
+            customer_phone: line.customer_phone,
+            begins_at: line.sold_at,
+            warranty: line.warranty,
+            note,
+            actor: line.actor,
+            device_id: line.device_id.clone(),
+        });
+    }
+    save_prepared(db, &prepare_each(db, covers).await?).await
 }
 
 /// The customer a repair or print job is for: who holds its warranties, whoever paid the bill.
@@ -190,119 +285,69 @@ pub(crate) struct RepairLine<'a> {
     pub device_id: Option<String>,
 }
 
-/// One warranty a handed-back job gives: for one of its items, or for the whole job.
-#[derive(Debug)]
-struct JobCover<'a> {
-    item_key: Option<&'a str>,
-    /// What the warranty is for, without the device or ticket it is named with.
-    work: &'a str,
-    warranty: &'a ProductWarranty,
-    serial_number: Option<&'a str>,
-    price_cents: i64,
-}
-
-/// Gives each covered item of a handed-back repair job its own warranty, starting on the
+/// Prepares for each covered item of a handed-back repair job its own warranty, starting on the
 /// shop-local day it was handed back, against the customer's device serial. An uncovered item
 /// gets none. The item's description and device name it, so one job can carry a screen under
 /// six months and a cleaning under none. A one-line job gets a single warranty, named and
 /// covered as it prints.
+pub(crate) async fn prepare_for_repair(
+    db: &Db,
+    line: RepairLine<'_>,
+) -> AppResult<Vec<PreparedWarranty>> {
+    let cover = |item_key, work: &str, warranty, unit_price_cents| NewWarranty {
+        key: generate_id(prefixes::WARRANTY),
+        source_type: WarrantySourceType::Repair,
+        invoice_key: line.invoice_key,
+        invoice_number: line.invoice_number,
+        line_index: line.line_index,
+        product_key: None,
+        repair_key: Some(line.repair_key),
+        repair_item_key: item_key,
+        print_job_key: None,
+        print_job_item_key: None,
+        item_name: format!("{work} ({})", line.device_model),
+        serial_number: line.device_serial,
+        quantity: 1,
+        unit_price_cents,
+        customer_key: Some(line.customer.key),
+        customer_name: Some(line.customer.name),
+        customer_phone: Some(line.customer.phone),
+        begins_at: line.delivered_at,
+        warranty,
+        note: format!(
+            "Repair {} handed back on {}",
+            line.ticket_number, line.invoice_number
+        ),
+        actor: line.actor,
+        device_id: line.device_id.clone(),
+    };
+    let covers: Vec<NewWarranty<'_>> = match line.one_line {
+        Some(one_line) => {
+            let price_cents = line.items.iter().map(RepairItem::net_cents).sum();
+            vec![cover(None, &one_line.name, &one_line.warranty, price_cents)]
+        }
+        None => line
+            .items
+            .iter()
+            .map(|item| {
+                cover(
+                    Some(item.key.as_str()),
+                    &item.description,
+                    &item.warranty,
+                    item.net_cents(),
+                )
+            })
+            .collect(),
+    };
+    prepare_each(db, covers).await
+}
+
+/// Gives a job handed back at the till the warranties of [`prepare_for_repair`].
 pub(crate) async fn issue_for_repair(
     db: &Db,
     line: RepairLine<'_>,
 ) -> AppResult<Vec<WarrantyDocument>> {
-    let starts_on = shop_day(line.delivered_at);
-    let line_index = i64::try_from(line.line_index).expect("an invoice has few lines");
-    let mut issued = Vec::new();
-    let covers: Vec<JobCover<'_>> = match line.one_line {
-        Some(one_line) => vec![JobCover {
-            item_key: None,
-            work: &one_line.name,
-            warranty: &one_line.warranty,
-            serial_number: line.device_serial,
-            price_cents: line.items.iter().map(RepairItem::net_cents).sum(),
-        }],
-        None => line
-            .items
-            .iter()
-            .map(|item| JobCover {
-                item_key: Some(&item.key),
-                work: &item.description,
-                warranty: &item.warranty,
-                serial_number: line.device_serial,
-                price_cents: item.net_cents(),
-            })
-            .collect(),
-    };
-    for cover in covers {
-        if !cover.warranty.is_covered() {
-            continue;
-        }
-        let warranty_type = cover.warranty.warranty_type.ok_or_else(|| {
-            AppError::internal("a covered repair item warranty always has a warranty type")
-        })?;
-        let ends_on = match warranty::ends_on(starts_on, cover.warranty.coverage)? {
-            WarrantyEnd::On(day) => Some(day.to_string()),
-            WarrantyEnd::Never => None,
-        };
-        let now = BsonDateTime::now();
-        let document = WarrantyDocument {
-            id: None,
-            key: generate_id(prefixes::WARRANTY),
-            warranty_number: next_number(db, "warranty", line.device_id.clone()).await?,
-            source_type: WarrantySourceType::Repair,
-            invoice_key: line.invoice_key.to_string(),
-            invoice_number: line.invoice_number.to_string(),
-            line_index,
-            product_key: None,
-            repair_key: Some(line.repair_key.to_string()),
-            repair_item_key: cover.item_key.map(str::to_string),
-            print_job_key: None,
-            print_job_item_key: None,
-            item_name: format!("{} ({})", cover.work, line.device_model),
-            serial_number: cover.serial_number.map(str::to_string),
-            quantity: 1,
-            claimed_quantity: Some(0),
-            customer_key: Some(line.customer.key.to_string()),
-            customer_name: Some(line.customer.name.to_string()),
-            customer_phone: Some(line.customer.phone.to_string()),
-            customer_phone_tail: phone_tail(line.customer.phone),
-            coverage: cover.warranty.coverage,
-            warranty_type,
-            terms: cover.warranty.terms.clone(),
-            unit_price_cents: cover.price_cents,
-            starts_on: starts_on.to_string(),
-            ends_on,
-            status: WarrantyStatus::Active,
-            void_reason: None,
-            replaces_warranty_key: None,
-            replaced_by_warranty_key: None,
-            claim_count: 0,
-            version: 1,
-            created_at: now,
-            updated_at: now,
-            updated_by_device: None,
-        };
-        let inserted = repository::insert_warranty(db, document).await?;
-        warranty_events::record(
-            db,
-            NewEvent {
-                warranty_key: &inserted.key,
-                claim_key: None,
-                kind: WarrantyEventKind::Created,
-                from_status: None,
-                to_status: Some(WarrantyStatus::Active.as_str()),
-                note: Some(format!(
-                    "Repair {} handed back on {}",
-                    line.ticket_number, line.invoice_number
-                )),
-                actor: line.actor,
-                approved_by: None,
-            },
-        )
-        .await?;
-        issued.push(inserted);
-    }
-    Ok(issued)
+    save_prepared(db, &prepare_for_repair(db, line).await?).await
 }
 
 /// A handed-back print job, as its lines' warranties need it.
@@ -323,126 +368,93 @@ pub(crate) struct PrintJobLine<'a> {
     pub device_id: Option<String>,
 }
 
-/// Gives each covered line of a handed-back print job its own warranty, starting on the
+/// Prepares for each covered line of a handed-back print job its own warranty, starting on the
 /// shop-local day it was handed back. One warranty covers the whole line, so it is a single unit
 /// whatever the line's quantity, which its name states. A serialized stock part is found by its
 /// serial number; other lines have none. An uncovered line gets no warranty.
-pub(crate) async fn issue_for_print_job(
+pub(crate) async fn prepare_for_print_job(
     db: &Db,
     line: PrintJobLine<'_>,
-) -> AppResult<Vec<WarrantyDocument>> {
-    let starts_on = shop_day(line.delivered_at);
-    let line_index = i64::try_from(line.line_index).expect("an invoice has few lines");
-    let mut issued = Vec::new();
-    let covers: Vec<(JobCover<'_>, String)> = match line.one_line {
+) -> AppResult<Vec<PreparedWarranty>> {
+    let cover = |item_key, item_name, serial_number, warranty, unit_price_cents| NewWarranty {
+        key: generate_id(prefixes::WARRANTY),
+        source_type: WarrantySourceType::Print,
+        invoice_key: line.invoice_key,
+        invoice_number: line.invoice_number,
+        line_index: line.line_index,
+        product_key: None,
+        repair_key: None,
+        repair_item_key: None,
+        print_job_key: Some(line.print_job_key),
+        print_job_item_key: item_key,
+        item_name,
+        serial_number,
+        quantity: 1,
+        unit_price_cents,
+        customer_key: Some(line.customer.key),
+        customer_name: Some(line.customer.name),
+        customer_phone: Some(line.customer.phone),
+        begins_at: line.delivered_at,
+        warranty,
+        note: format!(
+            "Print job {} handed back on {}",
+            line.ticket_number, line.invoice_number
+        ),
+        actor: line.actor,
+        device_id: line.device_id.clone(),
+    };
+    let covers: Vec<NewWarranty<'_>> = match line.one_line {
         // shortcut: a one-line print job is not found by a part's serial, add it if shops ask.
-        Some(one_line) => vec![(
-            JobCover {
-                item_key: None,
-                work: &one_line.name,
-                warranty: &one_line.warranty,
-                serial_number: None,
-                price_cents: line.items.iter().map(PrintJobItem::net_cents).sum(),
-            },
-            format!("{} ({})", one_line.name, line.ticket_number),
-        )],
+        Some(one_line) => {
+            let name = format!("{} ({})", one_line.name, line.ticket_number);
+            let price_cents = line.items.iter().map(PrintJobItem::net_cents).sum();
+            vec![cover(None, name, None, &one_line.warranty, price_cents)]
+        }
         None => line
             .items
             .iter()
             .map(|item| {
-                let cover = JobCover {
-                    item_key: Some(&item.key),
-                    work: &item.description,
-                    warranty: &item.warranty,
-                    serial_number: match &item.source {
-                        PrintItemSource::Stock { serial_number, .. } => serial_number.as_deref(),
-                        PrintItemSource::Service { .. } | PrintItemSource::Outside { .. } => None,
-                    },
-                    price_cents: item.net_cents(),
-                };
                 let name = format!(
                     "{} x {} ({})",
                     item.description, item.quantity, line.ticket_number
                 );
-                (cover, name)
+                let serial_number = match &item.source {
+                    PrintItemSource::Stock { serial_number, .. } => serial_number.as_deref(),
+                    PrintItemSource::Service { .. } | PrintItemSource::Outside { .. } => None,
+                };
+                cover(
+                    Some(item.key.as_str()),
+                    name,
+                    serial_number,
+                    &item.warranty,
+                    item.net_cents(),
+                )
             })
             .collect(),
     };
-    for (cover, item_name) in covers {
-        if !cover.warranty.is_covered() {
-            continue;
-        }
-        let warranty_type = cover.warranty.warranty_type.ok_or_else(|| {
-            AppError::internal("a covered print job line warranty always has a warranty type")
-        })?;
-        let ends_on = match warranty::ends_on(starts_on, cover.warranty.coverage)? {
-            WarrantyEnd::On(day) => Some(day.to_string()),
-            WarrantyEnd::Never => None,
-        };
-        let now = BsonDateTime::now();
-        let document = WarrantyDocument {
-            id: None,
-            key: generate_id(prefixes::WARRANTY),
-            warranty_number: next_number(db, "warranty", line.device_id.clone()).await?,
-            source_type: WarrantySourceType::Print,
-            invoice_key: line.invoice_key.to_string(),
-            invoice_number: line.invoice_number.to_string(),
-            line_index,
-            product_key: None,
-            repair_key: None,
-            repair_item_key: None,
-            print_job_key: Some(line.print_job_key.to_string()),
-            print_job_item_key: cover.item_key.map(str::to_string),
-            item_name,
-            serial_number: cover.serial_number.map(str::to_string),
-            quantity: 1,
-            claimed_quantity: Some(0),
-            customer_key: Some(line.customer.key.to_string()),
-            customer_name: Some(line.customer.name.to_string()),
-            customer_phone: Some(line.customer.phone.to_string()),
-            customer_phone_tail: phone_tail(line.customer.phone),
-            coverage: cover.warranty.coverage,
-            warranty_type,
-            terms: cover.warranty.terms.clone(),
-            unit_price_cents: cover.price_cents,
-            starts_on: starts_on.to_string(),
-            ends_on,
-            status: WarrantyStatus::Active,
-            void_reason: None,
-            replaces_warranty_key: None,
-            replaced_by_warranty_key: None,
-            claim_count: 0,
-            version: 1,
-            created_at: now,
-            updated_at: now,
-            updated_by_device: None,
-        };
-        let inserted = repository::insert_warranty(db, document).await?;
-        warranty_events::record(
-            db,
-            NewEvent {
-                warranty_key: &inserted.key,
-                claim_key: None,
-                kind: WarrantyEventKind::Created,
-                from_status: None,
-                to_status: Some(WarrantyStatus::Active.as_str()),
-                note: Some(format!(
-                    "Print job {} handed back on {}",
-                    line.ticket_number, line.invoice_number
-                )),
-                actor: line.actor,
-                approved_by: None,
-            },
-        )
-        .await?;
-        issued.push(inserted);
-    }
-    Ok(issued)
+    prepare_each(db, covers).await
+}
+
+/// Gives a job handed back at the till the warranties of [`prepare_for_print_job`].
+pub(crate) async fn issue_for_print_job(
+    db: &Db,
+    line: PrintJobLine<'_>,
+) -> AppResult<Vec<WarrantyDocument>> {
+    save_prepared(db, &prepare_for_print_job(db, line).await?).await
+}
+
+/// Starts the reason of every warranty cancelled because its goods came back.
+pub(super) const RETURNED_PREFIX: &str = "Returned on ";
+
+/// Why a warranty was cancelled when a credit note took its goods back. Voiding the note reads
+/// it to find what to put back in force.
+pub(super) fn returned_reason(credit_note_number: &str) -> String {
+    format!("{RETURNED_PREFIX}{credit_note_number}")
 }
 
 /// Cancels one warranty (unless it already is) and logs why. Rereads and tries again, up to
 /// three times, when another write changed it in between.
-async fn void_one(
+pub(super) async fn void_one(
     db: &Db,
     mut warranty: WarrantyDocument,
     reason: &str,
@@ -486,7 +498,10 @@ async fn void_one(
     ))
 }
 
-async fn invoice_warranties(db: &Db, invoice_key: &str) -> AppResult<Vec<WarrantyDocument>> {
+pub(super) async fn invoice_warranties(
+    db: &Db,
+    invoice_key: &str,
+) -> AppResult<Vec<WarrantyDocument>> {
     let (items, _) = repository::list(
         db,
         &WarrantyFilter::InvoiceKey(invoice_key),
@@ -519,7 +534,7 @@ pub(crate) async fn void_for_returned_serial(
     credit_note_number: &str,
     actor: &WarrantyActor,
 ) -> AppResult<()> {
-    let reason = format!("Returned on {credit_note_number}");
+    let reason = returned_reason(credit_note_number);
     for warranty in invoice_warranties(db, invoice_key).await? {
         if warranty.serial_number.as_deref() == Some(serial_number) {
             void_one(db, warranty, &reason, actor).await?;
@@ -536,7 +551,7 @@ pub(crate) async fn void_for_returned_line(
     credit_note_number: &str,
     actor: &WarrantyActor,
 ) -> AppResult<()> {
-    let reason = format!("Returned on {credit_note_number}");
+    let reason = returned_reason(credit_note_number);
     let line_index = i64::try_from(line_index).expect("an invoice has few lines");
     for warranty in invoice_warranties(db, invoice_key).await? {
         if warranty.line_index == line_index && warranty.serial_number.is_none() {
@@ -556,7 +571,7 @@ pub(crate) async fn void_for_returned_job(
     credit_note_number: &str,
     actor: &WarrantyActor,
 ) -> AppResult<()> {
-    let reason = format!("Returned on {credit_note_number}");
+    let reason = returned_reason(credit_note_number);
     let line_index = i64::try_from(line_index).expect("an invoice has few lines");
     for warranty in invoice_warranties(db, invoice_key).await? {
         if warranty.line_index == line_index {
@@ -573,7 +588,7 @@ pub(crate) async fn serial_within_warranty(
     invoice_key: &str,
     serial_number: &str,
 ) -> AppResult<Option<bool>> {
-    let today = shop_day(Utc::now());
+    let today = shop_today();
     for warranty in invoice_warranties(db, invoice_key).await? {
         if warranty.serial_number.as_deref() != Some(serial_number) {
             continue;

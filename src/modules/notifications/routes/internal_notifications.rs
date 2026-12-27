@@ -1,12 +1,11 @@
 use crate::app::AppState;
-use crate::core::constants::{codes, modules};
-use crate::core::error::{AppError, AppResult};
+use crate::core::constants::modules;
+use crate::core::error::AppResult;
 use crate::core::response::{ApiResponse, ErrorResponse};
-use crate::core::tenancy::{Tenant, with_tenant};
 use crate::domain::notifications::{InternalNotificationRequest, Notification};
 use crate::modules::notifications::service;
-use crate::modules::tenants::repository as tenants_repository;
 use crate::modules::tenants::routes::authorize_internal;
+use crate::modules::tenants::service as tenants_service;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -34,17 +33,9 @@ pub(super) async fn send_shop_notification(
     Json(body): Json<InternalNotificationRequest>,
 ) -> AppResult<(StatusCode, Json<ApiResponse<Notification>>)> {
     authorize_internal(&state, &headers)?;
-    let tenant_id = tenant_id.trim();
-    tenants_repository::find_tenant_by_key(&state.db, tenant_id)
-        .await?
-        .ok_or_else(|| {
-            AppError::not_found_with_code(
-                format!("No shop with id '{tenant_id}'"),
-                codes::TENANT_NOT_FOUND,
-            )
-        })?;
-    let notification = with_tenant(
-        Tenant::id(tenant_id)?,
+    let notification = tenants_service::in_shop(
+        &state.db,
+        tenant_id.trim(),
         service::create_from_service(&state.db, body),
     )
     .await?;

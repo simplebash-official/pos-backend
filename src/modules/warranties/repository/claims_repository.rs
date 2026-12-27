@@ -1,6 +1,7 @@
 use crate::clients::db::Db;
 use crate::clients::sqlite::{bson_to_iso, generate_id_hex, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
+use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
 use crate::domain::warranties::ClaimStatus;
 use crate::modules::warranties::model::WarrantyClaimDocument;
@@ -131,7 +132,7 @@ fn bind_fields<'q>(
         .bind(&claim.warranty_number)
         .bind(&claim.item_name)
         .bind(&claim.serial_number)
-        .bind(claim.quantity.unwrap_or(1))
+        .bind(claim.units())
         .bind(&claim.product_key)
         .bind(&claim.invoice_key)
         .bind(&claim.invoice_number)
@@ -200,20 +201,22 @@ pub(crate) async fn insert_claim(
 /// Writes a changed claim over the stored one, only if nobody changed it since it was read
 /// (`version` must still be `expected_version`). `false` when it had changed.
 pub(crate) async fn replace_claim(
-    db: &Db,
+    unit: impl Into<Unit<'_>>,
     claim: &WarrantyClaimDocument,
     expected_version: i64,
 ) -> AppResult<bool> {
-    match db {
-        Db::Mongo(mongo) => Ok(claims(mongo)
-            .replace_one(
+    let mut unit = unit.into();
+    match unit.backend().await? {
+        Backend::Mongo(mongo, session) => Ok(claims(mongo)
+            .replace_one_in(
                 doc! { "key": &claim.key, "version": expected_version },
                 claim,
+                session,
             )
             .await?
             .matched_count
             == 1),
-        Db::Sqlite(pool) => {
+        Backend::Sqlite(mut conn) => {
             let assignments = CLAIM_COLUMNS
                 .split(',')
                 .map(str::trim)
@@ -226,7 +229,7 @@ pub(crate) async fn replace_claim(
             let result = bind_fields(sqlx::query(&sql), claim)?
                 .bind(&claim.key)
                 .bind(expected_version)
-                .execute(pool)
+                .execute(&mut *conn)
                 .await?;
             Ok(result.rows_affected() == 1)
         }
@@ -295,10 +298,10 @@ impl ClaimFilter<'_> {
             }
         }
         if let Some(text) = self.text {
-            let pattern = crate::core::utils::regex_escape(text);
+            let pattern = crate::core::utils::build_bson_regex(text);
             let any = SEARCHED
                 .iter()
-                .map(|field| doc! { *field: { "$regex": &pattern, "$options": "i" } })
+                .map(|field| doc! { *field: &pattern })
                 .collect::<Vec<_>>();
             filter.insert("$or", any);
         }

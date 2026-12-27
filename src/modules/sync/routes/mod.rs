@@ -1,4 +1,4 @@
-//! HTTP surface of the sync status and changes endpoints.
+//! HTTP surface of the sync status endpoint.
 
 mod sync_routes;
 
