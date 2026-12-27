@@ -235,3 +235,105 @@ async fn a_voided_bill_reprints_as_voided() {
     assert_ne!(voided, first);
     assert!(voided.contains(r#""status":"voided""#), "{voided}");
 }
+
+/// Sells two screens over the counter for 10,000 cents, paid in full the given way.
+async fn sell_paid(app: &common::TestApp, payment: Value) -> String {
+    let sale = ok(
+        app,
+        "/api/billing/sales",
+        json!({
+            "staff": { "cashierName": "Alice" },
+            "items": [{
+                "name": "Screen", "unitPriceCents": 5_000, "quantity": 2,
+                "discountCents": 0, "sourceType": "retail",
+            }],
+            "payment": payment,
+            "shopProfileSnapshot": { "tradingName": "TechFix" },
+        }),
+    )
+    .await;
+    sale["invoice"]["key"]
+        .as_str()
+        .expect("the sale has a key")
+        .to_string()
+}
+
+/// `(kind, amountCents)` of every row "Payments received" was drawn from.
+async fn printed_payments(
+    app: &common::TestApp,
+    invoice: &str,
+    document: &str,
+) -> Vec<(String, i64)> {
+    let text = print(app, invoice, document).await;
+    let (_, rest) = text
+        .split_once(r#""payments":"#)
+        .expect("the print names its payments");
+    let rows: Vec<Value> = serde_json::Deserializer::from_str(rest)
+        .into_iter()
+        .next()
+        .expect("the list has a value")
+        .expect("the list is JSON");
+    rows.iter()
+        .map(|row| {
+            let kind = row["kind"].as_str().expect("a row has a kind");
+            let cents = row["amountCents"].as_i64().expect("a row has an amount");
+            (kind.to_string(), cents)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn payments_are_listed_only_when_the_totals_do_not_say_it_all() {
+    let app = common::spawn_app_sqlite().await;
+    common::open_shift(&app.router, &app.config).await;
+    let cash = sell_paid(
+        &app,
+        json!({ "paymentMethod": "cash", "advances": [], "isCredit": false,
+                "amountReceivedCents": 12_000 }),
+    )
+    .await;
+    let card = sell_paid(
+        &app,
+        json!({ "paymentMethod": "card", "advances": [], "isCredit": false,
+                "cardLast4": "1234" }),
+    )
+    .await;
+    let credit = sell_on_credit(&app).await;
+    ok(
+        &app,
+        &format!("/api/billing/invoices/{credit}/payments"),
+        json!({ "amountCents": 10_000, "paymentMethod": "cash" }),
+    )
+    .await;
+    let payment = |cents| ("payment".to_string(), cents);
+    let documents = [
+        "a4-invoice?design=current",
+        "thermal-receipt?design=current&paperWidthMm=80",
+    ];
+    for document in documents {
+        assert_eq!(printed_payments(&app, &cash, document).await, []);
+        assert_eq!(printed_payments(&app, &card, document).await, []);
+        assert_eq!(
+            printed_payments(&app, &credit, document).await,
+            [payment(10_000)],
+            "a credit bill says when it was paid"
+        );
+    }
+
+    ok(
+        &app,
+        "/api/billing/credit-notes",
+        json!({
+            "invoiceKey": cash, "paymentMethod": "cash",
+            "returnedItems": [{ "name": "Screen", "quantity": 1,
+                                "condition": "resalable", "reason": "defective" }],
+        }),
+    )
+    .await;
+    for document in documents {
+        assert_eq!(
+            printed_payments(&app, &cash, document).await,
+            [payment(10_000), ("refund".to_string(), 5_000)]
+        );
+    }
+}

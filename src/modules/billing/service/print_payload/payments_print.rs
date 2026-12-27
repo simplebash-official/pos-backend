@@ -1,6 +1,7 @@
 //! The dated list of payments a bill prints ("Payments received"): every payment row of the
 //! invoice with the day and time the customer paid, oldest first. Checkout payments, later
-//! instalments, advances applied to the bill and money paid back all appear.
+//! instalments, advances applied to the bill and money paid back all appear. A till sale paid in
+//! full by one payment lists nothing: its totals already say it.
 //!
 //! An advance prints the moment the customer handed the money over (its own receipt time), not
 //! the moment the bill used it. Only builds data; reading the rows is the caller's job.
@@ -144,6 +145,13 @@ fn payment_lines(
         .collect()
 }
 
+/// A till sale paid in full by one payment: the totals already say all the list would.
+fn paid_at_once(invoice: &Invoice, payments: &[PaymentRecord]) -> bool {
+    !invoice.is_credit
+        && matches!(payments, [only] if only.advance_key.is_none()
+            && only.amount_cents == invoice.total_cents)
+}
+
 /// Adds `payments` (the dated list above) to an invoice's A4 or receipt payload.
 pub(crate) async fn add_payments(
     db: &Db,
@@ -151,6 +159,10 @@ pub(crate) async fn add_payments(
     invoice: &Invoice,
     payments: &[PaymentRecord],
 ) -> AppResult<()> {
+    if paid_at_once(invoice, payments) {
+        data["payments"] = json!([]);
+        return Ok(());
+    }
     let advance_keys: Vec<String> = payments
         .iter()
         .filter_map(|p| p.advance_key.clone())
@@ -168,7 +180,7 @@ pub(crate) async fn add_payments(
 
 #[cfg(test)]
 mod tests {
-    use super::super::schema_drift_tests::load_schemas_of_kind;
+    use super::super::schema_drift_tests::{cash_sale_invoice, load_schemas_of_kind};
     use super::*;
     use chrono::TimeZone;
 
@@ -189,6 +201,34 @@ mod tests {
             version: 1,
             advance_key: advance.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn only_a_till_sale_paid_in_full_by_one_payment_is_paid_at_once() {
+        let at = Utc.with_ymd_and_hms(2026, 12, 2, 4, 30, 0).unwrap();
+        let till_sale = cash_sale_invoice();
+        let total = till_sale.total_cents;
+        let whole = || row("pay_a", at, total, None);
+        assert!(paid_at_once(&till_sale, &[whole()]));
+
+        let split = [
+            row("pay_a", at, 4_500, None),
+            row("pay_b", at, total - 4_500, None),
+        ];
+        assert!(!paid_at_once(&till_sale, &split));
+        let refunded = [whole(), row("pay_r", at, -1_500, None)];
+        assert!(!paid_at_once(&till_sale, &refunded));
+        let by_advance = [row("pay_a", at, total, Some("adv_1"))];
+        assert!(!paid_at_once(&till_sale, &by_advance));
+        let another_amount = [row("pay_a", at, total - 1, None)];
+        assert!(!paid_at_once(&till_sale, &another_amount));
+        assert!(!paid_at_once(&till_sale, &[]));
+
+        let credit_bill = Invoice {
+            is_credit: true,
+            ..till_sale
+        };
+        assert!(!paid_at_once(&credit_bill, &[whole()]));
     }
 
     #[test]
