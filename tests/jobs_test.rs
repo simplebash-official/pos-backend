@@ -198,14 +198,15 @@ async fn scenario(app: &common::TestApp) {
         [p2.as_str(), p1.as_str()]
     );
 
-    // Stages: open leaves out the cancelled one; overdue is open with a past promised day.
+    // Stages: open is what the shop still works on, so neither the ready nor the cancelled ones;
+    // overdue is open with a past promised day, so the ready print job promised in 2000 is not.
     assert_eq!(
         order(&list(app, &token, "stage=open").await),
-        [p2.as_str(), r2.as_str(), p1.as_str(), r1.as_str()]
+        [p1.as_str(), r1.as_str()]
     );
     assert_eq!(
         order(&list(app, &token, "stage=overdue").await),
-        [p2.as_str(), r1.as_str()]
+        [r1.as_str()]
     );
     assert_eq!(
         order(&list(app, &token, "stage=ready").await),
@@ -241,6 +242,17 @@ async fn scenario(app: &common::TestApp) {
         order(&list(app, &token, "search=mug").await),
         [p2.as_str(), p1.as_str()]
     );
+    // A ticket number may be typed short; digits inside other words are only text. No device is
+    // called "galaxy 3", and REP-000003 is not an answer to it.
+    assert_eq!(
+        order(&list(app, &token, "search=rep-3").await),
+        [r3.as_str()]
+    );
+    assert_eq!(
+        order(&list(app, &token, "search=PRN-2").await),
+        [p2.as_str()]
+    );
+    assert_eq!(list(app, &token, "search=galaxy%203").await["total"], 0);
     assert_eq!(list(app, &token, "datePreset=today").await["total"], 5);
     assert_eq!(
         list(app, &token, "search=nothing-like-this").await["total"],
@@ -268,13 +280,32 @@ async fn scenario(app: &common::TestApp) {
 
     let stats = ok(app, "GET", "/api/jobs/stats", None, &token).await;
     assert_eq!(stats["todayJobCount"], 5, "{stats}");
-    assert_eq!(stats["openJobCount"], 4, "{stats}");
-    assert_eq!(stats["overdueJobCount"], 2, "{stats}");
+    assert_eq!(stats["openJobCount"], 2, "{stats}");
+    assert_eq!(stats["overdueJobCount"], 1, "{stats}");
     assert_eq!(stats["readyJobCount"], 2, "{stats}");
     let repairs = ok(app, "GET", "/api/jobs/stats?kind=repair", None, &token).await;
-    assert_eq!(repairs["openJobCount"], 2, "{repairs}");
+    assert_eq!(repairs["openJobCount"], 1, "{repairs}");
     assert_eq!(repairs["overdueJobCount"], 1, "{repairs}");
     assert_eq!(repairs["readyJobCount"], 1, "{repairs}");
+
+    // The dashboard agrees: the late job still being worked on is a reminder, the late job that is
+    // ready is only waiting for its customer.
+    let reminders = ok(app, "GET", "/api/reports/reminders?limit=100", None, &token).await;
+    let reminded: Vec<&str> = reminders["reminders"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|entry| entry["key"].as_str().expect("a key"))
+        .collect();
+    assert_eq!(reminded, [r1.as_str()], "{reminders}");
+    let pulse = ok(app, "GET", "/api/reports/dashboard-pulse", None, &token).await;
+    assert_eq!(pulse["readyRepairsCount"], 1, "{pulse}");
+    assert_eq!(pulse["readyPrintJobsCount"], 1, "{pulse}");
+    assert_eq!(pulse["uncollectedReadyValueCents"], 2500 + 24000, "{pulse}");
+    let waiting = &pulse["readyPrintJobs"][0];
+    assert_eq!(waiting["jobType"], "mug", "{pulse}");
+    assert_eq!(waiting["quantity"], 2, "{pulse}");
+    assert_eq!(waiting["customerName"], "Kamal Silva", "{pulse}");
 }
 
 #[tokio::test]

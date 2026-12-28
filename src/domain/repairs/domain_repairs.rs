@@ -4,21 +4,18 @@ use crate::domain::advances::{Advance, AdvancePaymentRequest};
 use crate::domain::billing::BilledJobItem;
 use crate::domain::inventory::present_or_null;
 use crate::domain::job_one_line::JobOneLine;
+use crate::domain::jobs::is_job_in_progress;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-/// Statuses that mean the job is finished and off the shop's plate, so a
-/// passed promised-ready date no longer matters.
-const CLOSED_JOB_STATUSES: [&str; 2] = ["delivered", "cancelled"];
-
-/// Whether a repair/print job should be flagged overdue: still open and its
+/// Whether a repair/print job should be flagged overdue: still being worked on and its
 /// `promised_ready_at` date has passed. Pure function of the two persisted
 /// fields, recomputed on every read (`RepairDocument::into_repair` /
 /// `PrintJobDocument::into_print_job`) — mirrors `billing::compute_is_overdue`.
 #[must_use]
 pub fn compute_job_is_overdue(status: &str, promised_ready_at: Option<&str>) -> bool {
-    if CLOSED_JOB_STATUSES.contains(&status) {
+    if !is_job_in_progress(status) {
         return false;
     }
     let Some(promised) = promised_ready_at else {
@@ -113,7 +110,7 @@ pub struct Repair {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub promised_ready_at: Option<String>,
     /// Derived flag: the promised-ready date has passed and the job is still
-    /// open (not delivered/cancelled). Computed fresh on every read, never
+    /// being worked on (not ready/delivered/cancelled). Computed fresh on every read, never
     /// stored — mirrors `billing::Invoice.is_overdue`.
     pub is_overdue: bool,
     /// Lifecycle status ("received", "diagnosing", "in_repair", "ready", "delivered",

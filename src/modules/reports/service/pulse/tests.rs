@@ -86,6 +86,36 @@ fn a_ready_repair_waiting_three_days_is_critical_and_counts_towards_the_waiting_
 }
 
 #[test]
+fn ready_print_jobs_are_listed_and_count_towards_the_waiting_value() {
+    let mut waiting = print_job("a", "ready", "p1", "2026-10-23T11:00:00Z");
+    waiting.job_type = "mug".to_string();
+    waiting.quantity = 10;
+    waiting.price_cents = 4_000;
+    let print_jobs = [waiting, print_job("b", "in_repair", "p1", NOW)];
+    let repairs = [repair("c", "ready", None, NOW, 2_000)];
+    let mut inp = input(&repairs, &[]);
+    inp.print_jobs = &print_jobs;
+
+    let pulse = compute(&inp);
+    assert_eq!(pulse.ready_repairs_count, 1);
+    assert_eq!(pulse.ready_print_jobs_count, 1);
+    assert_eq!(pulse.active_print_jobs_count, 1);
+    assert_eq!(pulse.uncollected_ready_value_cents, 2_500 + 4_000);
+    assert_eq!(pulse.ready_print_jobs.len(), 1);
+    let listed = &pulse.ready_print_jobs[0];
+    assert_eq!(
+        (
+            listed.job_type.as_str(),
+            listed.quantity,
+            listed.days_waiting
+        ),
+        ("mug", 10, 3)
+    );
+    assert_eq!(listed.severity, "critical");
+    assert_eq!(listed.amount_cents, 4_000);
+}
+
+#[test]
 fn a_technician_is_busy_from_two_jobs_and_overloaded_at_five() {
     let employees = [employee("t1", "technician"), employee("s1", "sales")];
     let mut repairs: Vec<Repair> = (0..5)

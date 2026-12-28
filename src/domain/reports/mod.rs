@@ -51,6 +51,7 @@ pub use dashboard::PulseFastMover;
 pub use dashboard::PulseLowStock;
 pub use dashboard::PulseQuotation;
 pub use dashboard::PulseQuotationItem;
+pub use dashboard::PulseReadyPrintJob;
 pub use dashboard::PulseReadyRepair;
 pub use dashboard::PulseStage;
 pub use dashboard::PulseTechnician;

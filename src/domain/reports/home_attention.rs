@@ -75,17 +75,18 @@ pub struct HomeUrgentQuery {
 pub enum HomeUrgentKind {
     /// A stocked product at or below its alert level.
     LowStock,
-    /// A repair or print job past its promised day.
+    /// A repair or print job still being worked on past its promised day.
     JobOverdue,
     /// A credit sale past its due date.
     BalanceOverdue,
     /// A claim at a supplier past the day it was expected back.
     SupplierReturnOverdue,
-    /// A finished repair waiting at the shop for customer pickup.
+    /// A finished repair or print job waiting at the shop for customer pickup; `jobKind` says
+    /// which. The name keeps "repair" because the phone app refuses a kind it does not know.
     UncollectedRepair,
     /// An open warranty claim waiting longer than a week.
     ClaimSlow,
-    /// A repair or print job promised within the due-soon window.
+    /// A repair or print job still being worked on, promised within the due-soon window.
     JobDueSoon,
     /// A credit sale due within the due-soon window.
     BalanceDueSoon,
@@ -96,7 +97,7 @@ pub enum HomeUrgentKind {
 }
 
 /// One thing needing attention. `id` is stable across reads (`low:<productKey>`,
-/// `job:<jobKey>`, `bal:<invoiceKey>`, `rma:<claimKey>`, `ready:<repairKey>`,
+/// `job:<jobKey>`, `bal:<invoiceKey>`, `rma:<claimKey>`, `ready:<jobKey>`,
 /// `claim:<claimKey>`, `job_due:<jobKey>`, `bal_due:<invoiceKey>`, `quot:<quotationKey>`,
 /// `wty_ending:<untilDay>`), so the app can remember a snooze.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -152,6 +153,7 @@ pub struct HomeUrgentTotals {
     pub jobs_overdue: u64,
     pub balances_overdue: u64,
     pub supplier_returns_overdue: u64,
+    /// Finished repairs and print jobs waiting for pickup.
     pub uncollected_repairs: u64,
     pub claims_slow: u64,
     pub jobs_due_soon: u64,
@@ -165,7 +167,7 @@ pub struct HomeUrgentTotals {
 #[serde(rename_all = "camelCase")]
 pub struct HomeUrgentResponse {
     pub server_time: DateTime<Utc>,
-    /// Most urgent first: overdue items, slow claims, uncollected repairs, low stock, quotations,
+    /// Most urgent first: overdue items, slow claims, uncollected jobs, low stock, quotations,
     /// due-soon items, then expiring warranties.
     pub items: Vec<HomeUrgentItem>,
     pub totals: HomeUrgentTotals,

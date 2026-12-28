@@ -221,6 +221,47 @@ async fn reminders_include_overdue_and_due_soon_repair_and_print_jobs() {
     assert_eq!(print["kind"], "job_due_soon");
 }
 
+/// Ready means the work is done, so neither a past nor a near promise is a reminder any more.
+#[tokio::test]
+async fn reminders_leave_out_jobs_that_are_ready() {
+    let app = common::spawn_app().await;
+    let token = full_access_token(&app.config);
+    let customer = common::register_customer(&app, "Ready Reminder", "0755200004").await;
+    let uncovered = json!({ "coverage": { "kind": "none" } });
+
+    for days in [-2, 1] {
+        let repair = json!({
+            "advance": null, "customer": { "customerKey": customer },
+            "deviceModel": "Pixel 7", "issueDescription": "No power", "status": "ready",
+            "items": [{ "description": "Fix", "laborCents": 1_000, "warranty": uncovered }],
+            "promisedReadyAt": date_offset(days),
+        });
+        let print_job = json!({
+            "advance": null, "customer": { "customerKey": customer },
+            "jobType": "mug", "quantity": 1, "status": "ready",
+            "items": [{ "description": "Printing", "quantity": 1,
+                        "source": { "type": "service", "unitPriceCents": 1_000 },
+                        "warranty": uncovered }],
+            "promisedReadyAt": date_offset(days),
+        });
+        for (uri, body) in [("/api/repairs", repair), ("/api/print-jobs", print_job)] {
+            let (status, saved) = send_authed(&app.router, "POST", uri, Some(body), &token).await;
+            assert_eq!(status, StatusCode::OK, "Body: {saved}");
+            let key = saved["data"]["key"].as_str().expect("a job has a key");
+            let (status, listed) = send_authed(
+                &app.router,
+                "GET",
+                "/api/reports/reminders?limit=100",
+                None,
+                &token,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "Body: {listed}");
+            assert!(find_reminder(&listed, key).is_none(), "{listed}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn reminders_payment_overdues_sort_before_job_overdues() {
     let app = common::spawn_app().await;

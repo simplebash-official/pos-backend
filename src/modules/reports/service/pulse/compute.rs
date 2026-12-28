@@ -6,12 +6,13 @@ use crate::core::utils::shop_day;
 use crate::domain::billing::{Invoice, InvoiceStatus};
 use crate::domain::employees::{EmployeeRole, EmployeeStatus};
 use crate::domain::inventory::Product;
+use crate::domain::jobs::is_job_in_progress;
 use crate::domain::print_jobs::PrintJob;
 use crate::domain::quotations::Quotation;
 use crate::domain::repairs::Repair;
 use crate::domain::reports::{
     DashboardPulse, PulseActivity, PulseFastMover, PulseLowStock, PulseQuotation,
-    PulseQuotationItem, PulseReadyRepair, PulseStage, PulseTechnician,
+    PulseQuotationItem, PulseReadyPrintJob, PulseReadyRepair, PulseStage, PulseTechnician,
 };
 use crate::modules::reports::service::best_sellers::best_sellers;
 
@@ -21,7 +22,7 @@ use std::collections::HashMap;
 /// Active jobs that mean a technician is full.
 const FULL_LOAD_JOBS: i64 = 5;
 
-/// Days a finished repair can wait before it is flagged as critical.
+/// Days a finished job can wait before it is flagged as critical.
 const CRITICAL_WAIT_DAYS: i64 = 3;
 
 const FAST_MOVERS_SHOWN: usize = 5;
@@ -93,31 +94,48 @@ pub(crate) fn pending_stock_quotations(
         .collect()
 }
 
-/// Repairs in the `ready` stage waiting for customer pickup, with wait duration.
-pub(crate) fn ready_repairs_from(repairs: &[Repair], now: DateTime<Utc>) -> Vec<PulseReadyRepair> {
-    repairs
-        .iter()
-        .filter(|r| r.status == "ready")
-        .map(|r| {
-            let days = (now - r.created_at).num_days();
-            PulseReadyRepair {
-                id: r.id.clone(),
-                ticket_number: r.ticket_number.clone(),
-                device_model: r.device_model.clone(),
-                customer_name: r.customer_name.clone(),
-                customer_phone: r.customer_phone.clone(),
-                created_at: r.created_at,
-                days_waiting: days,
-                severity: if days >= CRITICAL_WAIT_DAYS {
-                    "critical"
-                } else {
-                    "warning"
-                }
-                .to_string(),
-                amount_cents: r.price_cents,
-            }
-        })
-        .collect()
+/// Whole days a finished job has waited, and how urgent that makes it.
+fn waiting(created_at: DateTime<Utc>, now: DateTime<Utc>) -> (i64, String) {
+    let days = (now - created_at).num_days();
+    let severity = if days >= CRITICAL_WAIT_DAYS {
+        "critical"
+    } else {
+        "warning"
+    };
+    (days, severity.to_string())
+}
+
+/// A repair in the `ready` stage, waiting for customer pickup.
+fn ready_repair(repair: &Repair, now: DateTime<Utc>) -> PulseReadyRepair {
+    let (days_waiting, severity) = waiting(repair.created_at, now);
+    PulseReadyRepair {
+        id: repair.id.clone(),
+        ticket_number: repair.ticket_number.clone(),
+        device_model: repair.device_model.clone(),
+        customer_name: repair.customer_name.clone(),
+        customer_phone: repair.customer_phone.clone(),
+        created_at: repair.created_at,
+        days_waiting,
+        severity,
+        amount_cents: repair.price_cents,
+    }
+}
+
+/// A print job in the `ready` stage, waiting for customer pickup.
+fn ready_print_job(print_job: &PrintJob, now: DateTime<Utc>) -> PulseReadyPrintJob {
+    let (days_waiting, severity) = waiting(print_job.created_at, now);
+    PulseReadyPrintJob {
+        id: print_job.id.clone(),
+        ticket_number: print_job.ticket_number.clone(),
+        job_type: print_job.job_type.clone(),
+        quantity: i64::from(print_job.quantity),
+        customer_name: print_job.customer_name.clone(),
+        customer_phone: print_job.customer_phone.clone(),
+        created_at: print_job.created_at,
+        days_waiting,
+        severity,
+        amount_cents: print_job.price_cents,
+    }
 }
 
 pub fn compute(input: &PulseInput) -> DashboardPulse {
@@ -134,12 +152,20 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
         )
     };
 
-    let ready: Vec<&Repair> = input
+    let ready_repairs: Vec<PulseReadyRepair> = input
         .repairs
         .iter()
         .filter(|r| r.status == "ready")
+        .map(|r| ready_repair(r, input.now))
         .collect();
-    let is_active = |status: &str| matches!(status, "received" | "diagnosing" | "in_repair");
+    let ready_print_jobs: Vec<PulseReadyPrintJob> = input
+        .print_jobs
+        .iter()
+        .filter(|p| p.status == "ready")
+        .map(|p| ready_print_job(p, input.now))
+        .collect();
+    let waiting_repairs_cents: i64 = ready_repairs.iter().map(|r| r.amount_cents).sum();
+    let waiting_print_jobs_cents: i64 = ready_print_jobs.iter().map(|p| p.amount_cents).sum();
 
     let print_delivered_today = input
         .print_jobs
@@ -167,8 +193,14 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
                 .print_jobs
                 .iter()
                 .filter(|p| is_theirs(&p.assigned_employee_id));
-            let active: Vec<&Repair> = repairs.clone().filter(|r| is_active(&r.status)).collect();
-            let active_prints = print_jobs.clone().filter(|p| is_active(&p.status)).count();
+            let active: Vec<&Repair> = repairs
+                .clone()
+                .filter(|r| is_job_in_progress(&r.status))
+                .collect();
+            let active_prints = print_jobs
+                .clone()
+                .filter(|p| is_job_in_progress(&p.status))
+                .count();
             let completed_today = repairs
                 .map(|r| r.delivered_at)
                 .chain(print_jobs.map(|p| p.delivered_at))
@@ -246,8 +278,6 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
         })
         .collect();
 
-    let ready_repairs = ready_repairs_from(input.repairs, input.now);
-
     let mut sales: Vec<&Invoice> = input.recent_invoices.iter().collect();
     sales.sort_by_key(|a| std::cmp::Reverse(a.created_at));
     let mut repairs_latest: Vec<&Repair> = input.repairs.iter().collect();
@@ -324,31 +354,33 @@ pub fn compute(input: &PulseInput) -> DashboardPulse {
         active_repairs_count: input
             .repairs
             .iter()
-            .filter(|r| is_active(&r.status))
+            .filter(|r| is_job_in_progress(&r.status))
             .count() as i64,
-        ready_repairs_count: ready.len() as i64,
-        uncollected_ready_value_cents: ready.iter().map(|r| r.price_cents).sum(),
+        ready_repairs_count: ready_repairs.len() as i64,
+        ready_print_jobs_count: ready_print_jobs.len() as i64,
+        uncollected_ready_value_cents: waiting_repairs_cents + waiting_print_jobs_cents,
         active_print_jobs_count: input
             .print_jobs
             .iter()
-            .filter(|p| matches!(p.status.as_str(), "received" | "in_repair"))
+            .filter(|p| is_job_in_progress(&p.status))
             .count() as i64,
         repair_pipeline: stages(&[
             ("received", repair_count("received")),
             ("diagnosing", repair_count("diagnosing")),
             ("in_repair", repair_count("in_repair")),
-            ("ready", ready.len() as i64),
+            ("ready", ready_repairs.len() as i64),
         ]),
         print_pipeline: stages(&[
             ("received", print_count("received")),
             ("in_repair", print_count("in_repair")),
-            ("ready", print_count("ready")),
+            ("ready", ready_print_jobs.len() as i64),
             ("delivered", print_delivered_today),
         ]),
         technicians,
         fast_movers,
         low_stock,
         ready_repairs,
+        ready_print_jobs,
         recent_activity,
         pending_stock_quotations,
     }

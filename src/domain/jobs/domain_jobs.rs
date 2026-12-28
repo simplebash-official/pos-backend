@@ -22,11 +22,22 @@ pub enum JobKind {
     PrintJob,
 }
 
+/// The stored statuses of a job the shop is still working on. From `ready` on the work is done, so
+/// the job is neither open nor late: it waits for the customer. This is the only such list; every
+/// count, filter and reminder uses it.
+pub const IN_PROGRESS_JOB_STATUSES: [&str; 3] = ["received", "diagnosing", "in_repair"];
+
+/// Whether the shop is still working on a job with this stored status.
+#[must_use]
+pub fn is_job_in_progress(status: &str) -> bool {
+    IN_PROGRESS_JOB_STATUSES.contains(&status)
+}
+
 /// The part of the shop's work a job is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum JobStage {
-    /// Not yet handed back or cancelled.
+    /// Still being worked on (`IN_PROGRESS_JOB_STATUSES`): not ready, handed back or cancelled.
     Open,
     /// Open, with a promised day before the shop's today (the shop's calendar day, not UTC).
     Overdue,
@@ -134,10 +145,25 @@ pub struct JobStats {
     pub today_job_count: u64,
     /// Sum of `priceCents` of the jobs created today.
     pub today_revenue_cents: i64,
-    /// Jobs not yet handed back or cancelled.
+    /// Jobs still being worked on; a job ready for pickup is counted in `readyJobCount` only.
     pub open_job_count: u64,
     /// Open jobs whose promised day is before the shop's today.
     pub overdue_job_count: u64,
     /// Jobs ready for pickup.
     pub ready_job_count: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_received_diagnosing_and_in_repair_jobs_are_in_progress() {
+        for status in ["received", "diagnosing", "in_repair"] {
+            assert!(is_job_in_progress(status), "{status}");
+        }
+        for status in ["ready", "delivered", "cancelled"] {
+            assert!(!is_job_in_progress(status), "{status}");
+        }
+    }
 }

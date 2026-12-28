@@ -4,6 +4,7 @@ use crate::clients::sqlite::{SqlFilter, bson_to_iso, like_pattern, now_utc_iso};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
+use crate::domain::jobs::IN_PROGRESS_JOB_STATUSES;
 use crate::modules::job_tickets::JobTicket;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
@@ -23,8 +24,8 @@ pub(in crate::modules::job_tickets) struct JobCounts {
     pub today_job_count: u64,
     /// What those jobs charge.
     pub today_revenue_cents: i64,
-    /// Every job, of any day, that is neither delivered nor cancelled.
-    pub pending_job_count: u64,
+    /// Every job, of any day, still being worked on.
+    pub open_job_count: u64,
 }
 
 /// Counts today's jobs, adds up their prices and counts the ones still open, in one round trip.
@@ -55,11 +56,11 @@ pub(in crate::modules::job_tickets) async fn count_jobs<T: JobTicket>(
                             }
                         }
                     ],
-                    "pending": [
+                    "open": [
                         {
                             "$match": {
                                 "deleted_at": { "$exists": false },
-                                "status": { "$nin": ["delivered", "cancelled"] },
+                                "status": { "$in": IN_PROGRESS_JOB_STATUSES.to_vec() },
                             }
                         },
                         { "$count": "count" }
@@ -72,50 +73,54 @@ pub(in crate::modules::job_tickets) async fn count_jobs<T: JobTicket>(
                 return Ok(JobCounts {
                     today_job_count: 0,
                     today_revenue_cents: 0,
-                    pending_job_count: 0,
+                    open_job_count: 0,
                 });
             };
 
             let today_job_count = i64_from_facet_branch(&result, "today", "count")? as u64;
             let today_revenue_cents = i64_from_facet_branch(&result, "today", "sum")?;
-            let pending_job_count = i64_from_facet_branch(&result, "pending", "count")? as u64;
+            let open_job_count = i64_from_facet_branch(&result, "open", "count")? as u64;
 
             Ok(JobCounts {
                 today_job_count,
                 today_revenue_cents,
-                pending_job_count,
+                open_job_count,
             })
         }
         Db::Sqlite(pool) => {
             let start_iso = today_start.to_rfc3339();
             let end_iso = today_end.to_rfc3339();
 
-            let row = sqlx::query(&format!(
+            let in_progress = ["?"; IN_PROGRESS_JOB_STATUSES.len()].join(", ");
+            let sql = format!(
                 r#"
                 SELECT
                     COUNT(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE NULL END) as today_job_count,
                     COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN price_cents ELSE 0 END), 0) as today_revenue_cents,
-                    COUNT(CASE WHEN status NOT IN ('delivered', 'cancelled') THEN 1 ELSE NULL END) as pending_job_count
-                FROM {}
+                    COUNT(CASE WHEN status IN ({in_progress}) THEN 1 ELSE NULL END) as open_job_count
+                FROM {table}
                 WHERE deleted_at IS NULL
                 "#,
-                T::TABLE
-            ))
-            .bind(&start_iso)
-            .bind(&end_iso)
-            .bind(&start_iso)
-            .bind(&end_iso)
-            .fetch_one(pool)
-            .await?;
+                table = T::TABLE,
+            );
+            let mut query = sqlx::query(&sql)
+                .bind(&start_iso)
+                .bind(&end_iso)
+                .bind(&start_iso)
+                .bind(&end_iso);
+            for status in IN_PROGRESS_JOB_STATUSES {
+                query = query.bind(status);
+            }
+            let row = query.fetch_one(pool).await?;
 
             let today_job_count: i64 = row.get("today_job_count");
             let today_revenue_cents: i64 = row.get("today_revenue_cents");
-            let pending_job_count: i64 = row.get("pending_job_count");
+            let open_job_count: i64 = row.get("open_job_count");
 
             Ok(JobCounts {
                 today_job_count: today_job_count as u64,
                 today_revenue_cents,
-                pending_job_count: pending_job_count as u64,
+                open_job_count: open_job_count as u64,
             })
         }
     }
@@ -551,13 +556,13 @@ fn add_condition(clause: &Document, conditions: &mut Vec<String>, bindings: &mut
             .expect("a list filter compares with a text or a range");
         for (operator, bound) in range {
             match (operator.as_str(), bound) {
-                ("$nin", Bson::Array(excluded)) => {
+                ("$in", Bson::Array(allowed)) => {
                     conditions.push(format!(
-                        "{column} NOT IN ({})",
-                        vec!["?"; excluded.len()].join(", ")
+                        "{column} IN ({})",
+                        vec!["?"; allowed.len()].join(", ")
                     ));
-                    let excluded = excluded.iter().filter_map(Bson::as_str);
-                    bindings.extend(excluded.map(str::to_string));
+                    let allowed = allowed.iter().filter_map(Bson::as_str);
+                    bindings.extend(allowed.map(str::to_string));
                 }
                 ("$gte", Bson::DateTime(at)) => {
                     conditions.push(format!("{column} >= ?"));

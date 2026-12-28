@@ -84,7 +84,7 @@ pub(in crate::modules::jobs) async fn get_job_stats(
         let day = repairs::service::day_stats(db).await?;
         stats.today_job_count += day.today_job_count;
         stats.today_revenue_cents += day.today_revenue_cents;
-        stats.open_job_count += day.pending_job_count;
+        stats.open_job_count += day.open_job_count;
         stats.overdue_job_count += read_repairs(db, &stage_only(JobStage::Overdue), today, 1)
             .await?
             .1;
@@ -96,7 +96,7 @@ pub(in crate::modules::jobs) async fn get_job_stats(
         let day = print_jobs::service::day_stats(db).await?;
         stats.today_job_count += day.today_job_count;
         stats.today_revenue_cents += day.today_revenue_cents;
-        stats.open_job_count += day.pending_job_count;
+        stats.open_job_count += day.open_job_count;
         stats.overdue_job_count += read_print_jobs(db, &stage_only(JobStage::Overdue), today, 1)
             .await?
             .1;

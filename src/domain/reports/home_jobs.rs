@@ -16,27 +16,29 @@ pub enum HomeJobKind {
     PrintJob,
 }
 
-/// Open jobs sitting in one stage.
+/// Jobs in the shop sitting in one stage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeStageCount {
     /// `received`, `diagnosing` (repairs only), `in_repair` or `ready`.
     pub stage: String,
     pub count: u64,
-    /// Of `count`, the jobs whose promised day is before the shop's today.
+    /// Of `count`, the jobs whose promised day is before the shop's today; always 0 for `ready`,
+    /// whose work is done.
     pub overdue: u64,
 }
 
-/// The open jobs of one kind, by stage.
+/// The jobs of one kind still in the shop, by stage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeStageBoard {
     pub stages: Vec<HomeStageCount>,
+    /// Every job in the shop, ready for pickup included.
     pub open: u64,
     pub overdue: u64,
 }
 
-/// One open job.
+/// One job in the shop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeOpenJob {
@@ -81,8 +83,9 @@ pub struct HomeTechnician {
     pub employee_key: String,
     pub name: String,
     pub role: EmployeeRole,
-    /// Open jobs per stage (repairs and print jobs together), every stage present.
+    /// Jobs in the shop per stage (repairs and print jobs together), every stage present.
     pub stages: Vec<HomeStageCount>,
+    /// Every job of theirs in the shop, ready for pickup included.
     pub open: u64,
     pub overdue: u64,
     /// Jobs handed back during the shop's today.
@@ -96,6 +99,6 @@ pub struct HomeTechniciansResponse {
     pub server_time: DateTime<Utc>,
     /// Active employees who do job work (not sales or general staff), busiest first.
     pub technicians: Vec<HomeTechnician>,
-    /// Open jobs nobody is assigned to.
+    /// Jobs in the shop nobody is assigned to, ready for pickup included.
     pub unassigned_open: u64,
 }

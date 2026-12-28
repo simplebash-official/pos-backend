@@ -10,7 +10,8 @@ use utoipa::{IntoParams, ToSchema};
 pub struct DashboardPulse {
     pub active_repairs_count: i64,
     pub ready_repairs_count: i64,
-    /// Estimate plus parts of every repair waiting for pickup.
+    pub ready_print_jobs_count: i64,
+    /// What the customers pay for every repair and print job waiting for pickup.
     pub uncollected_ready_value_cents: i64,
     pub active_print_jobs_count: i64,
     pub repair_pipeline: Vec<PulseStage>,
@@ -19,6 +20,7 @@ pub struct DashboardPulse {
     pub fast_movers: Vec<PulseFastMover>,
     pub low_stock: Vec<PulseLowStock>,
     pub ready_repairs: Vec<PulseReadyRepair>,
+    pub ready_print_jobs: Vec<PulseReadyPrintJob>,
     pub recent_activity: Vec<PulseActivity>,
     pub pending_stock_quotations: Vec<PulseQuotation>,
 }
@@ -118,6 +120,25 @@ pub struct PulseReadyRepair {
     pub amount_cents: i64,
 }
 
+/// A print job ready for pickup and still waiting.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PulseReadyPrintJob {
+    pub id: String,
+    pub ticket_number: String,
+    /// The stored code of the print job's type, such as `mug`.
+    pub job_type: String,
+    pub quantity: i64,
+    pub customer_name: String,
+    pub customer_phone: String,
+    pub created_at: DateTime<Utc>,
+    pub days_waiting: i64,
+    /// `critical` after three days, otherwise `warning`.
+    pub severity: String,
+    /// What the customer will be asked for.
+    pub amount_cents: i64,
+}
+
 // ---------------------------------------------------------------------------
 // Dashboard pulse
 // ---------------------------------------------------------------------------
@@ -191,9 +212,9 @@ pub enum ReminderKind {
     CreditOverdue,
     /// A credit invoice due within the "due soon" window.
     CreditDueSoon,
-    /// A repair or print job whose promised-ready date has passed.
+    /// A repair or print job still being worked on whose promised-ready date has passed.
     JobOverdue,
-    /// A repair or print job promised ready within the "due soon" window.
+    /// A repair or print job still being worked on, promised ready within the "due soon" window.
     JobDueSoon,
     /// A warranty claim open longer than a week.
     ClaimSlow,

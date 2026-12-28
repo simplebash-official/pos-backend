@@ -5,6 +5,7 @@
 mod domain_jobs;
 
 pub use domain_jobs::DEFAULT_PAGE_LIMIT;
+pub use domain_jobs::IN_PROGRESS_JOB_STATUSES;
 pub use domain_jobs::JobDatePreset;
 pub use domain_jobs::JobFilter;
 pub use domain_jobs::JobKind;
@@ -16,3 +17,4 @@ pub use domain_jobs::JobStats;
 pub use domain_jobs::JobStatsQuery;
 pub use domain_jobs::MAX_PAGE_LIMIT;
 pub use domain_jobs::MAX_WINDOW;
+pub use domain_jobs::is_job_in_progress;

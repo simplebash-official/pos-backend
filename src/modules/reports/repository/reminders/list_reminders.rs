@@ -4,6 +4,7 @@ use crate::clients::sqlite::map_sqlite_row_to_document;
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::core::error::{AppError, AppResult};
 use crate::core::utils::shop_today;
+use crate::domain::jobs::IN_PROGRESS_JOB_STATUSES;
 use crate::domain::print_jobs::print_job_title;
 use crate::domain::reports::{ReminderEntry, ReminderKind};
 use crate::modules::billing::model::OpenCreditBill;
@@ -12,12 +13,11 @@ use chrono::NaiveDate;
 use futures_util::TryStreamExt;
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::{Bson, Document, doc};
+use sqlx::SqlitePool;
 
 fn collection(db: &TenantDatabase, name: &str) -> ScopedCollection<Document> {
     db.collection(name)
 }
-
-const CLOSED_JOB_STATUSES: [&str; 2] = ["delivered", "cancelled"];
 
 /// `positive` = overdue by N days, `negative` = due in N days, `0` = today.
 fn days_from_due(today: NaiveDate, date_str: &str) -> Option<i64> {
@@ -53,6 +53,21 @@ fn print_quantity(doc: &Document, key: &str) -> AppResult<i64> {
             "print job {key} has no quantity"
         ))),
     }
+}
+
+/// The jobs of `table` still being worked on that were promised for a day.
+async fn promised_jobs_sqlite(pool: &SqlitePool, table: &str) -> AppResult<Vec<Document>> {
+    let in_progress = ["?"; IN_PROGRESS_JOB_STATUSES.len()].join(", ");
+    let sql = format!(
+        "SELECT * FROM {table} WHERE promised_ready_at IS NOT NULL \
+         AND status IN ({in_progress}) AND deleted_at IS NULL"
+    );
+    let mut query = sqlx::query(&sql);
+    for status in IN_PROGRESS_JOB_STATUSES {
+        query = query.bind(status);
+    }
+    let rows = query.fetch_all(pool).await?;
+    Ok(rows.iter().map(map_sqlite_row_to_document).collect())
 }
 
 /// Merges the reminders of `credit_bills` and of the open jobs with `late_claims` (warranty claims
@@ -93,7 +108,7 @@ pub(crate) async fn list_reminders(
             let mut r_cursor = collection(db, "repairs")
                 .find(doc! {
                     "promised_ready_at": { "$ne": null },
-                    "status": { "$nin": CLOSED_JOB_STATUSES.to_vec() },
+                    "status": { "$in": IN_PROGRESS_JOB_STATUSES.to_vec() },
                     "deleted_at": { "$exists": false },
                 })
                 .await?;
@@ -105,7 +120,7 @@ pub(crate) async fn list_reminders(
             let mut pj_cursor = collection(db, "print_jobs")
                 .find(doc! {
                     "promised_ready_at": { "$ne": null },
-                    "status": { "$nin": CLOSED_JOB_STATUSES.to_vec() },
+                    "status": { "$in": IN_PROGRESS_JOB_STATUSES.to_vec() },
                     "deleted_at": { "$exists": false },
                 })
                 .await?;
@@ -115,25 +130,10 @@ pub(crate) async fn list_reminders(
 
             (repair_docs, print_job_docs)
         }
-        Db::Sqlite(pool) => {
-            let rep_rows = sqlx::query(
-                "SELECT * FROM repairs WHERE promised_ready_at IS NOT NULL AND status NOT IN ('delivered', 'cancelled') AND deleted_at IS NULL",
-            )
-            .fetch_all(pool)
-            .await?;
-            let repair_docs: Vec<Document> =
-                rep_rows.iter().map(map_sqlite_row_to_document).collect();
-
-            let pj_rows = sqlx::query(
-                "SELECT * FROM print_jobs WHERE promised_ready_at IS NOT NULL AND status NOT IN ('delivered', 'cancelled') AND deleted_at IS NULL",
-            )
-            .fetch_all(pool)
-            .await?;
-            let print_job_docs: Vec<Document> =
-                pj_rows.iter().map(map_sqlite_row_to_document).collect();
-
-            (repair_docs, print_job_docs)
-        }
+        Db::Sqlite(pool) => (
+            promised_jobs_sqlite(pool, "repairs").await?,
+            promised_jobs_sqlite(pool, "print_jobs").await?,
+        ),
     };
 
     for bill in credit_bills {
