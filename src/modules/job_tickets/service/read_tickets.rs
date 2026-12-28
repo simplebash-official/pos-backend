@@ -155,6 +155,21 @@ struct ListConditions {
     promised_before: Option<String>,
 }
 
+/// The job number a search names: the whole text is a number (`14`) or this kind's ticket number
+/// (`rep-14`). Digits inside other words ("iPhone 14") name no job.
+fn typed_job_number(search: &str, prefix: &str) -> Option<u64> {
+    let number = match search.split_once('-') {
+        Some((typed, number)) if typed.eq_ignore_ascii_case(prefix) => number,
+        Some(_) => return None,
+        None => search,
+    };
+    if !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    // What is left to fail is a blank number or one too long to be a job's: neither names a job.
+    number.parse().ok()
+}
+
 /// The one place a job list's stored-field filter is built, so every list agrees.
 fn list_filter<T: JobTicket>(conditions: ListConditions) -> AppResult<Document> {
     let mut clauses: Vec<Document> = Vec::new();
@@ -169,8 +184,7 @@ fn list_filter<T: JobTicket>(conditions: ListConditions) -> AppResult<Document> 
         ];
         matches.extend(T::also_searched(search));
 
-        let digits: String = search.chars().filter(char::is_ascii_digit).collect();
-        if let Ok(number) = digits.parse::<u64>() {
+        if let Some(number) = typed_job_number(search, T::NUMBER_PREFIX) {
             matches.push(doc! { "ticket_number": format!("{}-{number:06}", T::NUMBER_PREFIX) });
         }
         clauses.push(doc! { "$or": matches });
@@ -205,4 +219,28 @@ fn list_filter<T: JobTicket>(conditions: ListConditions) -> AppResult<Document> 
     } else {
         doc! { "$and": clauses }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_number_or_this_kinds_ticket_number_names_a_job() {
+        for search in ["14", "000014", "REP-14", "rep-000014"] {
+            assert_eq!(typed_job_number(search, "REP"), Some(14), "{search}");
+        }
+        for search in [
+            "iPhone 14",
+            "A6",
+            "PRN-14",
+            "REP-",
+            "REP-14b",
+            "+14",
+            "077-1234567",
+            "99999999999999999999999",
+        ] {
+            assert_eq!(typed_job_number(search, "REP"), None, "{search}");
+        }
+    }
 }

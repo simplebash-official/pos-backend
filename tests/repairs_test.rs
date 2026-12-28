@@ -466,26 +466,12 @@ async fn get_repair_by_id_and_key_and_update_status() {
     );
 }
 
-/// A unique tag with no digits: the repair search also reads any digits in the query as a
-/// ticket number (`REP-000012`), which would match other tests' repairs in a shared database.
-fn letters_only_tag() -> String {
-    uuid::Uuid::new_v4()
-        .simple()
-        .to_string()
-        .chars()
-        .take(12)
-        .map(|c| {
-            char::from(b'a' + u8::try_from(c.to_digit(16).expect("a hex digit")).expect("below 16"))
-        })
-        .collect()
-}
-
 #[tokio::test]
 async fn list_repairs_filters_by_search_and_status() {
     let app = common::spawn_app().await;
     let token = staff_token(&app.config);
 
-    let unique = letters_only_tag();
+    let unique = uuid::Uuid::new_v4().simple().to_string();
     let mut payload = sample_repair_payload(&app, "6666666").await;
     payload["customer"]["customerKey"] =
         json!(common::register_customer(&app, &format!("Findable-{unique}"), "0776666666").await);
@@ -528,7 +514,7 @@ async fn list_repairs_filters_by_date_preset() {
     let app = common::spawn_app().await;
     let token = staff_token(&app.config);
 
-    let unique = letters_only_tag();
+    let unique = uuid::Uuid::new_v4().simple().to_string();
     let name = format!("DatePreset-{unique}");
     let now = BsonDateTime::now();
     let yesterday = BsonDateTime::from_chrono(now.to_chrono() - chrono::Duration::days(1));

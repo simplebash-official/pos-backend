@@ -242,6 +242,17 @@ async fn scenario(app: &common::TestApp) {
         order(&list(app, &token, "search=mug").await),
         [p2.as_str(), p1.as_str()]
     );
+    // A ticket number may be typed short; digits inside other words are only text. No device is
+    // called "galaxy 3", and REP-000003 is not an answer to it.
+    assert_eq!(
+        order(&list(app, &token, "search=rep-3").await),
+        [r3.as_str()]
+    );
+    assert_eq!(
+        order(&list(app, &token, "search=PRN-2").await),
+        [p2.as_str()]
+    );
+    assert_eq!(list(app, &token, "search=galaxy%203").await["total"], 0);
     assert_eq!(list(app, &token, "datePreset=today").await["total"], 5);
     assert_eq!(
         list(app, &token, "search=nothing-like-this").await["total"],
