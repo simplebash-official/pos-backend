@@ -1,5 +1,6 @@
 use crate::domain::print_jobs::PrintJob;
 use crate::domain::repairs::Repair;
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -67,12 +68,39 @@ impl JobStage {
     }
 }
 
-/// The only date filter the list knows.
+/// What the list can be sorted by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum JobDatePreset {
-    /// Created today, in the shop's calendar.
-    Today,
+pub enum JobSortField {
+    /// The ticket number as text, so the kinds stay together (`PRN-` before `REP-`).
+    Ticket,
+    /// The customer's name; capital and small English letters count as the same.
+    Customer,
+    Created,
+    /// The promised day. Jobs without one come last in both directions.
+    Due,
+}
+
+/// Which way a sorted list runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum JobSortDirection {
+    Asc,
+    Desc,
+}
+
+/// The order a person asked for. Jobs that are equal in it stay newest change first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JobSort {
+    pub field: JobSortField,
+    pub direction: JobSortDirection,
+}
+
+/// Shop calendar days, both ends included; an absent end leaves that side open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DayRange {
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
 }
 
 /// Query for `GET /jobs`. Every filter is optional; none given lists every job.
@@ -90,8 +118,18 @@ pub struct JobListQuery {
     pub assigned_employee_id: Option<String>,
     /// Only the jobs of this registered customer. A blank key is refused.
     pub customer_key: Option<String>,
-    /// Only jobs created in this period.
-    pub date_preset: Option<JobDatePreset>,
+    /// Only jobs created on or after this shop day (`YYYY-MM-DD`).
+    pub created_from: Option<String>,
+    /// Only jobs created on or before this shop day (`YYYY-MM-DD`).
+    pub created_to: Option<String>,
+    /// Only jobs promised on or after this day (`YYYY-MM-DD`); leaves out jobs without a due date.
+    pub due_from: Option<String>,
+    /// Only jobs promised on or before this day (`YYYY-MM-DD`); leaves out jobs without a due date.
+    pub due_to: Option<String>,
+    /// Sort by this instead of newest change first. Needs `sortDirection`.
+    pub sort_by: Option<JobSortField>,
+    /// Which way to sort. Needs `sortBy`.
+    pub sort_direction: Option<JobSortDirection>,
     /// Page number, from 1.
     pub page: Option<u64>,
     /// Rows per page, 1 to 100 (25 when absent).
@@ -99,13 +137,14 @@ pub struct JobListQuery {
 }
 
 /// A job list request's filters after checking: text is trimmed and never blank.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobFilter {
     pub stage: Option<JobStage>,
     pub search: Option<String>,
     pub assigned_employee_id: Option<String>,
     pub customer_key: Option<String>,
-    pub created_today: bool,
+    pub created: DayRange,
+    pub due: DayRange,
 }
 
 /// One row of the combined list: the whole job, so the screen can open it without another read.
@@ -116,7 +155,7 @@ pub enum JobListItem {
     PrintJob(PrintJob),
 }
 
-/// Response of `GET /jobs`: one page of jobs, newest change first.
+/// Response of `GET /jobs`: one page of jobs, newest change first unless a sort was asked for.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct JobListResponse {

@@ -15,8 +15,8 @@ use utoipa_axum::routes;
 #[utoipa::path(get, path = "/", tag = modules::JOBS, params(JobListQuery),
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "One page of repair and print jobs, newest change first", body = ApiResponse<JobListResponse>),
-        (status = 400, description = "A blank filter, or a page deeper than the list reaches", body = ErrorResponse),
+        (status = 200, description = "One page of repair and print jobs, newest change first unless a sort is asked for", body = ApiResponse<JobListResponse>),
+        (status = 400, description = "A blank filter, a date that is not a day, a range that ends before it starts, half a sort, or a page deeper than the list reaches", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
     )
 )]

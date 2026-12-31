@@ -1,13 +1,16 @@
 //! The combined Jobs list, on SQLite and on a throwaway Atlas database: repairs and print jobs in
-//! one newest-change-first order, every filter, paging, the page cap and the stats.
+//! one newest-change-first order, every filter, sorting, paging, the page cap and the stats.
 
 mod common;
 
 use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{Request, StatusCode};
+use mongodb::bson::{DateTime as BsonDateTime, Document, doc};
 use serde_json::{Value, json};
+use simplebash_pos_backend::clients::db::Db;
 use simplebash_pos_backend::core::constants::roles;
+use simplebash_pos_backend::core::utils::shop_today;
 use simplebash_pos_backend::domain::users::Role;
 use tower::ServiceExt;
 
@@ -67,7 +70,6 @@ fn text(value: &Value) -> String {
     value.as_str().expect("the value is a string").to_string()
 }
 
-/// The keys on one page of a list, sorted.
 /// The keys of one page, in the order the list gave them.
 fn order(page: &Value) -> Vec<String> {
     page["jobs"]
@@ -253,7 +255,9 @@ async fn scenario(app: &common::TestApp) {
         [p2.as_str()]
     );
     assert_eq!(list(app, &token, "search=galaxy%203").await["total"], 0);
-    assert_eq!(list(app, &token, "datePreset=today").await["total"], 5);
+    let today = shop_today();
+    let created_today = format!("createdFrom={today}&createdTo={today}");
+    assert_eq!(list(app, &token, &created_today).await["total"], 5);
     assert_eq!(
         list(app, &token, "search=nothing-like-this").await["total"],
         0
@@ -306,6 +310,155 @@ async fn scenario(app: &common::TestApp) {
     assert_eq!(waiting["jobType"], "mug", "{pulse}");
     assert_eq!(waiting["quantity"], 2, "{pulse}");
     assert_eq!(waiting["customerName"], "Kamal Silva", "{pulse}");
+}
+
+/// Moves the moment a stored job was created, and nothing else.
+async fn set_created_at(app: &common::TestApp, table: &str, key: &str, at: &str) {
+    match &app.db_handle {
+        Db::Sqlite(pool) => {
+            let done = sqlx::query(&format!("UPDATE {table} SET created_at = ? WHERE key = ?"))
+                .bind(at)
+                .bind(key)
+                .execute(pool)
+                .await
+                .expect("the row is updated");
+            assert_eq!(done.rows_affected(), 1);
+        }
+        Db::Mongo(_) => {
+            let at = BsonDateTime::parse_rfc3339_str(at).expect("a valid time");
+            let done = app
+                .mongo()
+                .collection::<Document>(table)
+                .update_one(doc! { "key": key }, doc! { "$set": { "created_at": at } })
+                .await
+                .expect("the job is updated");
+            assert_eq!(done.matched_count, 1);
+        }
+    }
+}
+
+/// Sorting by each column, both ways and page by page, and the two date ranges.
+async fn sorting_and_dates(app: &common::TestApp) {
+    let token = common::mint_token(
+        &app.config,
+        Some(Role::Admin),
+        roles::default_permissions(Role::Admin),
+    );
+    // Compared letter by letter, "amal" would come after the capitals.
+    let amal = common::register_customer(app, "amal", "0771111111").await;
+    let bandu = common::register_customer(app, "Bandu", "0772222222").await;
+    let chari = common::register_customer(app, "Chari", "0773333333").await;
+
+    // A shop day starts at 18:30 UTC of the day before. Oldest change first.
+    let mut keys = Vec::new();
+    for (table, customer, due, created_at) in [
+        (
+            "repairs",
+            &chari,
+            Some("2030-02-10"),
+            "2026-03-01T18:29:59+00:00",
+        ),
+        (
+            "print_jobs",
+            &amal,
+            Some("2030-02-10"),
+            "2026-03-01T18:30:00+00:00",
+        ),
+        ("repairs", &bandu, None, "2026-03-02T18:29:59+00:00"),
+        ("print_jobs", &amal, None, "2026-03-02T18:30:00+00:00"),
+        (
+            "repairs",
+            &bandu,
+            Some("2030-01-05"),
+            "2026-03-02T18:30:00+00:00",
+        ),
+    ] {
+        let mut body = json!({ "advance": null, "customer": { "customerKey": customer },
+                               "status": "received", "promisedReadyAt": due, "items": [] });
+        let path = if table == "repairs" {
+            body["deviceModel"] = json!("Phone");
+            body["issueDescription"] = json!("Broken");
+            "/api/repairs"
+        } else {
+            body["jobType"] = json!("mug");
+            body["quantity"] = json!(1);
+            "/api/print-jobs"
+        };
+        let key = make(app, &token, path, body).await;
+        set_created_at(app, table, &key, created_at).await;
+        keys.push(key);
+    }
+    let [r1, p1, r2, p2, r3] = keys.as_slice() else {
+        panic!("five jobs were made");
+    };
+
+    for (sort, wanted) in [
+        ("sortBy=ticket&sortDirection=asc", [p1, p2, r1, r2, r3]),
+        ("sortBy=ticket&sortDirection=desc", [r3, r2, r1, p2, p1]),
+        // Equal values stay newest change first, in both directions.
+        ("sortBy=customer&sortDirection=asc", [p2, p1, r3, r2, r1]),
+        ("sortBy=customer&sortDirection=desc", [r1, r3, r2, p2, p1]),
+        ("sortBy=created&sortDirection=asc", [r1, p1, r2, r3, p2]),
+        ("sortBy=created&sortDirection=desc", [r3, p2, r2, p1, r1]),
+        // No due date is last both ways.
+        ("sortBy=due&sortDirection=asc", [r3, p1, r1, p2, r2]),
+        ("sortBy=due&sortDirection=desc", [p1, r1, r3, p2, r2]),
+    ] {
+        let whole = list(app, &token, sort).await;
+        assert_eq!(order(&whole).iter().collect::<Vec<_>>(), wanted, "{sort}");
+        let mut walked = Vec::new();
+        for page in 1..=3 {
+            let query = format!("{sort}&limit=2&page={page}");
+            walked.extend(order(&list(app, &token, &query).await));
+        }
+        assert_eq!(walked.iter().collect::<Vec<_>>(), wanted, "{sort}, paged");
+    }
+
+    for (dates, wanted) in [
+        ("createdFrom=2026-03-02&createdTo=2026-03-02", vec![r2, p1]),
+        ("createdTo=2026-03-01", vec![r1]),
+        ("createdFrom=2026-03-03", vec![r3, p2]),
+        ("dueFrom=2030-02-10&dueTo=2030-02-10", vec![p1, r1]),
+        ("dueFrom=2030-01-06", vec![p1, r1]),
+        ("dueTo=2030-01-05", vec![r3]),
+        ("createdFrom=2026-03-02&dueTo=2030-02-10", vec![r3, p1]),
+        ("stage=ready&createdFrom=2026-03-01", vec![]),
+        (
+            "createdFrom=2026-03-02&sortBy=customer&sortDirection=asc&kind=print_job",
+            vec![p2, p1],
+        ),
+    ] {
+        let page = list(app, &token, dates).await;
+        assert_eq!(order(&page).iter().collect::<Vec<_>>(), wanted, "{dates}");
+        assert_eq!(page["total"], wanted.len(), "{dates}");
+    }
+
+    for mistake in [
+        "createdFrom=yesterday",
+        "createdTo=",
+        "dueFrom=2026-02-30",
+        "dueTo=99999-01-01",
+        "createdFrom=2026-03-02&createdTo=2026-03-01",
+        "dueFrom=2026-03-02&dueTo=2026-03-01",
+        "sortBy=due",
+        "sortDirection=asc",
+    ] {
+        let (status, body) = send(app, "GET", &format!("/api/jobs?{mistake}"), None, &token).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{mistake}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn jobs_sorting_and_dates_on_sqlite() {
+    let app = common::spawn_app_sqlite().await;
+    sorting_and_dates(&app).await;
+}
+
+#[tokio::test]
+async fn jobs_sorting_and_dates_on_mongo() {
+    let app = common::spawn_app_isolated().await;
+    sorting_and_dates(&app).await;
+    app.mongo().drop().await.ok();
 }
 
 #[tokio::test]

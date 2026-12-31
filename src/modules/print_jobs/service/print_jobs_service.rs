@@ -11,7 +11,7 @@ use crate::domain::advances::{AdvanceJob, AdvanceJobKind};
 use crate::domain::billing::Handover;
 use crate::domain::customers::Customer;
 use crate::domain::job_one_line::JobOneLine;
-use crate::domain::jobs::JobFilter;
+use crate::domain::jobs::{JobFilter, JobSort};
 use crate::domain::print_jobs::{
     CreatePrintJobRequest, CreatedPrintJob, PrintJob, PrintJobAssignment, PrintJobFrame,
     PrintJobItem, PrintJobKind, PrintJobListQuery, PrintJobListResponse, PrintJobType,
@@ -408,16 +408,17 @@ pub async fn list_print_jobs(db: &Db, query: PrintJobListQuery) -> AppResult<Pri
     })
 }
 
-/// The combined Jobs list's read of print jobs: the newest `take` print jobs matching `filter`
-/// (`updated_at` then `key`, newest first) and how many match in all. `today` is the shop day
+/// The combined Jobs list's read of print jobs: the first `take` print jobs matching `filter` in the
+/// order `sort` asks for, and how many match in all. `today` is the shop day
 /// the "overdue" stage is judged against.
 pub(crate) async fn list_for_jobs(
     db: &Db,
     filter: &JobFilter,
+    sort: Option<JobSort>,
     today: NaiveDate,
     take: u64,
 ) -> AppResult<(Vec<PrintJob>, u64)> {
-    job_tickets::service::list_for_jobs::<PrintJobDocument>(db, filter, today, take).await
+    job_tickets::service::list_for_jobs::<PrintJobDocument>(db, filter, sort, today, take).await
 }
 
 /// Cross-module hook, called by `billing::service::sale::complete_sale` when an invoice bills a
