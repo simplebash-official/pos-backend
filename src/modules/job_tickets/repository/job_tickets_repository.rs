@@ -4,12 +4,12 @@ use crate::clients::sqlite::{SqlFilter, bson_to_iso, like_pattern, now_utc_iso};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
-use crate::domain::jobs::IN_PROGRESS_JOB_STATUSES;
+use crate::domain::jobs::{IN_PROGRESS_JOB_STATUSES, JobSort, JobSortDirection, JobSortField};
 use crate::modules::job_tickets::JobTicket;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::oid::ObjectId;
-use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
+use mongodb::bson::{self, Bson, DateTime as BsonDateTime, Document, doc};
 use mongodb::options::ReturnDocument;
 use sqlx::Row;
 
@@ -231,9 +231,68 @@ pub(in crate::modules::job_tickets) async fn find_by_key<T: JobTicket>(
     }
 }
 
+/// The field a MongoDB sort works out for itself, removed again before the job is read.
+const SORT_VALUE: &str = "sort_value";
+
+/// The MongoDB stages that put jobs in the order `sort` asks for. `jobs_service` merges the kinds
+/// by the same rules, and [`sqlite_order`] is the other store's copy of them.
+fn mongo_order(sort: Option<JobSort>) -> Vec<Document> {
+    let newest_change = doc! { "updated_at": -1, "key": -1 };
+    let Some(JobSort { field, direction }) = sort else {
+        return vec![doc! { "$sort": newest_change }];
+    };
+    let direction = match direction {
+        JobSortDirection::Asc => 1,
+        JobSortDirection::Desc => -1,
+    };
+    let (worked_out, mut order) = match field {
+        JobSortField::Ticket => (None, doc! { "ticket_number": direction }),
+        JobSortField::Created => (None, doc! { "created_at": direction }),
+        JobSortField::Customer => (
+            Some(doc! { "$toLower": "$customer_name" }),
+            doc! { SORT_VALUE: direction },
+        ),
+        // Whether the day is missing comes first and always ascending, so those jobs are last.
+        JobSortField::Due => (
+            Some(doc! { "$eq": [{ "$ifNull": ["$promised_ready_at", Bson::Null] }, Bson::Null] }),
+            doc! { SORT_VALUE: 1, "promised_ready_at": direction },
+        ),
+    };
+    order.extend(newest_change);
+    let mut stages = Vec::new();
+    if let Some(value) = worked_out {
+        stages.push(doc! { "$addFields": { SORT_VALUE: value } });
+    }
+    stages.push(doc! { "$sort": order });
+    stages
+}
+
+/// The SQLite `ORDER BY` for `sort`; see [`mongo_order`]. `lower` folds English letters only,
+/// like `$toLower`.
+fn sqlite_order(sort: Option<JobSort>) -> String {
+    let newest_change = "updated_at DESC, key DESC";
+    let Some(JobSort { field, direction }) = sort else {
+        return newest_change.to_string();
+    };
+    let direction = match direction {
+        JobSortDirection::Asc => "ASC",
+        JobSortDirection::Desc => "DESC",
+    };
+    let column = match field {
+        JobSortField::Ticket => "ticket_number",
+        JobSortField::Created => "created_at",
+        JobSortField::Customer => "lower(customer_name)",
+        JobSortField::Due => "promised_ready_at IS NULL, promised_ready_at",
+    };
+    format!("{column} {direction}, {newest_change}")
+}
+
+/// Up to `limit` jobs matching `filter` after the first `skip`, in the order `sort` asks for
+/// (newest change first when `None`), and how many match in all.
 pub(in crate::modules::job_tickets) async fn list<T: JobTicket>(
     db: &Db,
     filter: Document,
+    sort: Option<JobSort>,
     skip: u64,
     limit: u64,
 ) -> AppResult<(Vec<T>, u64)> {
@@ -248,16 +307,16 @@ pub(in crate::modules::job_tickets) async fn list<T: JobTicket>(
                 .count_documents(effective_filter.clone())
                 .await?;
 
-            let mut cursor = tickets::<T>(db)
-                .find(effective_filter)
-                .sort(doc! { "updated_at": -1, "key": -1 })
-                .skip(skip)
-                .limit(limit as i64)
-                .await?;
+            let mut pipeline = vec![doc! { "$match": effective_filter }];
+            pipeline.extend(mongo_order(sort));
+            pipeline.push(doc! { "$skip": skip as i64 });
+            pipeline.push(doc! { "$limit": limit as i64 });
+            pipeline.push(doc! { "$unset": SORT_VALUE });
+            let mut cursor = tickets::<T>(db).aggregate(pipeline).await?;
 
             let mut items = Vec::new();
             while let Some(document) = cursor.try_next().await? {
-                items.push(document);
+                items.push(bson::deserialize_from_document(document)?);
             }
             Ok((items, total))
         }
@@ -279,8 +338,9 @@ pub(in crate::modules::job_tickets) async fn list<T: JobTicket>(
             let total: i64 = count_row.get("total");
 
             let select_sql = format!(
-                "SELECT * FROM {} WHERE {where_clause} ORDER BY updated_at DESC, key DESC LIMIT ? OFFSET ?",
-                T::TABLE
+                "SELECT * FROM {} WHERE {where_clause} ORDER BY {} LIMIT ? OFFSET ?",
+                T::TABLE,
+                sqlite_order(sort)
             );
             let mut select_query = sqlx::query(&select_sql);
             for b in &bindings {
@@ -574,6 +634,14 @@ fn add_condition(clause: &Document, conditions: &mut Vec<String>, bindings: &mut
                 }
                 ("$lt", Bson::String(day)) => {
                     conditions.push(format!("{column} < ?"));
+                    bindings.push(day.clone());
+                }
+                ("$gte", Bson::String(day)) => {
+                    conditions.push(format!("{column} >= ?"));
+                    bindings.push(day.clone());
+                }
+                ("$lte", Bson::String(day)) => {
+                    conditions.push(format!("{column} <= ?"));
                     bindings.push(day.clone());
                 }
                 _ => unreachable!("a job list never filters with {operator}"),

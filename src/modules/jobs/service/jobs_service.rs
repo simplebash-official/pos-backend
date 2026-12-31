@@ -1,21 +1,23 @@
 //! Reads every kind of job through its own module and merges the answers into one list.
 //!
-//! Each kind returns its first `skip + limit` rows in `(updated_at, key)` descending order, so the
-//! page is the slice of the merged order that starts at `skip`. Keys carry a per-kind prefix, so
-//! two jobs never compare equal and the merged order is total.
+//! Each kind returns its first `skip + limit` rows in the order asked for, so the page is the slice
+//! of the merged order that starts at `skip`. Every order ends in `(updated_at, key)` descending;
+//! keys carry a per-kind prefix, so two jobs never compare equal and the merged order is total.
 
 use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{calculate_pagination, shop_today};
+use crate::core::utils::{calculate_pagination, parse_day, shop_today};
 use crate::domain::jobs::{
-    DEFAULT_PAGE_LIMIT, JobDatePreset, JobFilter, JobKind, JobListItem, JobListQuery,
-    JobListResponse, JobStage, JobStats, JobStatsQuery, MAX_PAGE_LIMIT, MAX_WINDOW,
+    DEFAULT_PAGE_LIMIT, DayRange, JobFilter, JobKind, JobListItem, JobListQuery, JobListResponse,
+    JobSort, JobSortDirection, JobSortField, JobStage, JobStats, JobStatsQuery, MAX_PAGE_LIMIT,
+    MAX_WINDOW,
 };
 use crate::domain::print_jobs::PrintJob;
 use crate::domain::repairs::Repair;
 use crate::modules::{print_jobs, repairs};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use std::cmp::Ordering;
 
 /// One page of the combined list.
 pub(in crate::modules::jobs) async fn list_jobs(
@@ -35,14 +37,21 @@ pub(in crate::modules::jobs) async fn list_jobs(
         ));
     }
     let filter = check_filter(&query)?;
+    let sort = check_sort(&query)?;
     let today = shop_today();
 
     let (repair_rows, print_rows) = match query.kind {
-        Some(JobKind::Repair) => (read_repairs(db, &filter, today, window).await?, empty()),
-        Some(JobKind::PrintJob) => (empty(), read_print_jobs(db, &filter, today, window).await?),
+        Some(JobKind::Repair) => (
+            read_repairs(db, &filter, sort, today, window).await?,
+            empty(),
+        ),
+        Some(JobKind::PrintJob) => (
+            empty(),
+            read_print_jobs(db, &filter, sort, today, window).await?,
+        ),
         None => tokio::try_join!(
-            read_repairs(db, &filter, today, window),
-            read_print_jobs(db, &filter, today, window)
+            read_repairs(db, &filter, sort, today, window),
+            read_print_jobs(db, &filter, sort, today, window)
         )?,
     };
     let total = repair_rows.1 + print_rows.1;
@@ -55,7 +64,7 @@ pub(in crate::modules::jobs) async fn list_jobs(
             .collect(),
         skip,
         limit,
-        list_order,
+        |a, b| list_order(sort, a, b),
     );
 
     Ok(JobListResponse {
@@ -85,10 +94,10 @@ pub(in crate::modules::jobs) async fn get_job_stats(
         stats.today_job_count += day.today_job_count;
         stats.today_revenue_cents += day.today_revenue_cents;
         stats.open_job_count += day.open_job_count;
-        stats.overdue_job_count += read_repairs(db, &stage_only(JobStage::Overdue), today, 1)
+        stats.overdue_job_count += read_repairs(db, &stage_only(JobStage::Overdue), None, today, 1)
             .await?
             .1;
-        stats.ready_job_count += read_repairs(db, &stage_only(JobStage::Ready), today, 1)
+        stats.ready_job_count += read_repairs(db, &stage_only(JobStage::Ready), None, today, 1)
             .await?
             .1;
     }
@@ -97,10 +106,11 @@ pub(in crate::modules::jobs) async fn get_job_stats(
         stats.today_job_count += day.today_job_count;
         stats.today_revenue_cents += day.today_revenue_cents;
         stats.open_job_count += day.open_job_count;
-        stats.overdue_job_count += read_print_jobs(db, &stage_only(JobStage::Overdue), today, 1)
-            .await?
-            .1;
-        stats.ready_job_count += read_print_jobs(db, &stage_only(JobStage::Ready), today, 1)
+        stats.overdue_job_count +=
+            read_print_jobs(db, &stage_only(JobStage::Overdue), None, today, 1)
+                .await?
+                .1;
+        stats.ready_job_count += read_print_jobs(db, &stage_only(JobStage::Ready), None, today, 1)
             .await?
             .1;
     }
@@ -114,29 +124,28 @@ fn empty<T>() -> (Vec<T>, u64) {
 fn stage_only(stage: JobStage) -> JobFilter {
     JobFilter {
         stage: Some(stage),
-        search: None,
-        assigned_employee_id: None,
-        customer_key: None,
-        created_today: false,
+        ..JobFilter::default()
     }
 }
 
 async fn read_repairs(
     db: &Db,
     filter: &JobFilter,
+    sort: Option<JobSort>,
     today: NaiveDate,
     take: u64,
 ) -> AppResult<(Vec<Repair>, u64)> {
-    repairs::service::list_for_jobs(db, filter, today, take).await
+    repairs::service::list_for_jobs(db, filter, sort, today, take).await
 }
 
 async fn read_print_jobs(
     db: &Db,
     filter: &JobFilter,
+    sort: Option<JobSort>,
     today: NaiveDate,
     take: u64,
 ) -> AppResult<(Vec<PrintJob>, u64)> {
-    print_jobs::service::list_for_jobs(db, filter, today, take).await
+    print_jobs::service::list_for_jobs(db, filter, sort, today, take).await
 }
 
 /// Trims the text filters. A blank search means no search (the box was cleared); a blank key is
@@ -156,8 +165,54 @@ fn check_filter(query: &JobListQuery) -> AppResult<JobFilter> {
             query.assigned_employee_id.as_deref(),
         )?,
         customer_key: non_blank("customerKey", query.customer_key.as_deref())?,
-        created_today: query.date_preset == Some(JobDatePreset::Today),
+        created: day_range(
+            "created date",
+            query.created_from.as_deref(),
+            query.created_to.as_deref(),
+        )?,
+        due: day_range(
+            "due date",
+            query.due_from.as_deref(),
+            query.due_to.as_deref(),
+        )?,
     })
+}
+
+/// The days a pair of date filters names; `label` says which pair in a refusal.
+fn day_range(label: &str, from: Option<&str>, to: Option<&str>) -> AppResult<DayRange> {
+    let day = |value: &str| {
+        let day = parse_day(label, value)?;
+        // Days are also compared as `YYYY-MM-DD` text, which only sorts right with four digits.
+        if (1000..=9999).contains(&day.year()) {
+            Ok(day)
+        } else {
+            Err(AppError::validation(format!(
+                "Please pick a valid {label}."
+            )))
+        }
+    };
+    let range = DayRange {
+        from: from.map(day).transpose()?,
+        to: to.map(day).transpose()?,
+    };
+    if let (Some(from), Some(to)) = (range.from, range.to)
+        && from > to
+    {
+        return Err(AppError::validation(format!(
+            "The first {label} cannot be after the last one."
+        )));
+    }
+    Ok(range)
+}
+
+fn check_sort(query: &JobListQuery) -> AppResult<Option<JobSort>> {
+    match (query.sort_by, query.sort_direction) {
+        (Some(field), Some(direction)) => Ok(Some(JobSort { field, direction })),
+        (None, None) => Ok(None),
+        _ => Err(AppError::validation(
+            "sortBy and sortDirection must be sent together.",
+        )),
+    }
 }
 
 fn non_blank(name: &str, value: Option<&str>) -> AppResult<Option<String>> {
@@ -173,22 +228,73 @@ fn non_blank(name: &str, value: Option<&str>) -> AppResult<Option<String>> {
         .transpose()
 }
 
-/// What the merge orders by: newest change first, then the larger key.
-fn list_order(item: &JobListItem) -> (DateTime<Utc>, String) {
+/// The values of one row that an order can look at.
+struct OrderFields<'row> {
+    ticket_number: &'row str,
+    customer_name: &'row str,
+    created_at: DateTime<Utc>,
+    promised_ready_at: Option<&'row str>,
+    updated_at: DateTime<Utc>,
+    key: &'row str,
+}
+
+fn order_fields(item: &JobListItem) -> OrderFields<'_> {
     match item {
-        JobListItem::Repair(repair) => (repair.updated_at, repair.key.clone()),
-        JobListItem::PrintJob(print_job) => (print_job.updated_at, print_job.key.clone()),
+        JobListItem::Repair(job) => OrderFields {
+            ticket_number: &job.ticket_number,
+            customer_name: &job.customer_name,
+            created_at: job.created_at,
+            promised_ready_at: job.promised_ready_at.as_deref(),
+            updated_at: job.updated_at,
+            key: &job.key,
+        },
+        JobListItem::PrintJob(job) => OrderFields {
+            ticket_number: &job.ticket_number,
+            customer_name: &job.customer_name,
+            created_at: job.created_at,
+            promised_ready_at: job.promised_ready_at.as_deref(),
+            updated_at: job.updated_at,
+            key: &job.key,
+        },
     }
 }
 
-/// Merges two lists that are each sorted newest first and returns `limit` rows after the first
-/// `skip` of the merged order. `order` gives the sort key; larger comes first.
-fn merge_page<T, K: Ord>(
+/// Which of two rows comes first (`Less`): the same rules as `job_tickets`' stored-data order.
+fn list_order(sort: Option<JobSort>, a: &JobListItem, b: &JobListItem) -> Ordering {
+    let (a, b) = (order_fields(a), order_fields(b));
+    sort.map_or(Ordering::Equal, |sort| chosen_order(sort, &a, &b))
+        .then_with(|| b.updated_at.cmp(&a.updated_at))
+        .then_with(|| b.key.cmp(a.key))
+}
+
+fn chosen_order(sort: JobSort, a: &OrderFields<'_>, b: &OrderFields<'_>) -> Ordering {
+    let ascending = match sort.field {
+        JobSortField::Ticket => a.ticket_number.cmp(b.ticket_number),
+        JobSortField::Customer => {
+            let name = |row: &OrderFields<'_>| row.customer_name.to_ascii_lowercase();
+            name(a).cmp(&name(b))
+        }
+        JobSortField::Created => a.created_at.cmp(&b.created_at),
+        JobSortField::Due => match (a.promised_ready_at, b.promised_ready_at) {
+            (Some(a), Some(b)) => a.cmp(b),
+            // A job without a due date is last whichever way the list runs.
+            (a, b) => return a.is_none().cmp(&b.is_none()),
+        },
+    };
+    match sort.direction {
+        JobSortDirection::Asc => ascending,
+        JobSortDirection::Desc => ascending.reverse(),
+    }
+}
+
+/// Merges two lists that are each sorted by `order` and returns `limit` rows after the first
+/// `skip` of the merged order.
+fn merge_page<T>(
     first: Vec<T>,
     second: Vec<T>,
     skip: u64,
     limit: u64,
-    order: impl Fn(&T) -> K,
+    order: impl Fn(&T, &T) -> Ordering,
 ) -> Vec<T> {
     let mut first = first.into_iter().peekable();
     let mut second = second.into_iter().peekable();
@@ -196,7 +302,7 @@ fn merge_page<T, K: Ord>(
     let mut merged = Vec::new();
     while merged.len() < wanted {
         let take_first = match (first.peek(), second.peek()) {
-            (Some(a), Some(b)) => order(a) > order(b),
+            (Some(a), Some(b)) => order(a, b).is_lt(),
             (Some(_), None) => true,
             (None, Some(_)) => false,
             (None, None) => break,
@@ -224,7 +330,7 @@ mod tests {
     }
 
     fn page(first: &[(i64, &str)], second: &[(i64, &str)], skip: u64, limit: u64) -> Vec<String> {
-        merge_page(rows(first), rows(second), skip, limit, |row| row.clone())
+        merge_page(rows(first), rows(second), skip, limit, |a, b| b.cmp(a))
             .into_iter()
             .map(|(_, key)| key)
             .collect()

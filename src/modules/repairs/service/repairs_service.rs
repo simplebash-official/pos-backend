@@ -9,7 +9,7 @@ use crate::core::utils::calculate_pagination;
 use crate::domain::advances::{AdvanceJob, AdvanceJobKind};
 use crate::domain::billing::Handover;
 use crate::domain::job_one_line::JobOneLine;
-use crate::domain::jobs::JobFilter;
+use crate::domain::jobs::{JobFilter, JobSort};
 use crate::domain::repairs::{
     CreateRepairRequest, CreatedRepair, Repair, RepairAssignment, RepairItem, RepairKind,
     RepairListQuery, RepairListResponse, UpdateRepairRequest,
@@ -309,16 +309,17 @@ pub async fn list_repairs(db: &Db, query: RepairListQuery) -> AppResult<RepairLi
     })
 }
 
-/// The combined Jobs list's read of repairs: the newest `take` repairs matching `filter`
-/// (`updated_at` then `key`, newest first) and how many match in all. `today` is the shop day
+/// The combined Jobs list's read of repairs: the first `take` repairs matching `filter` in the
+/// order `sort` asks for, and how many match in all. `today` is the shop day
 /// the "overdue" stage is judged against.
 pub(crate) async fn list_for_jobs(
     db: &Db,
     filter: &JobFilter,
+    sort: Option<JobSort>,
     today: NaiveDate,
     take: u64,
 ) -> AppResult<(Vec<Repair>, u64)> {
-    job_tickets::service::list_for_jobs::<RepairDocument>(db, filter, today, take).await
+    job_tickets::service::list_for_jobs::<RepairDocument>(db, filter, sort, today, take).await
 }
 
 /// Cross-module hook, called by `billing::service::sale::complete_sale` when an invoice bills a

@@ -1,9 +1,9 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{build_bson_regex, shop_today_range};
-use crate::domain::jobs::{IN_PROGRESS_JOB_STATUSES, JobFilter, JobStage};
+use crate::core::utils::{build_bson_regex, shop_midnight, shop_today, shop_today_range};
+use crate::domain::jobs::{DayRange, IN_PROGRESS_JOB_STATUSES, JobFilter, JobSort, JobStage};
 use crate::modules::job_tickets::{JobTicket, repository};
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate};
 use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
 
 /// Tells the person their save was made on an older copy of the job.
@@ -97,19 +97,29 @@ pub(crate) async fn list<T: JobTicket>(
             .status
             .filter(|status| !status.trim().is_empty())
             .map(|status| Bson::String(status.trim().to_string())),
-        created_today: filters.created_today,
+        created: if filters.created_today {
+            let today = Some(shop_today());
+            DayRange {
+                from: today,
+                to: today,
+            }
+        } else {
+            DayRange::default()
+        },
+        due: DayRange::default(),
         assigned_employee_id: None,
         promised_before: None,
     };
-    read_page::<T>(db, conditions, skip, limit).await
+    read_page::<T>(db, conditions, None, skip, limit).await
 }
 
-/// The combined Jobs list's read of one kind: the newest `take` jobs matching `filter`
-/// (`updated_at` then `key`, newest first) and how many match in all. `today` is the shop day the
+/// The combined Jobs list's read of one kind: the first `take` jobs matching `filter` in the order
+/// `sort` asks for (newest change first when `None`) and how many match in all. `today` is the shop day the
 /// "overdue" stage is judged against.
 pub(crate) async fn list_for_jobs<T: JobTicket>(
     db: &Db,
     filter: &JobFilter,
+    sort: Option<JobSort>,
     today: NaiveDate,
     take: u64,
 ) -> AppResult<(Vec<T::Api>, u64)> {
@@ -117,22 +127,24 @@ pub(crate) async fn list_for_jobs<T: JobTicket>(
         search: filter.search.clone(),
         customer_key: filter.customer_key.clone(),
         status: filter.stage.map(stage_status),
-        created_today: filter.created_today,
+        created: filter.created,
+        due: filter.due,
         assigned_employee_id: filter.assigned_employee_id.clone(),
         promised_before: (filter.stage == Some(JobStage::Overdue))
             .then(|| today.format("%Y-%m-%d").to_string()),
     };
-    read_page::<T>(db, conditions, 0, take).await
+    read_page::<T>(db, conditions, sort, 0, take).await
 }
 
 async fn read_page<T: JobTicket>(
     db: &Db,
     conditions: ListConditions,
+    sort: Option<JobSort>,
     skip: u64,
     limit: u64,
 ) -> AppResult<(Vec<T::Api>, u64)> {
     let filter = list_filter::<T>(conditions)?;
-    let (jobs, total) = repository::list::<T>(db, filter, skip, limit).await?;
+    let (jobs, total) = repository::list::<T>(db, filter, sort, skip, limit).await?;
     Ok((jobs.into_iter().map(T::into_api).collect(), total))
 }
 
@@ -149,7 +161,10 @@ struct ListConditions {
     search: Option<String>,
     customer_key: Option<String>,
     status: Option<Bson>,
-    created_today: bool,
+    /// Shop days the job was created on.
+    created: DayRange,
+    /// Promised days (compared as `YYYY-MM-DD` text, in both stores).
+    due: DayRange,
     assigned_employee_id: Option<String>,
     /// Only jobs promised before this shop day (`YYYY-MM-DD`; compared as text, in both stores).
     promised_before: Option<String>,
@@ -198,14 +213,19 @@ fn list_filter<T: JobTicket>(conditions: ListConditions) -> AppResult<Document> 
     if let Some(status) = conditions.status {
         clauses.push(doc! { "status": status });
     }
-    if conditions.created_today {
-        let (today_start, today_end) = shop_today_range();
-        clauses.push(doc! {
-            "created_at": {
-                "$gte": BsonDateTime::from_chrono(today_start),
-                "$lt": BsonDateTime::from_chrono(today_end),
-            }
-        });
+    if let Some(day) = conditions.created.from {
+        let start = BsonDateTime::from_chrono(shop_midnight(day));
+        clauses.push(doc! { "created_at": { "$gte": start } });
+    }
+    if let Some(day) = conditions.created.to {
+        let end = BsonDateTime::from_chrono(shop_midnight(day) + Duration::days(1));
+        clauses.push(doc! { "created_at": { "$lt": end } });
+    }
+    if let Some(day) = conditions.due.from {
+        clauses.push(doc! { "promised_ready_at": { "$gte": day.to_string() } });
+    }
+    if let Some(day) = conditions.due.to {
+        clauses.push(doc! { "promised_ready_at": { "$lte": day.to_string() } });
     }
     if let Some(employee_id) = conditions.assigned_employee_id {
         clauses.push(doc! { "assigned_employee_id": employee_id });

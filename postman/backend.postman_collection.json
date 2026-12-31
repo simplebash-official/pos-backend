@@ -5295,9 +5295,39 @@
                   "disabled": true
                 },
                 {
-                  "key": "datePreset",
-                  "value": "today",
-                  "description": "Only \"today\" is meaningful: jobs created today",
+                  "key": "createdFrom",
+                  "value": "2026-12-01",
+                  "description": "Only jobs created on or after this shop day (YYYY-MM-DD)",
+                  "disabled": true
+                },
+                {
+                  "key": "createdTo",
+                  "value": "2026-12-31",
+                  "description": "Only jobs created on or before this shop day (YYYY-MM-DD)",
+                  "disabled": true
+                },
+                {
+                  "key": "dueFrom",
+                  "value": "2026-12-01",
+                  "description": "Only jobs promised on or after this day (YYYY-MM-DD); jobs without a due date are left out",
+                  "disabled": true
+                },
+                {
+                  "key": "dueTo",
+                  "value": "2026-12-31",
+                  "description": "Only jobs promised on or before this day (YYYY-MM-DD); jobs without a due date are left out",
+                  "disabled": true
+                },
+                {
+                  "key": "sortBy",
+                  "value": "due",
+                  "description": "ticket | customer | created | due. Needs sortDirection. Jobs without a due date come last both ways.",
+                  "disabled": true
+                },
+                {
+                  "key": "sortDirection",
+                  "value": "asc",
+                  "description": "asc | desc. Needs sortBy.",
                   "disabled": true
                 },
                 {
@@ -5312,7 +5342,7 @@
                 }
               ]
             },
-            "description": "One page of repair and print jobs together, newest change first. Each row is `{kind, job}`; `job` is the same body the repair or print job routes return. A page deeper than 1000 jobs (`page * limit`) is refused with 400 `JOBS_PAGE_TOO_DEEP`: search or filter instead.\n\n**Requires a valid Bearer token** (any role)."
+            "description": "One page of repair and print jobs together, newest change first unless `sortBy` and `sortDirection` are sent. Each row is `{kind, job}`; `job` is the same body the repair or print job routes return. A page deeper than 1000 jobs (`page * limit`) is refused with 400 `JOBS_PAGE_TOO_DEEP`: search or filter instead.\n\n**Requires a valid Bearer token** (any role)."
           },
           "response": []
         },
