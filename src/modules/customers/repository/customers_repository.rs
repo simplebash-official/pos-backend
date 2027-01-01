@@ -452,20 +452,25 @@ pub(crate) async fn list_customers(
                             items.retain(|c| c.outstanding_balance_cents > gt_val);
                         }
                         if let Ok(or_arr) = clause_doc.get_array("$or")
-                            && let Some(search) = search_regex(or_arr)?
+                            && let Some(search) = search_regex(or_arr, "name")?
+                            && let Some(phone) = search_regex(or_arr, "primary_phone")?
                         {
                             items.retain(|c| {
-                                [
+                                let in_phones =
+                                    [Some(&c.primary_phone), c.secondary_phone.as_ref()]
+                                        .into_iter()
+                                        .flatten()
+                                        .any(|number| phone.is_match(number));
+                                let in_text = [
                                     Some(&c.name),
-                                    Some(&c.primary_phone),
-                                    c.secondary_phone.as_ref(),
                                     c.email.as_ref(),
                                     c.address.as_ref(),
                                     c.contact_person.as_ref(),
                                 ]
                                 .into_iter()
                                 .flatten()
-                                .any(|field| search.is_match(field))
+                                .any(|field| search.is_match(field));
+                                in_phones || in_text
                             });
                         }
                     }

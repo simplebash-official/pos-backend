@@ -144,6 +144,18 @@ fn a_repair_receipt_matches_every_schema_on_every_paper() {
 }
 
 #[test]
+fn a_slip_prints_spaced_phone_numbers() {
+    let source = JobReceiptSource::from_repair(&repair(json!({"customerPhone": "0766665142"})));
+    let mut shop = shop("", None);
+    shop.primary_phone = "0812223344".to_string();
+    shop.secondary_phone = "0763500804".to_string();
+    let data = data_of(&source, &shop, JobReceiptPaper::A5);
+    assert_eq!(data["customerPhone"], "076 666 5142");
+    assert_eq!(data["shopPrimaryPhone"], "081 222 3344");
+    assert_eq!(data["shopSecondaryPhone"], "076 350 0804");
+}
+
+#[test]
 fn a_repair_receipt_is_in_shop_time_with_the_work_and_the_estimate() {
     let source = JobReceiptSource::from_repair(&repair(json!({})));
     let data = data_of(

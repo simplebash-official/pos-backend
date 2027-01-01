@@ -4,6 +4,7 @@ use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
 use crate::core::middleware::sync_headers::{DeviceId, IfMatch};
 use crate::core::response::{ApiResponse, ErrorResponse};
+use crate::domain::job_deletion::DeleteJobRequest;
 use crate::domain::repairs::{
     CreateRepairRequest, CreatedRepair, Repair, RepairListQuery, RepairListResponse,
     UpdateRepairRequest,
@@ -57,23 +58,40 @@ pub(super) async fn create_repair(
 }
 
 #[utoipa::path(delete, path = "/{id}", tag = modules::REPAIRS,
-    params(("id" = String, Path, description = "Repair ticket ID or prefixed key")),
+    params(("id" = String, Path, description = "Repair ticket ID or prefixed key"),
+        ("If-Match" = i64, Header, description = "The job's `version` as last read")),
+    request_body = DeleteJobRequest,
     security(("bearerAuth" = [])),
     responses(
         (status = 200, description = "Repair ticket deleted", body = ApiResponse<Repair>),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
         (status = 403, description = "Permission denied", body = ErrorResponse),
         (status = 404, description = "Repair ticket not found", body = ErrorResponse),
+        (status = 409, description = "Billed, handed back, changed elsewhere, or its held advance changed", body = ErrorResponse),
     )
 )]
 pub(super) async fn delete_repair(
     user: CurrentUser,
     State(state): State<AppState>,
     device_id: DeviceId,
+    if_match: IfMatch,
     Path(id): Path<String>,
+    Json(body): Json<DeleteJobRequest>,
 ) -> AppResult<Json<ApiResponse<Repair>>> {
-    user.require_permission(perm::REPAIRS_WRITE)?;
-    let repair = service::delete_repair(&state.db, &id, device_id.0).await?;
+    user.require_permission(perm::JOBS_DELETE)?;
+    let actor = WarrantyActor {
+        name: user.resolve_name(&state.db).await?,
+        user_id: user.user_id,
+    };
+    let repair = service::delete_repair(
+        &state.db,
+        &id,
+        if_match.required()?,
+        body,
+        &actor,
+        device_id.0,
+    )
+    .await?;
     state.reports_engine.invalidate_all();
     Ok(Json(ApiResponse::success(
         repair,
@@ -95,7 +113,7 @@ pub(super) async fn get_repair(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> AppResult<Json<ApiResponse<Repair>>> {
-    let repair = service::get_repair(&state.db, &id).await?;
+    let repair = service::get_repair_or_deleted(&state.db, &id).await?;
     Ok(Json(ApiResponse::success(
         repair,
         "Repair ticket retrieved successfully",

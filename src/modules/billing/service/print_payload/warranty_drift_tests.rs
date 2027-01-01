@@ -153,6 +153,19 @@ fn warranty_card_matches_its_schema_on_every_paper() {
 }
 
 #[test]
+fn warranty_card_prints_spaced_phone_numbers() {
+    let mut invoice = cash_sale_invoice();
+    invoice.shop_profile_snapshot["primaryPhone"] = json!("0112345678");
+    invoice.shop_profile_snapshot["secondaryPhone"] = json!("0763500804");
+    let sold = warranty(json!({"customerPhone": "+94766665142"}));
+    let card = build_warranty_card_data(&sold, &invoice, WarrantyCardPaper::A5, None)
+        .expect("card data builds");
+    assert_eq!(card["customerPhone"], "+94 76 666 5142");
+    assert_eq!(card["shopPrimaryPhone"], "011 234 5678");
+    assert_eq!(card["shopSecondaryPhone"], "076 350 0804");
+}
+
+#[test]
 fn warranty_card_carries_period_void_replacement_and_policy() {
     let mut invoice = cash_sale_invoice();
     invoice.warranty_terms_snapshot = Some("Bring the invoice with the item.".to_string());

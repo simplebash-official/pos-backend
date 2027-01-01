@@ -80,6 +80,12 @@ devices use `pull`/`snapshot`, and `/sync/status` returns the server time and th
 - **Soft delete only.** A hard-deleted row cannot travel as a deletion, so a device would never
   learn it was removed and would bring it back on its next push. The snapshot leaves deleted rows
   out, since a new device has nothing to delete.
+- **Repairs and print jobs are the exception** (`ResourceSpec.delete_carries_row`): their delete
+  carries the whole row, so why, by whom and when (`deletion`) reaches every computer, also one that
+  never had the job, and the snapshot includes deleted jobs that have a reason. It is still sent as a
+  `delete`, so a desktop that ignores the row hides the job too; a delete without a row (an older
+  desktop) still applies, only without a reason. Guard:
+  `tests/sync_convergence_test/job_delete_convergence.rs`.
 - **Append-only / Lifecycle resources are exempt from `deleted_at`.** `stock_movements`, `invoices`,
   `payments`, and `quotations` have no delete route at all — a cancelled invoice or quotation flips `status`, it is never removed
   — so their documents never populate `deleted_at` by design, not by oversight. Quotations follow `Lifecycle` merge

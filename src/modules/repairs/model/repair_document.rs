@@ -1,5 +1,6 @@
 use crate::core::constants::prefixes;
 use crate::core::id::generate_id;
+use crate::domain::job_deletion::JobDeletion;
 use crate::domain::job_one_line::JobOneLine;
 use crate::domain::repairs::{Repair, RepairItem, RepairKind, compute_job_is_overdue};
 use mongodb::bson::DateTime as BsonDateTime;
@@ -74,6 +75,10 @@ pub struct RepairDocument {
     /// Soft-delete timestamp, if deleted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<BsonDateTime>,
+    /// Who deleted the job, when and why, in its API shape (camelCase); absent on a job that is not
+    /// deleted, or was deleted before a reason was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deletion: Option<JobDeletion>,
     /// Device identifier that last updated this repair record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by_device: Option<String>,
@@ -123,7 +128,7 @@ impl RepairDocument {
             created_at: self.created_at.to_chrono(),
             updated_at: self.updated_at.to_chrono(),
             version: self.version,
-            deleted_at: self.deleted_at.map(|d| d.to_chrono()),
+            deletion: self.deletion,
             updated_by_device: self.updated_by_device,
             bill_items: None,
         };

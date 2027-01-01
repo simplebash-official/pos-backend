@@ -74,46 +74,54 @@ pub async fn list_outbox(db: &Db, query: OutboxQuery) -> AppResult<OutboxRespons
             Some(r) => spec.soft_delete && r.get::<Option<String>, _>("deleted_at").is_some(),
         };
 
-        let record = if tombstoned || queued_op == "delete" {
-            ChangeRecord {
+        let op = if tombstoned || queued_op == "delete" {
+            ChangeOp::Delete
+        } else {
+            ChangeOp::Upsert
+        };
+        let sent_row =
+            row.filter(|_| op == ChangeOp::Upsert || (tombstoned && spec.delete_carries_row));
+
+        let record = match sent_row {
+            None => ChangeRecord {
                 resource: spec.name.to_string(),
                 key,
-                op: ChangeOp::Delete,
+                op,
                 version: meta_version,
                 updated_at,
                 device_id,
                 payload: None,
-            }
-        } else {
-            let row = row.expect("checked above: row exists for an upsert");
-            let legacy_id: String = row.get("id");
-            let version: i64 = if spec.table == "product_serials" {
-                meta_version
-            } else {
-                row.get("version")
-            };
-            let document = map_sqlite_row_to_document(&row);
-            let mut hydrated = hydrate(db, spec.name, vec![document]).await?;
-            let mut payload = hydrated.pop().ok_or_else(|| {
-                AppError::internal(format!(
-                    "queued row {seq} of '{resource}' could not be read"
-                ))
-            })?;
-            // Some DTOs (supplier links) do not surface the legacy id, which
-            // the receiver must preserve because foreign keys still use it.
-            if let Some(object) = payload.as_object_mut() {
-                object
-                    .entry("id".to_string())
-                    .or_insert(serde_json::Value::String(legacy_id));
-            }
-            ChangeRecord {
-                resource: spec.name.to_string(),
-                key,
-                op: ChangeOp::Upsert,
-                version,
-                updated_at,
-                device_id,
-                payload: Some(payload),
+            },
+            Some(row) => {
+                let legacy_id: String = row.get("id");
+                let version: i64 = if spec.table == "product_serials" {
+                    meta_version
+                } else {
+                    row.get("version")
+                };
+                let document = map_sqlite_row_to_document(&row);
+                let mut hydrated = hydrate(db, spec.name, vec![document]).await?;
+                let mut payload = hydrated.pop().ok_or_else(|| {
+                    AppError::internal(format!(
+                        "queued row {seq} of '{resource}' could not be read"
+                    ))
+                })?;
+                // Some DTOs (supplier links) do not surface the legacy id, which
+                // the receiver must preserve because foreign keys still use it.
+                if let Some(object) = payload.as_object_mut() {
+                    object
+                        .entry("id".to_string())
+                        .or_insert(serde_json::Value::String(legacy_id));
+                }
+                ChangeRecord {
+                    resource: spec.name.to_string(),
+                    key,
+                    op,
+                    version,
+                    updated_at,
+                    device_id,
+                    payload: Some(payload),
+                }
             }
         };
         items.push(OutboxItem { seq, record });

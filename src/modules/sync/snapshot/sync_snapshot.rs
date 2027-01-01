@@ -1,7 +1,7 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
 use crate::domain::sync_v2::{ChangeOp, ChangeRecord, SnapshotResponse};
-use crate::modules::sync::apply_mongo::{required_i64, required_str, stored_origin};
+use crate::modules::sync::apply_mongo::{is_deleted, required_i64, required_str, stored_origin};
 use crate::modules::sync::cloud_store;
 use crate::modules::sync::cloud_store::coll;
 use crate::modules::sync::resources::{Phase, ordered};
@@ -57,7 +57,11 @@ pub async fn build_snapshot(
         let spec = resources[token.resource_index];
         let want = page_size - changes.len() as i64;
 
-        let mut filter = doc! { "deleted_at": Bson::Null };
+        let mut filter = if spec.delete_carries_row {
+            doc! { "$or": [{ "deleted_at": Bson::Null }, { "deletion": { "$exists": true } }] }
+        } else {
+            doc! { "deleted_at": Bson::Null }
+        };
         if let Some(after) = &token.after_key {
             filter.insert("key", doc! { "$gt": after });
         }
@@ -84,7 +88,11 @@ pub async fn build_snapshot(
             changes.push(ChangeRecord {
                 resource: spec.name.to_string(),
                 key,
-                op: ChangeOp::Upsert,
+                op: if is_deleted(row) {
+                    ChangeOp::Delete
+                } else {
+                    ChangeOp::Upsert
+                },
                 version: required_i64(row, "version")?,
                 updated_at: row
                     .get_datetime("updated_at")

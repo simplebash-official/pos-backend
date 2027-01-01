@@ -321,6 +321,7 @@ async fn employee_commissions_survive_a_rename() {
         created_at: BsonDateTime::from_chrono(target_date),
         updated_at: BsonDateTime::from_chrono(target_date),
         deleted_at: None,
+        deletion: None,
         updated_by_device: None,
     };
 

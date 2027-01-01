@@ -3,6 +3,7 @@ use crate::core::utils::shop_today;
 use crate::domain::advances::{Advance, AdvancePaymentRequest};
 use crate::domain::billing::BilledJobItem;
 use crate::domain::inventory::present_or_null;
+use crate::domain::job_deletion::JobDeletion;
 use crate::domain::job_one_line::JobOneLine;
 use crate::domain::jobs::is_job_in_progress;
 use chrono::{DateTime, Utc};
@@ -154,9 +155,9 @@ pub struct Repair {
     pub updated_at: DateTime<Utc>,
     /// Optimistic locking version number.
     pub version: i64,
-    /// Soft deletion timestamp if deleted.
+    /// Who deleted the job, when and why; present only on a deleted job.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub deleted_at: Option<DateTime<Utc>>,
+    pub deletion: Option<JobDeletion>,
     /// Device identifier that last updated this record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by_device: Option<String>,

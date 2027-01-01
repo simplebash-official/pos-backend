@@ -6,6 +6,7 @@ mod field_checks;
 
 pub use core_utils::SHOP_TZ_OFFSET_SECS;
 pub use core_utils::build_bson_regex;
+pub use core_utils::build_phone_regex;
 pub use core_utils::calculate_pagination;
 pub use core_utils::module_status_response;
 pub use core_utils::money;

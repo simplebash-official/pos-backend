@@ -9,7 +9,7 @@ use super::claim_steps::{
 use super::warranty_events::{self, NewEvent, WarrantyActor};
 use super::warranty_lookup::require;
 use crate::clients::db::Db;
-use crate::clients::uow::retry_conflicts;
+use crate::clients::uow::{Tx, retry_conflicts};
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
@@ -779,5 +779,72 @@ pub(crate) async fn open_rework(
         let note = format!("Rework job {ticket_number} opened");
         open_job_for_claim(db, &claim, job, &note, actor).await
     })
+    .await
+}
+
+/// The claim that opened this repair or print job, as a free rework or as paid work after a
+/// rejection; `None` for a job that came from no claim.
+pub(crate) async fn claim_of_job(
+    db: &Db,
+    job_key: &str,
+) -> AppResult<Option<WarrantyClaimDocument>> {
+    repository::find_claim_of_job(db, job_key).await
+}
+
+/// Takes a deleted job off the claim that opened it and logs that, so the claim can open another.
+pub(crate) async fn release_job(
+    tx: &mut Tx,
+    claim: &WarrantyClaimDocument,
+    job_key: &str,
+    actor: &WarrantyActor,
+) -> AppResult<()> {
+    let mut claim = claim.clone();
+    let mut released = None;
+    for (what, key, number) in [
+        (
+            "Rework job",
+            &mut claim.rework_repair_key,
+            &mut claim.rework_repair_number,
+        ),
+        (
+            "Rework job",
+            &mut claim.rework_print_job_key,
+            &mut claim.rework_print_job_number,
+        ),
+        (
+            "Paid repair",
+            &mut claim.paid_repair_key,
+            &mut claim.paid_repair_number,
+        ),
+        (
+            "Paid print job",
+            &mut claim.paid_print_job_key,
+            &mut claim.paid_print_job_number,
+        ),
+    ] {
+        if key.as_deref() == Some(job_key) {
+            *key = None;
+            released = number
+                .take()
+                .map(|number| format!("{what} {number} deleted"));
+        }
+    }
+    let note = released.ok_or_else(|| {
+        AppError::internal(format!(
+            "claim {} does not name job {job_key}",
+            claim.claim_number
+        ))
+    })?;
+    let expected = claim.version;
+    save_claim(&mut *tx, &mut claim, expected).await?;
+    log_step(
+        tx,
+        &claim,
+        WarrantyEventKind::ClaimAdvanced,
+        None,
+        Some(note),
+        actor,
+        None,
+    )
     .await
 }

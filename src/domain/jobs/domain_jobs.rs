@@ -50,14 +50,16 @@ pub enum JobStage {
     Ready,
     Delivered,
     Cancelled,
+    /// Deleted with a reason; such a job is in no other stage and in no count.
+    Deleted,
 }
 
 impl JobStage {
-    /// The stored status a stage names exactly, `None` for the two stages that span statuses.
+    /// The stored status a stage names exactly, `None` for a stage that does not mean one status.
     #[must_use]
     pub fn exact_status(self) -> Option<&'static str> {
         match self {
-            Self::Open | Self::Overdue => None,
+            Self::Open | Self::Overdue | Self::Deleted => None,
             Self::Received => Some("received"),
             Self::Diagnosing => Some("diagnosing"),
             Self::InRepair => Some("in_repair"),

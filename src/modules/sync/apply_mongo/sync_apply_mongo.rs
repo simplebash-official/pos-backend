@@ -2,7 +2,7 @@ use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
 use crate::core::sync_merge::{RowMeta, merge_lifecycle};
 use crate::core::sync_origin::{CLOUD_ORIGIN, ORIGIN_FIELD};
-use crate::domain::sync_v2::{ChangeRecord, DerivedScope};
+use crate::domain::sync_v2::{ChangeOp, ChangeRecord, DerivedScope};
 use crate::modules::sync::cloud_store::coll;
 use crate::modules::sync::mongo_codec;
 use crate::modules::sync::mongo_codec::Encoded;
@@ -134,7 +134,9 @@ pub(super) fn build_document(
     document.insert("created_at", created);
     document.insert("updated_at", millis(effective_ms));
     document.insert("updated_by_device", device_id);
-    if let Some(deleted_at) = encoded.deleted_at {
+    if record.op == ChangeOp::Delete {
+        document.insert("deleted_at", millis(effective_ms));
+    } else if let Some(deleted_at) = encoded.deleted_at {
         document.insert("deleted_at", deleted_at);
     }
     document
@@ -147,7 +149,8 @@ pub(crate) struct ExistingRow {
     pub doc: Document,
 }
 
-fn is_deleted(doc: &Document) -> bool {
+/// Whether a stored row is deleted.
+pub(crate) fn is_deleted(doc: &Document) -> bool {
     doc.get("deleted_at")
         .is_some_and(|v| !matches!(v, Bson::Null))
 }

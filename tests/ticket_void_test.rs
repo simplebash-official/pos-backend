@@ -413,7 +413,7 @@ async fn voiding_returns_parts_and_reopens_jobs(app: &common::TestApp, shop: &Sh
     assert_eq!(shop.stock(app).await, (6, 2));
 }
 
-/// A job deleted after it was billed no longer exists to ask, so its bill says what it took.
+/// A job deleted on another computer after it was billed no longer exists to ask, so its bill says what it took.
 async fn voiding_returns_the_parts_of_a_deleted_job(app: &common::TestApp, shop: &Shop) {
     let cell = shop.cells[1].as_str();
     let repair = shop.repair(app, Some(cell)).await;
@@ -421,14 +421,7 @@ async fn voiding_returns_the_parts_of_a_deleted_job(app: &common::TestApp, shop:
         .bill(app, json!([ticket("repair", &repair, "now")]))
         .await;
     assert_eq!(shop.stock(app).await, (5, 1));
-    ok(
-        app,
-        "DELETE",
-        &format!("/api/repairs/{repair}"),
-        None,
-        &shop.admin,
-    )
-    .await;
+    common::mark_job_deleted(app, "repairs", &repair).await;
 
     shop.void(app, &invoice).await;
     assert_eq!(shop.stock(app).await, (6, 2));

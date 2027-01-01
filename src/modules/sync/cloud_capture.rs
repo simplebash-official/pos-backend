@@ -554,7 +554,7 @@ async fn publish(db: &Db, collection: &str, full: Document, source_token: &str) 
     let deleted = doc_for_change
         .get("deleted_at")
         .is_some_and(|v| !matches!(v, Bson::Null));
-    let payload: Option<Bson> = if deleted {
+    let payload: Option<Bson> = if deleted && !spec.delete_carries_row {
         None
     } else {
         let value = hydrate(db, spec.name, vec![doc_for_change.clone()])

@@ -1,4 +1,6 @@
-use crate::clients::sqlite::{bson_to_iso, generate_id_hex, to_bson_datetime};
+use crate::clients::sqlite::{
+    bson_to_iso, generate_id_hex, optional_stored_json, to_bson_datetime,
+};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::clients::uow::{Backend, Unit};
 use crate::core::constants::codes;
@@ -47,8 +49,9 @@ pub(crate) async fn insert(
                     status, kind, items, price_cents, cost_cents, assigned_employee_id,
                     assigned_employee_name, split_type, split_value, billed_invoice_key,
                     billed_invoice_number, version, created_at, updated_at, deleted_at,
-                    updated_by_device, delivered_at, one_line
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    updated_by_device, delivered_at, one_line,
+                    deletion
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#,
             )
             .bind(&document.key)
@@ -80,6 +83,9 @@ pub(crate) async fn insert(
             .bind(&delivered_at_iso)
             .bind(document.one_line.as_ref().map(|one_line| {
                 serde_json::to_string(one_line).expect("a one-line setting serializes to JSON")
+            }))
+            .bind(document.deletion.as_ref().map(|deletion| {
+                serde_json::to_string(deletion).expect("a deletion serializes to JSON")
             }))
             .execute(&mut *conn)
             .await?;
@@ -123,13 +129,8 @@ pub(super) fn row_to_repair_doc(row: &SqliteRow) -> AppResult<RepairDocument> {
         status: row.get("status"),
         kind: stored_json(row, "kind")?,
         items: stored_json(row, "items")?,
-        one_line: row
-            .get::<Option<String>, _>("one_line")
-            .map(|text| serde_json::from_str(&text))
-            .transpose()
-            .map_err(|err| {
-                AppError::internal(format!("stored repair one_line is not readable: {err}"))
-            })?,
+        one_line: optional_stored_json(row, "one_line")?,
+        deletion: optional_stored_json(row, "deletion")?,
         price_cents: row.get("price_cents"),
         cost_cents: row.get("cost_cents"),
         assigned_employee_id: row.get("assigned_employee_id"),

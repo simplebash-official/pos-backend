@@ -10,6 +10,7 @@ use crate::core::utils::calculate_pagination;
 use crate::domain::advances::{AdvanceJob, AdvanceJobKind};
 use crate::domain::billing::Handover;
 use crate::domain::customers::Customer;
+use crate::domain::job_deletion::DeleteJobRequest;
 use crate::domain::job_one_line::JobOneLine;
 use crate::domain::jobs::{JobFilter, JobSort};
 use crate::domain::print_jobs::{
@@ -193,6 +194,7 @@ async fn number_job(db: &Db, job: NewJob) -> AppResult<PrintJobDocument> {
         created_at: now,
         updated_at: now,
         deleted_at: None,
+        deletion: None,
         updated_by_device: job.device_id,
     })
 }
@@ -353,13 +355,24 @@ pub(crate) async fn prepare_paid_job(db: &Db, paid: NewPaidJob<'_>) -> AppResult
 }
 
 /// Deletes the print job.
-pub async fn delete_print_job(
+pub(crate) async fn delete_print_job(
     db: &Db,
     id_or_key: &str,
+    expected_version: i64,
+    request: DeleteJobRequest,
+    actor: &WarrantyActor,
     device_id: Option<String>,
 ) -> AppResult<PrintJob> {
     crate::core::logging::domain::tracked("print_jobs.deleted", async move {
-        job_tickets::service::delete::<PrintJobDocument>(db, id_or_key, device_id).await
+        job_tickets::service::delete::<PrintJobDocument>(
+            db,
+            id_or_key,
+            expected_version,
+            request,
+            actor,
+            device_id,
+        )
+        .await
     })
     .await
 }
@@ -368,6 +381,11 @@ pub async fn delete_print_job(
 pub async fn get_print_job(db: &Db, id_or_key: &str) -> AppResult<PrintJob> {
     let document: PrintJobDocument = job_tickets::service::find(db, id_or_key).await?;
     Ok(document.into_print_job())
+}
+
+/// The print job, also when it is deleted: a link to it still opens and says why it is gone.
+pub(crate) async fn get_print_job_or_deleted(db: &Db, id_or_key: &str) -> AppResult<PrintJob> {
+    job_tickets::service::find_or_deleted::<PrintJobDocument>(db, id_or_key).await
 }
 
 /// This kind's part of the job cards.

@@ -2,6 +2,25 @@ use crate::core::error::{AppError, AppResult};
 use chrono::{DateTime, Duration, Utc};
 use mongodb::bson::oid::ObjectId;
 use mongodb::bson::raw::CString as BsonCString;
+use pos_calc_core::phone::phone_search_digits;
+
+/// What may stand between two digits of a stored phone number.
+const PHONE_SEPARATORS: &str = "[ ().-]*";
+
+/// The regex for the phone columns of a search. A phone number is found however it is spaced, and
+/// a whole one with or without its `0`, `94` or `+94`. Any other text is searched as it is.
+#[must_use]
+pub fn build_phone_regex(search_term: &str) -> mongodb::bson::Regex {
+    let Some(digits) = phone_search_digits(search_term) else {
+        return build_bson_regex(search_term);
+    };
+    let digits: Vec<String> = digits.chars().map(String::from).collect();
+    mongodb::bson::Regex {
+        pattern: BsonCString::try_from(digits.join(PHONE_SEPARATORS))
+            .expect("digits and separators hold no NUL byte"),
+        options: BsonCString::try_from("").expect("static ASCII options string"),
+    }
+}
 
 /// Builds a case-insensitive `mongodb::bson::Regex` from a user search string,
 /// safely handling regex character escaping and NUL bytes.

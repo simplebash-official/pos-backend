@@ -22,6 +22,7 @@ pub mod finance_reports;
 pub mod imports;
 pub mod incomes;
 pub mod inventory;
+pub mod job_deletion;
 pub mod job_one_line;
 pub mod job_receipts;
 pub mod job_reports;

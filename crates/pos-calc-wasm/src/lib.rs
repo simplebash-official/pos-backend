@@ -149,3 +149,24 @@ pub fn calc_repair(request: CalcRepairRequest) -> Result<RepairPreview, JsValue>
 pub fn calc_print_job(request: CalcPrintJobRequest) -> Result<PrintJobPreview, JsValue> {
     pos_calc_core::print_job::compute(&request).map_err(to_js_err)
 }
+
+/// A phone number spaced for reading, never with a digit added or removed.
+#[wasm_bindgen]
+#[must_use]
+pub fn format_phone(text: &str) -> String {
+    pos_calc_core::phone::format_phone(text)
+}
+
+/// A phone number without spaces, dashes, dots or brackets, for copying.
+#[wasm_bindgen]
+#[must_use]
+pub fn plain_phone(text: &str) -> String {
+    pos_calc_core::phone::plain_phone(text)
+}
+
+/// The digits a phone search compares, or nothing when the text cannot be a phone number.
+#[wasm_bindgen]
+#[must_use]
+pub fn phone_search_digits(text: &str) -> Option<String> {
+    pos_calc_core::phone::phone_search_digits(text)
+}

@@ -8,6 +8,7 @@ use crate::domain::advances::{Advance, AdvanceMethod, AdvanceStatus};
 use crate::domain::job_receipts::{JobReceipt, JobReceiptJob, JobReceiptPaper};
 use crate::domain::settings::ShopProfileResponse;
 use chrono::NaiveDate;
+use pos_calc_core::phone::format_phone;
 use serde_json::{Value, json};
 
 /// A stored `YYYY-MM-DD` day as printed (`27 Nov 2026`).
@@ -96,7 +97,7 @@ pub(crate) fn build_job_receipt_data(
         "paper": paper.as_str(),
         "logoUrl": shop.logo_base64,
         "customerName": receipt.customer.name,
-        "customerPhone": receipt.customer.phone,
+        "customerPhone": format_phone(&receipt.customer.phone),
         "jobs": jobs,
         "estimateTotalCents": receipt.estimate_total_cents,
         "termsText": shop.job_receipt_terms_text,
@@ -104,8 +105,8 @@ pub(crate) fn build_job_receipt_data(
         "shopTradingName": shop.trading_name,
         "shopLegalName": shop.legal_name,
         "shopAddressLines": shop.address_lines,
-        "shopPrimaryPhone": shop.primary_phone,
-        "shopSecondaryPhone": shop.secondary_phone,
+        "shopPrimaryPhone": format_phone(&shop.primary_phone),
+        "shopSecondaryPhone": format_phone(&shop.secondary_phone),
         "shopEmail": shop.email,
         "shopWebsite": shop.website,
     }))

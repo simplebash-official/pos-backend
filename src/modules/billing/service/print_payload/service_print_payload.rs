@@ -2,6 +2,7 @@ use crate::core::utils::shop_local;
 use crate::domain::billing::{CreditNote, Invoice, InvoiceStatus, ItemCondition, ItemDisposition};
 use crate::domain::quotations::Quotation;
 use crate::domain::sessions::ZReportResponse;
+use pos_calc_core::phone::format_phone;
 use serde_json::{Value, json};
 
 fn shop_number(shop: &Value, field: &str) -> Option<f64> {
@@ -39,7 +40,7 @@ pub(crate) fn build_a4_invoice_data(
         "copyDesignation": copy_designation,
         "isDuplicate": is_duplicate,
         "customerName": invoice.customer_name_snapshot.clone().unwrap_or_default(),
-        "customerPhone": invoice.customer_phone_snapshot.clone().unwrap_or_default(),
+        "customerPhone": format_phone(invoice.customer_phone_snapshot.as_deref().unwrap_or_default()),
         "customerAddress": invoice.customer_address_snapshot.clone().unwrap_or_default(),
         "paymentMethod": invoice.payment_method,
         "cardLast4": invoice.card_last4.clone().unwrap_or_default(),
@@ -67,8 +68,8 @@ pub(crate) fn build_a4_invoice_data(
         "shopVatNo": shop_field_or_empty(shop, "vatNo"),
         "shopIsVatRegistered": shop_bool(shop, "isVatRegistered"),
         "shopAddressLines": shop_address_lines(shop),
-        "shopPrimaryPhone": shop_field_or_empty(shop, "primaryPhone"),
-        "shopSecondaryPhone": shop_field_or_empty(shop, "secondaryPhone"),
+        "shopPrimaryPhone": format_phone(shop_field_or_empty(shop, "primaryPhone")),
+        "shopSecondaryPhone": format_phone(shop_field_or_empty(shop, "secondaryPhone")),
     });
     // Inserted after the fact: the `json!` above is already near the macro
     // recursion limit for this many keys.
@@ -160,7 +161,7 @@ pub(crate) fn build_credit_note_data(credit_note: &CreditNote, invoice: Option<&
         "isManagerOverride": credit_note.is_manager_override,
         "exchangeReference": credit_note.exchange_reference.clone().unwrap_or_default(),
         "customerName": customer_name,
-        "customerPhone": customer_phone,
+        "customerPhone": format_phone(&customer_phone),
         "items": items,
         "refundCashCents": credit_note.refund_cash_cents,
         "balanceReductionCents": credit_note.balance_reduction_cents,
@@ -174,8 +175,8 @@ pub(crate) fn build_credit_note_data(credit_note: &CreditNote, invoice: Option<&
         "shopVatNo": shop_field_or_empty(shop, "vatNo"),
         "shopIsVatRegistered": shop_bool(shop, "isVatRegistered"),
         "shopAddressLines": shop_address_lines(shop),
-        "shopPrimaryPhone": shop_field_or_empty(shop, "primaryPhone"),
-        "shopSecondaryPhone": shop_field_or_empty(shop, "secondaryPhone"),
+        "shopPrimaryPhone": format_phone(shop_field_or_empty(shop, "primaryPhone")),
+        "shopSecondaryPhone": format_phone(shop_field_or_empty(shop, "secondaryPhone")),
     })
 }
 
@@ -199,7 +200,7 @@ pub(crate) fn build_quotation_data(quotation: &Quotation, shop: &Value) -> Value
         "validUntil": valid_until,
         "isCancelled": quotation.status == crate::domain::quotations::STATUS_CANCELLED,
         "customerName": quotation.customer_name,
-        "customerPhone": quotation.customer_phone.clone().unwrap_or_default(),
+        "customerPhone": format_phone(quotation.customer_phone.as_deref().unwrap_or_default()),
         "customerAddress": quotation.customer_address.clone().unwrap_or_default(),
         "items": quotation.items,
         "subtotalCents": quotation.subtotal_cents,
@@ -218,8 +219,8 @@ pub(crate) fn build_quotation_data(quotation: &Quotation, shop: &Value) -> Value
         "shopWebsite": shop_field_or_empty(shop, "website"),
         "shopBusinessRegNo": shop_field_or_empty(shop, "businessRegNo"),
         "shopAddressLines": shop_address_lines(shop),
-        "shopPrimaryPhone": shop_field_or_empty(shop, "primaryPhone"),
-        "shopSecondaryPhone": shop_field_or_empty(shop, "secondaryPhone"),
+        "shopPrimaryPhone": format_phone(shop_field_or_empty(shop, "primaryPhone")),
+        "shopSecondaryPhone": format_phone(shop_field_or_empty(shop, "secondaryPhone")),
     });
     // Inserted after the fact: the `json!` above is near the macro recursion limit.
     data["bankName"] = json!(shop_field_or_empty(shop, "bankName"));
@@ -256,7 +257,7 @@ pub(crate) fn build_thermal_receipt_data(
         "formattedTime": formatted_time,
         "cashierName": invoice.cashier_name_snapshot,
         "customerName": invoice.customer_name_snapshot.clone().unwrap_or_default(),
-        "customerPhone": invoice.customer_phone_snapshot.clone().unwrap_or_default(),
+        "customerPhone": format_phone(invoice.customer_phone_snapshot.as_deref().unwrap_or_default()),
         "items": invoice.items,
         "subtotalCents": invoice.subtotal_cents,
         "discountType": invoice.discount_type,
@@ -277,8 +278,8 @@ pub(crate) fn build_thermal_receipt_data(
         "shopTradingName": shop_field_or_empty(shop, "tradingName"),
         "shopLegalName": shop_field_or_empty(shop, "legalName"),
         "shopAddressLines": shop_address_lines(shop),
-        "shopPrimaryPhone": shop_field_or_empty(shop, "primaryPhone"),
-        "shopSecondaryPhone": shop_field_or_empty(shop, "secondaryPhone"),
+        "shopPrimaryPhone": format_phone(shop_field_or_empty(shop, "primaryPhone")),
+        "shopSecondaryPhone": format_phone(shop_field_or_empty(shop, "secondaryPhone")),
     })
 }
 
@@ -416,10 +417,10 @@ pub(crate) fn build_z_report_data(report: &ZReportResponse, shop: &Value) -> Val
     }
     data["shopIsVatRegistered"] = json!(shop_bool(shop, "isVatRegistered"));
     if let Some(val) = shop_field(shop, "primaryPhone") {
-        data["shopPrimaryPhone"] = json!(val);
+        data["shopPrimaryPhone"] = json!(format_phone(val));
     }
     if let Some(val) = shop_field(shop, "secondaryPhone") {
-        data["shopSecondaryPhone"] = json!(val);
+        data["shopSecondaryPhone"] = json!(format_phone(val));
     }
 
     data

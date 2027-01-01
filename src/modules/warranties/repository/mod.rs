@@ -9,6 +9,7 @@ mod warranty_stats_repository;
 pub(crate) use claims_repository::ClaimFilter;
 pub(crate) use claims_repository::all_claims;
 pub(crate) use claims_repository::find_claim;
+pub(crate) use claims_repository::find_claim_of_job;
 pub(crate) use claims_repository::insert_claim;
 pub(crate) use claims_repository::list_claims;
 pub(crate) use claims_repository::replace_claim;

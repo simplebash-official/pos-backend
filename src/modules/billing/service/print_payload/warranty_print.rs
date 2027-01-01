@@ -9,6 +9,7 @@ use crate::domain::warranties::{
     Warranty, WarrantyCardPaper, WarrantySourceType, WarrantyStatus, coverage_label,
 };
 use chrono::NaiveDate;
+use pos_calc_core::phone::format_phone;
 use serde_json::{Value, json};
 
 /// A stored `YYYY-MM-DD` day as printed (`02 Nov 2027`).
@@ -131,14 +132,14 @@ pub(crate) fn build_warranty_card_data(
         "invoiceNumber": invoice.invoice_number,
         "purchaseDate": purchase_date,
         "customerName": warranty.customer_name.clone().unwrap_or_default(),
-        "customerPhone": warranty.customer_phone.clone().unwrap_or_default(),
+        "customerPhone": format_phone(warranty.customer_phone.as_deref().unwrap_or_default()),
         "shopTradingName": shop_field_or_empty(shop, "tradingName"),
         "shopLegalName": shop_field_or_empty(shop, "legalName"),
         "shopAddressLines": shop_address_lines(shop),
-        "shopPrimaryPhone": shop_field_or_empty(shop, "primaryPhone"),
+        "shopPrimaryPhone": format_phone(shop_field_or_empty(shop, "primaryPhone")),
     });
     // Inserted after the fact: the `json!` above is near the macro recursion limit.
-    data["shopSecondaryPhone"] = json!(shop_field_or_empty(shop, "secondaryPhone"));
+    data["shopSecondaryPhone"] = json!(format_phone(shop_field_or_empty(shop, "secondaryPhone")));
     data["shopEmail"] = json!(shop_field_or_empty(shop, "email"));
     data["shopWebsite"] = json!(shop_field_or_empty(shop, "website"));
     Ok(data)

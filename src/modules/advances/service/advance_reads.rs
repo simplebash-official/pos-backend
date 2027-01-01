@@ -191,7 +191,17 @@ pub(crate) async fn advances_of_customer(db: &Db, customer_key: &str) -> AppResu
 /// What is held for one customer right now, in cents; zero when nothing is.
 pub(crate) async fn held_cents_of_customer(db: &Db, customer_key: &str) -> AppResult<i64> {
     let documents = repository::list_advances_for_customer(db, customer_key).await?;
-    let balances = balances_of(db, &documents).await?;
+    held_cents(db, &documents).await
+}
+
+/// What is held for one job right now, in cents; zero when nothing is.
+pub(crate) async fn held_cents_of_job(db: &Db, job_key: &str) -> AppResult<i64> {
+    let documents = repository::list_advances_for_job(db, job_key).await?;
+    held_cents(db, &documents).await
+}
+
+async fn held_cents(db: &Db, documents: &[AdvanceDocument]) -> AppResult<i64> {
+    let balances = balances_of(db, documents).await?;
     Ok(balances
         .iter()
         .map(|b| b.remaining_cents)

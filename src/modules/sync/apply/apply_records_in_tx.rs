@@ -136,6 +136,8 @@ pub(super) struct RowWrite<'a> {
     pub(super) version: i64,
     pub(super) device: &'a str,
     pub(super) derived: &'a [&'a str],
+    /// The row is being deleted, and is kept as a deleted one.
+    pub(super) deleted: bool,
 }
 
 #[derive(Debug)]
@@ -188,7 +190,11 @@ async fn upsert_row(
             }),
             "version" => Some(V::Int(w.version)),
             "updated_at" => Some(V::Text(datetime_text(w.ms)?)),
-            "deleted_at" => Some(V::Null),
+            "deleted_at" => Some(if w.deleted {
+                V::Text(datetime_text(w.ms)?)
+            } else {
+                V::Null
+            }),
             "updated_by_device" => Some(V::Text(w.device.to_string())),
             "created_at" => Some(match w.payload.get("createdAt") {
                 Some(v) if !v.is_null() => to_sql(col, v),
@@ -689,7 +695,7 @@ pub(super) async fn apply_records_in_tx(
                             .execute(&mut *conn)
                             .await?;
                     }
-                    ChangeOp::Delete => {
+                    ChangeOp::Delete if !(spec.delete_carries_row && rec.payload.is_some()) => {
                         sqlx::query(&format!(
                             "UPDATE {t} SET deleted_at = ?, updated_at = ?, version = MAX(version, ?), updated_by_device = ? WHERE key = ?",
                             t = spec.table
@@ -702,7 +708,8 @@ pub(super) async fn apply_records_in_tx(
                         .execute(&mut *conn)
                         .await?;
                     }
-                    ChangeOp::Upsert => {
+                    // A delete that carries its row is stored like any other change to it.
+                    ChangeOp::Upsert | ChangeOp::Delete => {
                         let Some(Value::Object(payload)) = payload_ref else {
                             counts.conflicts += 1;
                             continue;
@@ -721,6 +728,7 @@ pub(super) async fn apply_records_in_tx(
                             version: rec.version,
                             device,
                             derived: spec.derived,
+                            deleted: rec.op == ChangeOp::Delete,
                         };
                         match upsert_with_unique_retry(
                             &mut *conn,
@@ -978,6 +986,7 @@ async fn reconcile_subcategories(
                 version,
                 device,
                 derived: &[],
+                deleted: false,
             };
             upsert_row(&mut *conn, &cols, &write).await?;
         }

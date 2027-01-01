@@ -1,8 +1,9 @@
 use crate::clients::db::Db;
-use crate::clients::sqlite::{bson_to_iso, generate_id_hex, to_bson_datetime};
+use crate::clients::sqlite::{bson_to_iso, generate_id_hex, regexp_pattern, to_bson_datetime};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
+use crate::core::utils::{build_bson_regex, build_phone_regex};
 use crate::domain::warranties::ClaimStatus;
 use crate::modules::warranties::model::WarrantyClaimDocument;
 use futures_util::TryStreamExt;
@@ -252,6 +253,41 @@ pub(crate) async fn find_claim(db: &Db, key: &str) -> AppResult<Option<WarrantyC
     }
 }
 
+/// The columns that name a job a claim opened.
+const JOB_KEYS: [&str; 4] = [
+    "rework_repair_key",
+    "rework_print_job_key",
+    "paid_repair_key",
+    "paid_print_job_key",
+];
+
+/// The claim that opened this repair or print job.
+pub(crate) async fn find_claim_of_job(
+    db: &Db,
+    job_key: &str,
+) -> AppResult<Option<WarrantyClaimDocument>> {
+    match db {
+        Db::Mongo(mongo) => {
+            let names = JOB_KEYS.map(|column| doc! { column: job_key }).to_vec();
+            Ok(claims(mongo).find_one(doc! { "$or": names }).await?)
+        }
+        Db::Sqlite(pool) => {
+            let names = JOB_KEYS.map(|column| format!("{column} = ?")).join(" OR ");
+            let sql = format!("SELECT {CLAIM_COLUMNS} FROM warranty_claims WHERE {names}");
+            let mut query = sqlx::query(&sql);
+            for _ in JOB_KEYS {
+                query = query.bind(job_key);
+            }
+            query
+                .fetch_optional(pool)
+                .await?
+                .as_ref()
+                .map(row_to_claim)
+                .transpose()
+        }
+    }
+}
+
 /// Which claims a list wants. Every set field narrows it.
 #[derive(Debug, Default)]
 pub(crate) struct ClaimFilter<'a> {
@@ -266,14 +302,13 @@ pub(crate) struct ClaimFilter<'a> {
     pub text: Option<&'a str>,
 }
 
-/// Columns a text search looks in.
-const SEARCHED: [&str; 6] = [
+/// Columns a text search looks in as typed; the phone is searched by its digits.
+const SEARCHED: [&str; 5] = [
     "claim_number",
     "warranty_number",
     "serial_number",
     "item_name",
     "customer_name",
-    "customer_phone",
 ];
 
 impl ClaimFilter<'_> {
@@ -298,11 +333,12 @@ impl ClaimFilter<'_> {
             }
         }
         if let Some(text) = self.text {
-            let pattern = crate::core::utils::build_bson_regex(text);
-            let any = SEARCHED
+            let pattern = build_bson_regex(text);
+            let mut any = SEARCHED
                 .iter()
                 .map(|field| doc! { *field: &pattern })
                 .collect::<Vec<_>>();
+            any.push(doc! { "customer_phone": build_phone_regex(text) });
             filter.insert("$or", any);
         }
         filter
@@ -337,8 +373,9 @@ impl ClaimFilter<'_> {
                 .map(|column| format!("instr(lower(coalesce({column}, '')), lower(?)) > 0"))
                 .collect::<Vec<_>>()
                 .join(" OR ");
-            clauses.push(format!("({any})"));
+            clauses.push(format!("({any} OR customer_phone REGEXP ?)"));
             values.extend(SEARCHED.iter().map(|_| text.to_string()));
+            values.push(regexp_pattern(&build_phone_regex(text)));
         }
         (clauses.join(" AND "), values)
     }

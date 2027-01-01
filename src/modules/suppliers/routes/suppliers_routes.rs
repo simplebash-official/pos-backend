@@ -7,7 +7,7 @@ use crate::core::utils::parse_object_id as parse_mongo_id;
 use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::suppliers::{
     CreateSupplierRequest, DeleteSuppliersRequest, Supplier, SupplierCategoriesResponse,
-    SupplierListQuery, SupplierStats, SuppliersResponse, UpdateSupplierRequest,
+    SupplierListQuery, SupplierStats, SuppliersResponse,
 };
 use crate::modules::suppliers::service;
 use axum::Json;
@@ -216,44 +216,8 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         // Suppliers
         .routes(routes!(list_suppliers, create_supplier))
-        .routes(routes!(
-            get_supplier,
-            replace_supplier,
-            update_supplier,
-            delete_supplier
-        ))
+        .routes(routes!(get_supplier, replace_supplier, delete_supplier))
         .routes(routes!(delete_suppliers_batch))
         .routes(routes!(get_supplier_categories))
         .routes(routes!(get_supplier_stats))
-}
-
-#[utoipa::path(patch, path = "/{id}", tag = modules::SUPPLIERS,
-    params(("id" = String, Path, description = "Supplier id")),
-    request_body = UpdateSupplierRequest,
-    security(("bearerAuth" = [])),
-    responses(
-        (status = 200, description = "Supplier updated", body = ApiResponse<Supplier>),
-        (status = 400, description = "Validation error", body = ErrorResponse),
-        (status = 401, description = "Missing or invalid token", body = ErrorResponse),
-        (status = 403, description = "Admin access required", body = ErrorResponse),
-        (status = 404, description = "Supplier not found", body = ErrorResponse),
-        (status = 409, description = "Version conflict", body = ErrorResponse),
-    )
-)]
-pub(super) async fn update_supplier(
-    _admin: AdminUser,
-    State(state): State<AppState>,
-    if_match: crate::core::middleware::sync_headers::IfMatch,
-    device_id: crate::core::middleware::sync_headers::DeviceId,
-    Path(id): Path<String>,
-    Json(body): Json<UpdateSupplierRequest>,
-) -> AppResult<Json<ApiResponse<Supplier>>> {
-    let object_id = parse_object_id(&id)?;
-    let supplier =
-        service::update_supplier(&state.db, object_id, body, if_match.0, device_id.0).await?;
-
-    Ok(Json(ApiResponse::success(
-        supplier,
-        "Supplier updated successfully",
-    )))
 }

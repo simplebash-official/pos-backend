@@ -1,11 +1,11 @@
 //! Handlers of `GET /jobs` and `GET /jobs/stats`.
 
 use crate::app::AppState;
-use crate::core::constants::modules;
+use crate::core::constants::{modules, permissions as perm};
 use crate::core::error::AppResult;
 use crate::core::middleware::auth::CurrentUser;
 use crate::core::response::{ApiResponse, ErrorResponse};
-use crate::domain::jobs::{JobListQuery, JobListResponse, JobStats, JobStatsQuery};
+use crate::domain::jobs::{JobListQuery, JobListResponse, JobStage, JobStats, JobStatsQuery};
 use crate::modules::jobs::service;
 use axum::Json;
 use axum::extract::{Query, State};
@@ -18,13 +18,17 @@ use utoipa_axum::routes;
         (status = 200, description = "One page of repair and print jobs, newest change first unless a sort is asked for", body = ApiResponse<JobListResponse>),
         (status = 400, description = "A blank filter, a date that is not a day, a range that ends before it starts, half a sort, or a page deeper than the list reaches", body = ErrorResponse),
         (status = 401, description = "Missing or invalid token", body = ErrorResponse),
+        (status = 403, description = "The deleted jobs were asked for without `jobs:delete`", body = ErrorResponse),
     )
 )]
 pub(super) async fn list_jobs(
-    _user: CurrentUser,
+    user: CurrentUser,
     State(state): State<AppState>,
     Query(query): Query<JobListQuery>,
 ) -> AppResult<Json<ApiResponse<JobListResponse>>> {
+    if query.stage == Some(JobStage::Deleted) {
+        user.require_permission(perm::JOBS_DELETE)?;
+    }
     let response = service::list_jobs(&state.db, query).await?;
     Ok(Json(ApiResponse::success(
         response,

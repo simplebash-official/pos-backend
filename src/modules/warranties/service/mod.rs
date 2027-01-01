@@ -19,11 +19,13 @@ mod warranty_stats;
 
 pub(crate) use claim_batch::open_claims_batch;
 pub(crate) use claim_outcomes::check_claim_refund;
+pub(crate) use claim_outcomes::claim_of_job;
 pub(crate) use claim_outcomes::claim_source;
 pub(crate) use claim_outcomes::convert_to_paid_print_job;
 pub(crate) use claim_outcomes::convert_to_paid_repair;
 pub(crate) use claim_outcomes::finish_claim_refund;
 pub(crate) use claim_outcomes::open_rework;
+pub(crate) use claim_outcomes::release_job;
 pub(crate) use claim_outcomes::resolve_claim;
 pub(crate) use claim_process::process_claim;
 pub(crate) use claim_steps::decide_claim;
