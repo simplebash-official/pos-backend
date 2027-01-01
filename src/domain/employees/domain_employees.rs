@@ -254,8 +254,7 @@ impl std::str::FromStr for SplitType {
 
 /// Body for `PATCH /employees/{id}`. Every field optional so a client sends
 /// only what changed — `service::update_employee` fills in omitted fields
-/// from the existing document rather than clearing them (same convention as
-/// `suppliers::service::update_supplier`).
+/// from the existing document rather than clearing them.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateEmployeeRequest {

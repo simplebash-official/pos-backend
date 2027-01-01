@@ -109,7 +109,7 @@ pub struct UpdateMyPreferencesRequest {
 /// Body for `PATCH /users/{id}`. Every field optional so a client sends
 /// only what changed — `service::update_user` fills in omitted fields from
 /// the existing document rather than clearing them (same convention as
-/// `suppliers::service::update_supplier`). `password` present means
+/// `employees::service::update_employee`). `password` present means
 /// "rehash to this new password"; absent means "leave it untouched".
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

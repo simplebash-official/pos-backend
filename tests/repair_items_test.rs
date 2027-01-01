@@ -673,10 +673,9 @@ async fn scenario(app: &common::TestApp) {
         .await;
         assert_eq!(status, StatusCode::OK, "{path}: {answer}");
     }
-    // The warranty outlives its job being deleted from the list.
+    // The warranty outlives its job being deleted on another computer.
     let job_uri = format!("/api/repairs/{repair_key}");
-    let (status, body) = send(app, "DELETE", &job_uri, None, &staff).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    common::mark_job_deleted(app, "repairs", &repair_key).await;
     let (status, body) = send(app, "GET", &job_uri, None, &staff).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     // Two requests at once open one rework.

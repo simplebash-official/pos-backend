@@ -251,7 +251,7 @@ async fn a_one_line_print_job_handed_back_later_gets_one_warranty() {
 }
 
 #[tokio::test]
-async fn an_older_sqlite_database_gains_the_column() {
+async fn an_older_sqlite_database_gains_the_columns() {
     use simplebash_pos_backend::clients;
     use simplebash_pos_backend::core::logging::SqlLogging;
 
@@ -261,7 +261,7 @@ async fn an_older_sqlite_database_gains_the_column() {
         let mut found = Vec::new();
         for table in ["repairs", "print_jobs"] {
             let count: i64 = sqlx::query_scalar(&format!(
-                "SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = 'one_line'"
+                "SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name IN ('one_line', 'deletion')"
             ))
             .fetch_one(&pool)
             .await
@@ -274,7 +274,7 @@ async fn an_older_sqlite_database_gains_the_column() {
     let pool = clients::sqlite::connect(&url, SqlLogging::Off)
         .await
         .expect("the database opens");
-    // As it was before the feature: no column, and no sync trigger naming it.
+    // As it was before the feature: no columns, and no sync trigger naming it.
     for statement in [
         "DROP TRIGGER IF EXISTS sync_repairs_upd",
         "DROP TRIGGER IF EXISTS sync_repairs_ins",
@@ -282,6 +282,8 @@ async fn an_older_sqlite_database_gains_the_column() {
         "DROP TRIGGER IF EXISTS sync_print_jobs_ins",
         "ALTER TABLE repairs DROP COLUMN one_line",
         "ALTER TABLE print_jobs DROP COLUMN one_line",
+        "ALTER TABLE repairs DROP COLUMN deletion",
+        "ALTER TABLE print_jobs DROP COLUMN deletion",
     ] {
         sqlx::query(statement)
             .execute(&pool)
@@ -294,5 +296,5 @@ async fn an_older_sqlite_database_gains_the_column() {
     let pool = clients::sqlite::connect(&url, SqlLogging::Off)
         .await
         .expect("the old database opens");
-    assert_eq!(columns(pool).await, [1, 1]);
+    assert_eq!(columns(pool).await, [2, 2]);
 }

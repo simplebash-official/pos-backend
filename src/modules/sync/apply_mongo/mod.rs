@@ -19,6 +19,7 @@ pub(crate) use sync_apply_mongo::ExistingRow;
 pub(crate) use sync_apply_mongo::WriteOutcome;
 pub(crate) use sync_apply_mongo::apply_delete;
 pub(crate) use sync_apply_mongo::apply_lifecycle;
+pub(crate) use sync_apply_mongo::is_deleted;
 pub(crate) use sync_apply_mongo::load_existing;
 pub(crate) use sync_apply_mongo::num_i64;
 pub(crate) use sync_apply_mongo::required_i64;

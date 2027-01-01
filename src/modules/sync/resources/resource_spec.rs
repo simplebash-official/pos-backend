@@ -78,6 +78,9 @@ pub struct ResourceSpec {
     pub class: MergeClass,
     /// Has a `deleted_at` column (deletes are tombstones).
     pub soft_delete: bool,
+    /// A delete carries the whole row, so every computer keeps the deleted row with its `deletion`
+    /// (who, when and why) and not only the fact that it is gone.
+    pub delete_carries_row: bool,
     /// snake_case columns never taken from a payload.
     pub derived: &'static [&'static str],
     /// Columns never put on the wire (none in P3a).

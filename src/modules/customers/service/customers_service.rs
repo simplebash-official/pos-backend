@@ -3,7 +3,8 @@ use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
 use crate::core::utils::{
-    build_bson_regex, calculate_pagination, money, validate_email, validate_phone,
+    build_bson_regex, build_phone_regex, calculate_pagination, money, validate_email,
+    validate_phone,
 };
 use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::customers::{
@@ -240,11 +241,12 @@ pub async fn list_customers(db: &Db, query: CustomerListQuery) -> AppResult<Cust
 
     if let Some(search) = query.search.filter(|s| !s.trim().is_empty()) {
         let pattern = build_bson_regex(search.trim());
+        let phone = build_phone_regex(search.trim());
         and_clauses.push(doc! {
             "$or": [
                 { "name": { "$regex": pattern.clone() } },
-                { "primary_phone": { "$regex": pattern.clone() } },
-                { "secondary_phone": { "$regex": pattern.clone() } },
+                { "primary_phone": { "$regex": phone.clone() } },
+                { "secondary_phone": { "$regex": phone } },
                 { "email": { "$regex": pattern.clone() } },
                 { "address": { "$regex": pattern.clone() } },
                 { "contact_person": { "$regex": pattern } },

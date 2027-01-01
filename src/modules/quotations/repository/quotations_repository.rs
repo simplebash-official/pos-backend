@@ -1,11 +1,11 @@
 use crate::clients::db::Db;
-use crate::clients::sqlite::contains_pattern;
 use crate::clients::sqlite::{
     SqlFilter, bson_to_iso, generate_id_hex, now_utc_iso, to_bson_datetime,
 };
+use crate::clients::sqlite::{contains_pattern, regexp_pattern};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::build_bson_regex;
+use crate::core::utils::{build_bson_regex, build_phone_regex};
 use crate::domain::quotations::{STATUS_ACTIVE, STATUS_CANCELLED, STATUS_FULFILLED};
 use crate::modules::quotations::model::QuotationDocument;
 use futures_util::TryStreamExt;
@@ -262,8 +262,8 @@ fn mongo_filter(filter: &ListFilter) -> Document {
         let pattern = build_bson_regex(search);
         clauses.push(doc! { "$or": [
             { "quotation_number": { "$regex": pattern.clone() } },
-            { "customer_name": { "$regex": pattern.clone() } },
-            { "customer_phone": { "$regex": pattern } },
+            { "customer_name": { "$regex": pattern } },
+            { "customer_phone": { "$regex": build_phone_regex(search) } },
         ] });
     }
     match filter.status.as_deref() {
@@ -293,11 +293,15 @@ fn sqlite_where(filter: &ListFilter) -> SqlFilter {
     if let Some(search) = &filter.search {
         conditions.push(
             "(quotation_number LIKE ? ESCAPE '\\' OR customer_name LIKE ? ESCAPE '\\' \
-             OR customer_phone LIKE ? ESCAPE '\\')"
+             OR customer_phone REGEXP ?)"
                 .to_string(),
         );
         let like = contains_pattern(search);
-        bindings.extend([like.clone(), like.clone(), like]);
+        bindings.extend([
+            like.clone(),
+            like,
+            regexp_pattern(&build_phone_regex(search)),
+        ]);
     }
     match filter.status.as_deref() {
         Some("active") => {

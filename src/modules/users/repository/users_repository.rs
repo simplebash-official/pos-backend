@@ -317,7 +317,7 @@ fn retain_matching(users: &mut Vec<UserDocument>, clause: &Document) -> AppResul
                 users.retain(|user| user.is_active == *active);
             }
             ("$or", Bson::Array(branches)) => {
-                let search = search_regex(branches)?.ok_or_else(unsupported)?;
+                let search = search_regex(branches, "name")?.ok_or_else(unsupported)?;
                 users.retain(|user| search.is_match(&user.name) || search.is_match(&user.username));
             }
             _ => return Err(unsupported()),

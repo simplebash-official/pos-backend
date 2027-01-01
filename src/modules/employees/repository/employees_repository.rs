@@ -304,13 +304,15 @@ pub(crate) async fn list_employees(db: &Db, filter: Document) -> AppResult<Vec<E
                             items.retain(|e| e.status.as_str() == status_str);
                         }
                         if let Ok(or_arr) = clause_doc.get_array("$or")
-                            && let Some(search) = search_regex(or_arr)?
+                            && let Some(search) = search_regex(or_arr, "name")?
+                            && let Some(phone) = search_regex(or_arr, "phone")?
                         {
                             items.retain(|e| {
-                                [Some(&e.name), Some(&e.phone), e.nic_or_id.as_ref()]
-                                    .into_iter()
-                                    .flatten()
-                                    .any(|field| search.is_match(field))
+                                phone.is_match(&e.phone)
+                                    || [Some(&e.name), e.nic_or_id.as_ref()]
+                                        .into_iter()
+                                        .flatten()
+                                        .any(|field| search.is_match(field))
                             });
                         }
                     }

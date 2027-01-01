@@ -42,6 +42,18 @@ A task is done when these pass. Do not run the full gate just to finish a task o
 3. **Match CI's toolchain:** CI uses the latest stable Rust/Node. A lint that passes on an older local toolchain can still fail there, so update (`rustup update`) or run the gate with CI's version.
 4. After pushing, watch the run (`gh run list --limit 3`, `gh run view <id> --log-failed`) until it is green. A red run may already be deployed: check the `deploy` job, and revert if the `test` job failed. Pushing is a separate, deliberate step, so ask first.
 
+### Releasing to production
+
+Lessons from the release of 2026-12-27. Do not repeat these mistakes.
+
+1. **Never reuse a published desktop version as the minimum.** `MIN_DESKTOP_APP_VERSION` had been set to 2.7.0 while 2.7.0 was already published without the change. Before the backend goes to `master`, compare it with `gh release list` in `pos-desktop`: it must be the version of the first desktop release that contains the change, so a number not published yet.
+2. **Raising the minimum stops every older desktop from syncing the moment the backend is live**, until the new installer is out (about 50 minutes that day) and each shop has updated. Tell the owner before merging, release outside shop hours, and publish the desktop straight after.
+3. **Order:** document-server and designs, data migrations, backend, web, desktop. Merge web only once the backend is healthy.
+4. **The first desktop release must carry every new pin.** Merge all bump PRs but the last with `[skip ci]` in the subject, run `gh pr update-branch` on the last, wait for its checks, then merge it.
+5. **Data migrations on live:** back up the collections they touch, dry run, apply just before the deploy, and dry run again after it (the old backend keeps writing old records until it stops). `check_data_shape` must end clean.
+6. **Check the result yourself, not the watcher.** `gh pr checks --watch` once stopped while a check was still running. Read the final state again before every merge.
+7. **Not finished until used:** sign in, make one sale and one print on the live web app and on the installed desktop app. If that was not done, say so. List what is left for the owner (client designs to upload, settings to turn on, desktops to update, the phone app, which has no automatic release).
+
 **Report honestly:** say what you ran and its result, and say when the full gate has not been run yet. Anything you could not test is named, with the reason, and never presented as passing. A suite that silently skips (e.g. no database configured) is not a passing suite.
 
 **Every change:** a route that needs a token has a `security(("bearerAuth" = []))` entry in its `#[utoipa::path]`, and its permission checks are tested for each role. A new permission gets its own constant in `core/constants/permissions.rs`; never reuse an existing permission string for a different feature (`sessions:view` guards the login-session list, register shifts use `register_sessions:*`), and re-check what `ADMIN`/`MANAGER`/`STAFF_PERMISSIONS` now grant. When a domain model gains a read-time (never stored) field, add it to `enrichment_fields` in `modules/sync/mongo_codec.rs` in the same change.
@@ -139,6 +151,9 @@ Every MongoDB collection document model MUST include a custom unique `key: Strin
 
 Every MongoDB collection document model (and its API domain representation) MUST include `created_at` and `updated_at` timestamps (`BsonDateTime` in models, `DateTime<Utc>` in domain structs). When creating documents, set both `created_at` and `updated_at` to the current timestamp (`BsonDateTime::now()`); when updating documents or sub-resources, update `updated_at`. Models carry **no** `#[serde(default)]`: a stored document must really have every field (see "Stored data must be complete" below).
 
+## Phone numbers
+A phone number is saved exactly as it was typed. `pos_calc_core::phone` (`crates/pos-calc-core/src/phone.rs`, shared with the browser through WASM) holds the only rules: print payloads show a number with `format_phone` (`0766665142` is `076 666 5142`; no digit is added or removed; anything it does not know stays as typed), never spaced by hand and never in a template. A list that searches phones uses `build_phone_regex` (`core/utils`) for the phone field and `build_bson_regex` for the others: it ignores spaces and dashes on both sides, and from nine digits up compares the last nine, so `+94 76 666 5142` finds `0766665142`. SQLite reads the same pattern through `REGEXP` (`regexp_pattern`, `search_regex`). Tests: `tests/phone_search_test.rs` (every list, both databases), `papers_print_spaced_phone_numbers` in `schema_drift_tests.rs`.
+
 ## Code Comments
 
 See **Rust style** above for the `//!` / `///` / `//` rules. Reference examples of comments that explain *why*: `clients/mongo.rs` (DNS resolver workaround), `core/middleware/auth/` (why `CurrentUser`/`AdminUser` exist and how they gate routes), `modules/inventory/service/category/` (key-based-reference and cascade-delete rationale), `core/error/` (`AppError`'s variant and `Custom` escape-hatch design).
@@ -181,6 +196,7 @@ Rules:
 - **Report Cache Invalidation**: Any operation that performs mass mutation or restores historical sales data must call `state.reports_engine.invalidate_all()` to clear the shop's cached reports.
 - **Route Registration Invariants**:
   - Every route must use `routes!()` with OpenAPI `#[utoipa::path]` annotations.
+  - Never add a second endpoint for a job an existing one does; search first (see "No duplicate endpoints" in `src/modules/CLAUDE.md`).
   - Every new route must be mirrored in `postman/backend.postman_collection.json`.
   - Unauthenticated routes must be explicitly added to `PUBLIC_ROUTES` in `tests/authorization_test.rs`.
 

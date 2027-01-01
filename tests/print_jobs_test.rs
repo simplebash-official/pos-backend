@@ -525,45 +525,6 @@ async fn list_print_jobs_filters_by_date_preset() {
     assert_eq!(print_jobs[0]["priceCents"], 1000);
 }
 
-#[tokio::test]
-async fn delete_print_job_soft_deletes_and_excludes_from_lists() {
-    let app = common::spawn_app().await;
-    let token = staff_token(&app.config);
-
-    let (_, created) = send_authed(
-        &app.router,
-        "POST",
-        "/api/print-jobs",
-        Some(sample_print_job_payload(&app).await),
-        &token,
-    )
-    .await;
-    let key = created["data"]["key"]
-        .as_str()
-        .expect("the value is a string");
-
-    let (status, _) = send_authed(
-        &app.router,
-        "DELETE",
-        &format!("/api/print-jobs/{key}"),
-        None,
-        &token,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-
-    let (status, body) = send_authed(
-        &app.router,
-        "GET",
-        &format!("/api/print-jobs/{key}"),
-        None,
-        &token,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "Body: {body}");
-    assert_eq!(body["code"], "PRINT_JOB_NOT_FOUND");
-}
-
 async fn seed_customer(app: &common::TestApp, phone_suffix: &str) -> (String, String) {
     let token = staff_token(&app.config);
     let (status, body) = send_authed(
@@ -698,6 +659,7 @@ async fn seed_print_job_with_named(
             created_at,
             updated_at: created_at,
             deleted_at: None,
+            deletion: None,
             updated_by_device: None,
         })
         .await

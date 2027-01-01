@@ -1,7 +1,8 @@
 //! Collection handles, row mapping and the invoice filter shared by the billing repository files.
 
-use crate::clients::sqlite::like_pattern;
-use crate::clients::sqlite::{SqlFilter, bson_to_iso, to_bson_datetime};
+use crate::clients::sqlite::{
+    SqlFilter, bson_to_iso, like_pattern, regexp_pattern, to_bson_datetime,
+};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::core::error::{AppError, AppResult};
 use crate::domain::billing::{
@@ -12,8 +13,8 @@ use crate::modules::billing::model::{
     CreditNoteDocument, CreditNoteItemDocument, InvoiceDocument, PaymentDocument,
 };
 
-use mongodb::bson::Document;
 use mongodb::bson::oid::ObjectId;
+use mongodb::bson::{Bson, Document};
 use sqlx::Row;
 
 /// Decodes a JSON text column; stored text that is not valid JSON for `T` is an error.
@@ -230,17 +231,19 @@ pub(super) fn build_invoice_where_clause(filter: &Document) -> SqlFilter {
                         or_parts.push("invoice_number = ?".to_string());
                         bindings.push(number.to_string());
                     }
-                    for column in [
-                        "invoice_number",
-                        "customer_name_snapshot",
-                        "customer_phone_snapshot",
-                    ] {
+                    for column in ["invoice_number", "customer_name_snapshot"] {
                         if let Ok(clause) = or_doc.get_document(column)
                             && let Some(pattern) = like_pattern(clause)
                         {
                             or_parts.push(format!("{column} LIKE ? ESCAPE '\\'"));
                             bindings.push(pattern);
                         }
+                    }
+                    if let Ok(clause) = or_doc.get_document("customer_phone_snapshot")
+                        && let Some(Bson::RegularExpression(regex)) = clause.get("$regex")
+                    {
+                        or_parts.push("customer_phone_snapshot REGEXP ?".to_string());
+                        bindings.push(regexp_pattern(regex));
                     }
                     if let Ok(is_cred) = or_doc.get_bool("is_credit") {
                         or_parts.push("is_credit = ?".to_string());

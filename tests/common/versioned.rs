@@ -43,12 +43,12 @@ pub async fn put_versioned(
     (status, json)
 }
 
-/// Gives a job edit the version a screen would send: the one the job has when it is opened, just
+/// Gives a job edit or delete the version a screen would send: the one the job has when it is opened, just
 /// before the save. Every other request passes through unchanged.
 #[allow(dead_code)]
 pub async fn on_loaded_job(router: &Router, mut request: Request<Body>) -> Request<Body> {
     let path = request.uri().path().to_string();
-    let edits_job = request.method() == Method::PATCH
+    let edits_job = matches!(*request.method(), Method::PATCH | Method::DELETE)
         && (path.starts_with("/api/repairs/") || path.starts_with("/api/print-jobs/"));
     if !edits_job {
         return request;

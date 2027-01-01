@@ -135,6 +135,15 @@ pub async fn migrate_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
                 .await?;
         }
     }
+    // `deletion` (who deleted a job, when and why) arrived on repairs and print jobs.
+    for table in ["repairs", "print_jobs"] {
+        let columns = table_columns(pool, table).await?;
+        if !columns.is_empty() && !columns.iter().any(|c| c == "deletion") {
+            tracing::info!("Migrating '{table}' table: adding 'deletion' column");
+            pool.execute(format!("ALTER TABLE {table} ADD COLUMN deletion JSON").as_str())
+                .await?;
+        }
+    }
     // The two advance cash buckets arrived with customer advances.
     let session_cols = table_columns(pool, "register_sessions").await?;
     for column in [

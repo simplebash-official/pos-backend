@@ -5,6 +5,7 @@ use crate::domain::reports::{
     OutstandingInvoiceEntry, OutstandingReceivablesQuery, OutstandingReceivablesResponse,
 };
 use crate::modules::billing;
+use pos_calc_core::phone::{phone_search_digits, plain_phone};
 
 /// Retrieves the total uncollected credit, overdue amounts, and paginated unpaid invoices.
 pub(crate) async fn get_outstanding_report(
@@ -20,18 +21,20 @@ pub(crate) async fn get_outstanding_report(
         .search
         .map(|text| text.trim().to_lowercase())
         .filter(|text| !text.is_empty());
+    let searched_phone = search.as_deref().and_then(phone_search_digits);
     let found: Vec<_> = bills
         .iter()
         .filter(|bill| {
             search.as_ref().is_none_or(|search| {
-                [
-                    Some(&bill.invoice_number),
-                    bill.customer_name.as_ref(),
-                    bill.customer_phone.as_ref(),
-                ]
-                .into_iter()
-                .flatten()
-                .any(|text| text.to_lowercase().contains(search))
+                let in_phone = searched_phone
+                    .as_ref()
+                    .zip(bill.customer_phone.as_ref())
+                    .is_some_and(|(digits, phone)| plain_phone(phone).contains(digits));
+                let in_text = [Some(&bill.invoice_number), bill.customer_name.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|text| text.to_lowercase().contains(search));
+                in_phone || in_text
             })
         })
         .collect();

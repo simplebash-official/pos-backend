@@ -2,7 +2,7 @@ use crate::clients::db::Db;
 use crate::core::constants::{codes, prefixes};
 use crate::core::error::{AppError, AppResult};
 use crate::core::id::generate_id;
-use crate::core::utils::{build_bson_regex, money};
+use crate::core::utils::{build_bson_regex, build_phone_regex, money};
 use crate::core::utils::{parse_object_id, validate_phone};
 use crate::domain::bulk_delete::BulkDeleteResponse;
 use crate::domain::employees::{
@@ -340,10 +340,11 @@ pub async fn list_employees(db: &Db, query: EmployeeListQuery) -> AppResult<Empl
 
     if let Some(search) = query.search.filter(|s| !s.is_empty()) {
         let pattern = build_bson_regex(&search);
+        let phone = build_phone_regex(&search);
         and_clauses.push(doc! {
             "$or": [
                 { "name": { "$regex": pattern.clone() } },
-                { "phone": { "$regex": pattern.clone() } },
+                { "phone": { "$regex": phone } },
                 { "nic_or_id": { "$regex": pattern } },
             ]
         });
@@ -389,8 +390,7 @@ pub(crate) async fn touch_by_key(db: &Db, key: &str) -> AppResult<()> {
 /// Partial update for `PATCH /employees/{id}` — every field in `body` is
 /// optional; required fields (name/phone/defaultSplitValue) fall back to the
 /// existing document's value before re-validation, while genuinely-optional
-/// fields (nicOrId/notes) are only touched when explicitly provided (same
-/// convention as `suppliers::service::update_supplier`).
+/// fields (nicOrId/notes) are only touched when explicitly provided.
 pub(crate) async fn update_employee(
     db: &Db,
     id: ObjectId,

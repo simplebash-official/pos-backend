@@ -8,6 +8,7 @@ use crate::core::id::generate_id;
 use crate::core::utils::calculate_pagination;
 use crate::domain::advances::{AdvanceJob, AdvanceJobKind};
 use crate::domain::billing::Handover;
+use crate::domain::job_deletion::DeleteJobRequest;
 use crate::domain::job_one_line::JobOneLine;
 use crate::domain::jobs::{JobFilter, JobSort};
 use crate::domain::repairs::{
@@ -112,6 +113,7 @@ async fn prepare_repair(
         created_at: now,
         updated_at: now,
         deleted_at: None,
+        deletion: None,
         updated_by_device: device_id,
     };
     Ok(PreparedRepair { document, advance })
@@ -247,18 +249,30 @@ pub(crate) async fn prepare_rework(db: &Db, rework: NewRework<'_>) -> AppResult<
         created_at: now,
         updated_at: now,
         deleted_at: None,
+        deletion: None,
         updated_by_device: rework.device_id,
     })
 }
 
 /// Deletes the repair.
-pub async fn delete_repair(
+pub(crate) async fn delete_repair(
     db: &Db,
     id_or_key: &str,
+    expected_version: i64,
+    request: DeleteJobRequest,
+    actor: &WarrantyActor,
     device_id: Option<String>,
 ) -> AppResult<Repair> {
     crate::core::logging::domain::tracked("repairs.deleted", async move {
-        job_tickets::service::delete::<RepairDocument>(db, id_or_key, device_id).await
+        job_tickets::service::delete::<RepairDocument>(
+            db,
+            id_or_key,
+            expected_version,
+            request,
+            actor,
+            device_id,
+        )
+        .await
     })
     .await
 }
@@ -267,6 +281,11 @@ pub async fn delete_repair(
 pub async fn get_repair(db: &Db, id_or_key: &str) -> AppResult<Repair> {
     let document: RepairDocument = job_tickets::service::find(db, id_or_key).await?;
     Ok(document.into_repair())
+}
+
+/// The repair, also when it is deleted: a link to it still opens and says why it is gone.
+pub(crate) async fn get_repair_or_deleted(db: &Db, id_or_key: &str) -> AppResult<Repair> {
+    job_tickets::service::find_or_deleted::<RepairDocument>(db, id_or_key).await
 }
 
 /// This kind's part of the job cards.

@@ -5971,7 +5971,26 @@
           "name": "Delete Print Job",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The job's version, from the job itself."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Entered twice\",\n  \"heldAdvanceCents\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{backendBaseUrl}}/api/print-jobs/{{printJobKey}}",
               "host": [
@@ -5983,7 +6002,7 @@
                 "{{printJobKey}}"
               ]
             },
-            "description": "Soft-deletes a print job (sets `deletedAt` so it can still appear as a sync tombstone).\n\n**Requires the `print_jobs:write` permission** in the token's `permissions` claim \u2014 granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role."
+            "description": "Deletes a print job, keeping why, by whom and when; answers the job with its `deletion` {reason, deletedByName, deletedAt}. It then shows only in `GET /api/jobs?stage=deleted` and when opened by its key.\n\n**Requires the `jobs:delete` permission** (Admin and Manager). `If-Match` is required: the job's `version` when it was opened (400 without it; 409 `VERSION_CONFLICT` for an older one). `reason` is required, at most 200 letters. `heldAdvanceCents` is the advance money the person saw staying held for this job; 409 `JOB_ADVANCE_CHANGED` when it now holds another amount. Money is never touched: pay back or keep an advance first with the advance routes, or leave it held for the customer's next bill.\n\nA billed job (void the bill first) or a handed-back one (move it back to Ready first) is 409 `PRINT_JOB_ITEMS_LOCKED`. A job opened from a warranty claim frees the claim. A job already deleted is 404."
           },
           "response": []
         }
@@ -6797,7 +6816,26 @@
           "name": "Delete Repair",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "1",
+                "description": "The job's version, from the job itself."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Entered twice\",\n  \"heldAdvanceCents\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{backendBaseUrl}}/api/repairs/{{repairKey}}",
               "host": [
@@ -6809,7 +6847,7 @@
                 "{{repairKey}}"
               ]
             },
-            "description": "Soft-deletes a repair ticket (sets `deletedAt` so it can still appear as a sync tombstone).\n\n**Requires the `repairs:write` permission** in the token's `permissions` claim \u2014 granted to every role by default (see `core::constants::roles::default_permissions`), so in practice any logged-in user may call it; the check exists for future role tuning. Returns 401 without a token, 403 `PERMISSION_DENIED` if the permission is ever revoked from a role."
+            "description": "Deletes a repair, keeping why, by whom and when; answers the job with its `deletion` {reason, deletedByName, deletedAt}. It then shows only in `GET /api/jobs?stage=deleted` and when opened by its key.\n\n**Requires the `jobs:delete` permission** (Admin and Manager). `If-Match` is required: the job's `version` when it was opened (400 without it; 409 `VERSION_CONFLICT` for an older one). `reason` is required, at most 200 letters. `heldAdvanceCents` is the advance money the person saw staying held for this job; 409 `JOB_ADVANCE_CHANGED` when it now holds another amount. Money is never touched: pay back or keep an advance first with the advance routes, or leave it held for the customer's next bill.\n\nA billed job (void the bill first) or a handed-back one (move it back to Ready first) is 409 `REPAIR_ITEMS_LOCKED`. A job opened from a warranty claim frees the claim. A job already deleted is 404."
           },
           "response": []
         }
@@ -8373,41 +8411,7 @@
                 "{{supplierId}}"
               ]
             },
-            "description": "Full replace \u2014 same shape as Create Supplier. Any optional field (secondaryPhone/email/notes) omitted from the body is cleared, unlike Update Supplier (PATCH) which leaves omitted fields untouched.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
-          },
-          "response": []
-        },
-        {
-          "name": "Update Supplier",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"primaryPhone\": \"077 999 8888\",\n  \"notes\": \"Updated delivery schedule\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{backendBaseUrl}}/api/suppliers/{{supplierId}}",
-              "host": [
-                "{{backendBaseUrl}}"
-              ],
-              "path": [
-                "api",
-                "suppliers",
-                "{{supplierId}}"
-              ]
-            },
-            "description": "Partial update \u2014 omit any field to leave it unchanged.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
+            "description": "Full replace \u2014 same shape as Create Supplier. Any optional field (secondaryPhone/email/notes) omitted from the body is cleared.\n\n**Requires Admin JWT** (`role: admin` claim) \u2014 every route in this module, reads included, requires `AdminUser`, not just any authenticated caller. The API returns 401 with no/invalid token, or 403 `ADMIN_REQUIRED` for a non-admin token."
           },
           "response": []
         },

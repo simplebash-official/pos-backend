@@ -1,4 +1,6 @@
-use crate::clients::sqlite::{bson_to_iso, generate_id_hex, to_bson_datetime};
+use crate::clients::sqlite::{
+    bson_to_iso, generate_id_hex, optional_stored_json, to_bson_datetime,
+};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::clients::uow::{Backend, Unit};
 use crate::core::constants::codes;
@@ -45,8 +47,9 @@ pub(crate) async fn insert(
                     job_type, quantity, promised_ready_at, status, note, kind, items, frames,
                     price_cents, cost_cents, assigned_employee_id, assigned_employee_name,
                     split_type, split_value, billed_invoice_key, billed_invoice_number, version,
-                    created_at, updated_at, deleted_at, updated_by_device, delivered_at, one_line
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_at, updated_at, deleted_at, updated_by_device, delivered_at, one_line,
+                    deletion
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#,
             )
             .bind(&document.key)
@@ -88,6 +91,9 @@ pub(crate) async fn insert(
             .bind(document.one_line.as_ref().map(|one_line| {
                 serde_json::to_string(one_line).expect("a one-line setting serializes to JSON")
             }))
+            .bind(document.deletion.as_ref().map(|deletion| {
+                serde_json::to_string(deletion).expect("a deletion serializes to JSON")
+            }))
             .execute(&mut *conn)
             .await?;
 
@@ -107,20 +113,6 @@ fn stored_json<T: serde::de::DeserializeOwned>(row: &SqliteRow, column: &str) ->
     serde_json::from_str(&text).map_err(|err| {
         AppError::internal(format!("stored print job {column} is not readable: {err}"))
     })
-}
-
-/// A JSON column a print job row may leave empty.
-fn optional_stored_json<T: serde::de::DeserializeOwned>(
-    row: &SqliteRow,
-    column: &str,
-) -> AppResult<Option<T>> {
-    row.get::<Option<String>, _>(column)
-        .map(|text| {
-            serde_json::from_str(&text).map_err(|err| {
-                AppError::internal(format!("stored print job {column} is not readable: {err}"))
-            })
-        })
-        .transpose()
 }
 
 pub(super) fn row_to_print_job_doc(row: &SqliteRow) -> AppResult<PrintJobDocument> {
@@ -160,6 +152,7 @@ pub(super) fn row_to_print_job_doc(row: &SqliteRow) -> AppResult<PrintJobDocumen
         version: row.get("version"),
         created_at: to_bson_datetime(&created_at_str)?,
         updated_at: to_bson_datetime(&updated_at_str)?,
+        deletion: optional_stored_json(row, "deletion")?,
         deleted_at: deleted_at_str.map(|s| to_bson_datetime(&s)).transpose()?,
         updated_by_device: row.get("updated_by_device"),
     })

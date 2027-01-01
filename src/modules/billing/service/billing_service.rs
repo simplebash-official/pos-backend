@@ -1,7 +1,9 @@
 use crate::clients::db::Db;
 use crate::core::constants::codes;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{build_bson_regex, calculate_pagination, shop_today, shop_today_range};
+use crate::core::utils::{
+    build_bson_regex, build_phone_regex, calculate_pagination, shop_today, shop_today_range,
+};
 use crate::domain::billing::{BillingStats, Invoice, InvoiceListQuery, InvoiceListResponse};
 use crate::modules::billing::model::{InvoiceDocument, OpenCreditBill};
 use crate::modules::billing::repository;
@@ -125,8 +127,8 @@ pub async fn list_invoices(db: &Db, query: InvoiceListQuery) -> AppResult<Invoic
         let pattern = build_bson_regex(search.trim());
         let mut or_clauses = vec![
             doc! { "invoice_number": { "$regex": pattern.clone() } },
-            doc! { "customer_name_snapshot": { "$regex": pattern.clone() } },
-            doc! { "customer_phone_snapshot": { "$regex": pattern } },
+            doc! { "customer_name_snapshot": { "$regex": pattern } },
+            doc! { "customer_phone_snapshot": { "$regex": build_phone_regex(search.trim()) } },
         ];
 
         let digits: String = search.chars().filter(|c| c.is_ascii_digit()).collect();

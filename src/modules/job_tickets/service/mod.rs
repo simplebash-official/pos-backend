@@ -3,6 +3,7 @@
 
 mod change_rules;
 mod change_ticket;
+mod delete_ticket;
 mod read_tickets;
 mod service_catalog;
 
@@ -20,12 +21,13 @@ pub(crate) use change_ticket::mark_billed;
 pub(crate) use change_ticket::one_line_change;
 pub(crate) use change_ticket::save_change;
 pub(crate) use change_ticket::undo_billing;
+pub(crate) use delete_ticket::delete;
 pub(crate) use read_tickets::DayStats;
 pub(crate) use read_tickets::ListFilters;
 pub(crate) use read_tickets::day_stats;
-pub(crate) use read_tickets::delete;
 pub(crate) use read_tickets::find;
 pub(crate) use read_tickets::find_for_edit;
+pub(crate) use read_tickets::find_or_deleted;
 pub(crate) use read_tickets::list;
 pub(crate) use read_tickets::list_for_jobs;
 pub(crate) use service_catalog::SERVICE_CHANGED;

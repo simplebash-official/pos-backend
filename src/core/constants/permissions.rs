@@ -83,6 +83,8 @@ pub const CUSTOMERS_WRITE: &str = "customers:write";
 // gated by `SUPPLIERS_CREATE`.)
 pub const BILLING_WRITE: &str = "billing:write";
 pub const REPAIRS_WRITE: &str = "repairs:write";
+/// Deleting a repair or print job with a reason, and seeing the deleted ones. Admin and Manager.
+pub const JOBS_DELETE: &str = "jobs:delete";
 /// Add, rename, re-price and hide the shop's ready-made repair services.
 pub const REPAIR_SERVICES_MANAGE: &str = "repair_services:manage";
 pub const PRINT_JOBS_WRITE: &str = "print_jobs:write";

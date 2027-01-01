@@ -329,7 +329,8 @@ CREATE TABLE IF NOT EXISTS repairs (
     updated_at TEXT NOT NULL,
     deleted_at TEXT,
     updated_by_device TEXT,
-    one_line JSON
+    one_line JSON,
+    deletion JSON
 );
 
 CREATE INDEX IF NOT EXISTS idx_repairs_customer_key ON repairs(customer_key);
@@ -365,7 +366,8 @@ CREATE TABLE IF NOT EXISTS print_jobs (
     updated_at TEXT NOT NULL,
     deleted_at TEXT,
     updated_by_device TEXT,
-    one_line JSON
+    one_line JSON,
+    deletion JSON
 );
 
 CREATE INDEX IF NOT EXISTS idx_print_jobs_customer_key ON print_jobs(customer_key);

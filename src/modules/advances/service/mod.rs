@@ -16,6 +16,7 @@ pub(crate) use advance_money::forfeited_between;
 pub(crate) use advance_reads::advances_of_customer;
 pub(crate) use advance_reads::get_advance;
 pub(crate) use advance_reads::held_cents_of_customer;
+pub(crate) use advance_reads::held_cents_of_job;
 pub(crate) use advance_reads::held_summary;
 pub(crate) use advance_reads::list_advances;
 pub(crate) use advance_receipt::print_receipt;

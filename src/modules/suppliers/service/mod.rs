@@ -16,4 +16,3 @@ pub(crate) use suppliers_service::get_suppliers_by_keys;
 pub(crate) use suppliers_service::hydrate_sync_documents;
 pub use suppliers_service::list_suppliers;
 pub(crate) use suppliers_service::replace_supplier;
-pub(crate) use suppliers_service::update_supplier;

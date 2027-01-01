@@ -66,9 +66,9 @@ async fn manager_can_register_a_supplier_but_not_read_or_change_one() {
         ("GET", "/api/suppliers".to_string(), None),
         ("GET", format!("/api/suppliers/{id}"), None),
         (
-            "PATCH",
+            "PUT",
             format!("/api/suppliers/{id}"),
-            Some(json!({ "notes": "x" })),
+            Some(sample_supplier_payload()),
         ),
         ("DELETE", format!("/api/suppliers/{id}"), None),
     ] {
@@ -252,41 +252,6 @@ async fn put_replaces_supplier_clearing_omitted_optional_fields() {
     assert!(
         body["data"].get("email").is_none(),
         "email should be cleared by PUT: {body}"
-    );
-}
-
-#[tokio::test]
-async fn patch_partial_updates_supplier_leaving_other_fields_unchanged() {
-    let app = common::spawn_app().await;
-    let token = admin_token(&app.config);
-    let (id, _key, original) = create_supplier(&app.router, &token).await;
-
-    let (status, body) = send_authed(
-        &app.router,
-        "PATCH",
-        &format!("/api/suppliers/{id}"),
-        Some(json!({ "notes": "Updated notes" })),
-        &token,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["notes"], "Updated notes");
-    assert_eq!(body["data"]["primaryPhone"], original["primaryPhone"]);
-    assert_eq!(body["data"]["email"], original["email"]);
-
-    // Test patching with empty string clears the optional email
-    let (status, body) = send_authed(
-        &app.router,
-        "PATCH",
-        &format!("/api/suppliers/{id}"),
-        Some(json!({ "email": "" })),
-        &token,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(
-        body["data"].get("email").is_none() || body["data"]["email"].is_null(),
-        "patch with empty email string should clear the field: {body}"
     );
 }
 

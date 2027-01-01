@@ -314,18 +314,20 @@ pub(crate) async fn list_suppliers(db: &Db, filter: Document) -> AppResult<Vec<S
                             items.retain(|s| s.supplied_categories.iter().any(|c| c == cat_str));
                         }
                         if let Ok(or_arr) = clause_doc.get_array("$or")
-                            && let Some(search) = search_regex(or_arr)?
+                            && let Some(search) = search_regex(or_arr, "name")?
+                            && let Some(phone) = search_regex(or_arr, "primary_phone")?
                         {
                             items.retain(|s| {
-                                [&s.name, &s.contact_person, &s.primary_phone, &s.address]
+                                [&s.name, &s.contact_person, &s.address]
                                     .into_iter()
                                     .any(|field| search.is_match(field))
+                                    || phone.is_match(&s.primary_phone)
                                     || s.contact_persons.iter().any(|person| {
                                         search.is_match(&person.name)
                                             || person
                                                 .phone_numbers
                                                 .iter()
-                                                .any(|phone| search.is_match(phone))
+                                                .any(|number| phone.is_match(number))
                                     })
                             });
                         }

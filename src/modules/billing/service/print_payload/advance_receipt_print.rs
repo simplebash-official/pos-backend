@@ -6,6 +6,7 @@ use crate::core::utils::shop_local;
 use crate::domain::advances::{AdvanceDetail, AdvanceMethod, AdvanceSettlement, SettlementKind};
 use crate::domain::job_receipts::JobReceiptPaper;
 use crate::domain::settings::ShopProfileResponse;
+use pos_calc_core::phone::format_phone;
 use serde_json::{Value, json};
 
 fn method_label(method: AdvanceMethod) -> &'static str {
@@ -72,8 +73,8 @@ pub(crate) fn build_advance_receipt_data(
         "shopTradingName": shop.trading_name,
         "shopLegalName": shop.legal_name,
         "shopAddressLines": shop.address_lines,
-        "shopPrimaryPhone": shop.primary_phone,
-        "shopSecondaryPhone": shop.secondary_phone,
+        "shopPrimaryPhone": format_phone(&shop.primary_phone),
+        "shopSecondaryPhone": format_phone(&shop.secondary_phone),
         "shopEmail": shop.email,
         "shopWebsite": shop.website,
     })
@@ -159,6 +160,16 @@ mod tests {
         assert_eq!(data["heldCents"], 400_000);
         assert_eq!(data["jobTicketNumber"], "REP-000123");
         assert_eq!(data["settlements"][0]["kindLabel"], "Refunded");
+    }
+
+    #[test]
+    fn the_receipt_prints_spaced_phone_numbers() {
+        let mut shop = shop();
+        shop.primary_phone = "0112345678".to_string();
+        shop.secondary_phone = "0763500804".to_string();
+        let data = build_advance_receipt_data(&detail(true), &shop, JobReceiptPaper::A5);
+        assert_eq!(data["shopPrimaryPhone"], "011 234 5678");
+        assert_eq!(data["shopSecondaryPhone"], "076 350 0804");
     }
 
     #[test]

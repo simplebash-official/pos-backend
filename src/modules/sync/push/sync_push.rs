@@ -127,19 +127,7 @@ async fn process_change(
             Decision::Apply => {
                 let before = conflicts.len();
                 let outcome = match record.op {
-                    ChangeOp::Upsert => {
-                        apply_upsert(
-                            db,
-                            spec,
-                            record,
-                            effective_ms,
-                            device_id,
-                            existing.as_ref(),
-                            (&mut *conflicts, &mut *scope),
-                        )
-                        .await?
-                    }
-                    ChangeOp::Delete => {
+                    ChangeOp::Delete if !(spec.delete_carries_row && record.payload.is_some()) => {
                         apply_delete(
                             db,
                             spec,
@@ -148,6 +136,19 @@ async fn process_change(
                             device_id,
                             existing.as_ref(),
                             scope,
+                        )
+                        .await?
+                    }
+                    // A delete that carries its row is stored like any other change to it.
+                    ChangeOp::Upsert | ChangeOp::Delete => {
+                        apply_upsert(
+                            db,
+                            spec,
+                            record,
+                            effective_ms,
+                            device_id,
+                            existing.as_ref(),
+                            (&mut *conflicts, &mut *scope),
                         )
                         .await?
                     }

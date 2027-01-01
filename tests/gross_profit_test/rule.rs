@@ -144,7 +144,8 @@ async fn trade(app: &common::TestApp, shop: &Shop<'_>) {
     shop.sell(json!([shop.product_line(300, 3)])).await;
     shop.purchase(12, 150, 300).await;
 
-    // Billed and handed over; billed and still waiting; billed and then deleted.
+    // Billed and handed over; billed and still waiting; billed and then deleted on
+    // another computer.
     let handed = repair(shop, &customer, 1_000, 400).await;
     shop.sell_to(&customer, job_line("repair", &handed, 1_000, "now"))
         .await;
@@ -154,12 +155,7 @@ async fn trade(app: &common::TestApp, shop: &Shop<'_>) {
     let removed = repair(shop, &customer, 800, 300).await;
     shop.sell_to(&customer, job_line("repair", &removed, 800, "now"))
         .await;
-    shop.ok(
-        "DELETE",
-        &format!("/api/repairs/{}", text(&removed["key"])),
-        None,
-    )
-    .await;
+    common::mark_job_deleted(app, "repairs", &text(&removed["key"])).await;
     // Handed over with no bill, before every job had to have one.
     let unbilled = print_job(shop, &customer, "ready", 1_000, 120).await;
     hand_back_unbilled(app, &text(&unbilled["key"])).await;

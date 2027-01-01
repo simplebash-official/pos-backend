@@ -546,6 +546,7 @@ async fn employee_commissions_and_performance_report() {
         created_at: BsonDateTime::from_chrono(target_date),
         updated_at: BsonDateTime::from_chrono(target_date),
         deleted_at: None,
+        deletion: None,
         updated_by_device: None,
     };
 
@@ -585,6 +586,7 @@ async fn employee_commissions_and_performance_report() {
         created_at: BsonDateTime::from_chrono(target_date),
         updated_at: BsonDateTime::from_chrono(target_date),
         deleted_at: None,
+        deletion: None,
         updated_by_device: None,
     };
 

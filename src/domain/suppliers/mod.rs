@@ -13,4 +13,3 @@ pub use domain_suppliers::SupplierCategoriesResponse;
 pub use domain_suppliers::SupplierListQuery;
 pub use domain_suppliers::SupplierStats;
 pub use domain_suppliers::SuppliersResponse;
-pub use domain_suppliers::UpdateSupplierRequest;

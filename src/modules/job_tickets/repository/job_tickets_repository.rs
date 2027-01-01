@@ -1,6 +1,6 @@
 use crate::clients::db::Db;
 use crate::clients::mongo::i64_from_facet_branch;
-use crate::clients::sqlite::{SqlFilter, bson_to_iso, like_pattern, now_utc_iso};
+use crate::clients::sqlite::{SqlFilter, bson_to_iso, like_pattern, now_utc_iso, regexp_pattern};
 use crate::clients::tenant_db::{ScopedCollection, TenantDatabase};
 use crate::clients::uow::{Backend, Unit};
 use crate::core::error::{AppError, AppResult};
@@ -126,53 +126,6 @@ pub(in crate::modules::job_tickets) async fn count_jobs<T: JobTicket>(
     }
 }
 
-pub(in crate::modules::job_tickets) async fn delete<T: JobTicket>(
-    db: &Db,
-    id: ObjectId,
-    device_id: Option<String>,
-) -> AppResult<Option<T>> {
-    match db {
-        Db::Mongo(db) => {
-            let now = BsonDateTime::now();
-            let mut set_doc = doc! { "deleted_at": now, "updated_at": now };
-            if let Some(device) = device_id {
-                set_doc.insert("updated_by_device", device);
-            }
-            Ok(tickets::<T>(db)
-                .find_one_and_update(
-                    doc! { "_id": id, "deleted_at": { "$exists": false } },
-                    doc! { "$set": set_doc, "$inc": { "version": 1 } },
-                )
-                .return_document(ReturnDocument::After)
-                .await?)
-        }
-        Db::Sqlite(pool) => {
-            let now_iso = now_utc_iso();
-            let id_hex = id.to_hex();
-            let res = sqlx::query(
-                &format!("UPDATE {} SET deleted_at = ?, updated_at = ?, updated_by_device = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL", T::TABLE),
-            )
-            .bind(&now_iso)
-            .bind(&now_iso)
-            .bind(device_id)
-            .bind(&id_hex)
-            .execute(pool)
-            .await?;
-
-            if res.rows_affected() == 0 {
-                return Ok(None);
-            }
-
-            let row_opt = sqlx::query(&format!("SELECT * FROM {} WHERE id = ?", T::TABLE))
-                .bind(&id_hex)
-                .fetch_optional(pool)
-                .await?;
-
-            row_opt.map(|row| T::from_row(&row)).transpose()
-        }
-    }
-}
-
 pub(in crate::modules::job_tickets) async fn find_by_id<T: JobTicket>(
     unit: impl Into<Unit<'_>>,
     id: ObjectId,
@@ -228,6 +181,34 @@ pub(in crate::modules::job_tickets) async fn find_by_key<T: JobTicket>(
 
             row_opt.map(|row| T::from_row(&row)).transpose()
         }
+    }
+}
+
+/// A job deleted with a reason. One deleted before a reason was asked for is not found.
+pub(in crate::modules::job_tickets) async fn find_deleted_by_id_or_key<T: JobTicket>(
+    db: &Db,
+    id_or_key: &str,
+) -> AppResult<Option<T>> {
+    match db {
+        Db::Mongo(db) => {
+            let mut names = vec![doc! { "key": id_or_key }];
+            if let Ok(id) = ObjectId::parse_str(id_or_key) {
+                names.push(doc! { "_id": id });
+            }
+            Ok(tickets::<T>(db)
+                .find_one(doc! { "$or": names, "deletion": { "$exists": true } })
+                .await?)
+        }
+        Db::Sqlite(pool) => sqlx::query(&format!(
+            "SELECT * FROM {} WHERE (key = ? OR id = ?) AND deletion IS NOT NULL",
+            T::TABLE
+        ))
+        .bind(id_or_key)
+        .bind(id_or_key)
+        .fetch_optional(pool)
+        .await?
+        .map(|row| T::from_row(&row))
+        .transpose(),
     }
 }
 
@@ -287,10 +268,19 @@ fn sqlite_order(sort: Option<JobSort>) -> String {
     format!("{column} {direction}, {newest_change}")
 }
 
+/// Which jobs a list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::modules::job_tickets) enum Shown {
+    Live,
+    /// Only the jobs deleted with a reason.
+    Deleted,
+}
+
 /// Up to `limit` jobs matching `filter` after the first `skip`, in the order `sort` asks for
 /// (newest change first when `None`), and how many match in all.
 pub(in crate::modules::job_tickets) async fn list<T: JobTicket>(
     db: &Db,
+    shown: Shown,
     filter: Document,
     sort: Option<JobSort>,
     skip: u64,
@@ -299,9 +289,10 @@ pub(in crate::modules::job_tickets) async fn list<T: JobTicket>(
     match db {
         Db::Mongo(db) => {
             let mut effective_filter = filter;
-            if !effective_filter.contains_key("deleted_at") {
-                effective_filter.insert("deleted_at", doc! { "$exists": false });
-            }
+            match shown {
+                Shown::Live => effective_filter.insert("deleted_at", doc! { "$exists": false }),
+                Shown::Deleted => effective_filter.insert("deletion", doc! { "$exists": true }),
+            };
 
             let total = tickets::<T>(db)
                 .count_documents(effective_filter.clone())
@@ -324,7 +315,7 @@ pub(in crate::modules::job_tickets) async fn list<T: JobTicket>(
             let SqlFilter {
                 clause: where_clause,
                 bindings,
-            } = where_clause_of(&filter);
+            } = where_clause_of(shown, &filter);
 
             let count_sql = format!(
                 "SELECT COUNT(*) as total FROM {} WHERE {where_clause}",
@@ -527,7 +518,7 @@ pub(in crate::modules::job_tickets) async fn update<T: JobTicket>(
                         bindings.push(Some(f.to_string()));
                     }
                     Bson::Array(_) | Bson::Document(_) => {
-                        // `items`, `frames` and `one_line` are JSON columns.
+                        // `items`, `frames`, `one_line` and `deletion` are JSON columns.
                         assignments.push(format!("{k} = ?"));
                         bindings.push(Some(serde_json::to_string(v).map_err(|err| {
                             AppError::internal(format!(
@@ -568,15 +559,25 @@ pub(in crate::modules::job_tickets) async fn update<T: JobTicket>(
                 return Ok(None);
             }
 
-            drop(conn);
-            find_by_id(&mut unit, id).await
+            // By id alone: the change may be the one that deletes the job.
+            let row = sqlx::query(&format!("SELECT * FROM {} WHERE id = ?", T::TABLE))
+                .bind(&id_hex)
+                .fetch_one(&mut *conn)
+                .await?;
+            Ok(Some(T::from_row(&row)?))
         }
     }
 }
 
 /// The SQL form of the filters `service::list_filter` builds.
-fn where_clause_of(filter: &Document) -> SqlFilter {
-    let mut conditions = vec!["deleted_at IS NULL".to_string()];
+fn where_clause_of(shown: Shown, filter: &Document) -> SqlFilter {
+    let mut conditions = vec![
+        match shown {
+            Shown::Live => "deleted_at IS NULL",
+            Shown::Deleted => "deletion IS NOT NULL",
+        }
+        .to_string(),
+    ];
     let mut bindings = Vec::new();
     for clause in filter.get_array("$and").into_iter().flatten() {
         let clause = clause.as_document().expect("a filter clause is a document");
@@ -596,6 +597,12 @@ fn add_condition(clause: &Document, conditions: &mut Vec<String>, bindings: &mut
                 if let Bson::String(exact) = wanted {
                     matches.push(format!("{column} = ?"));
                     bindings.push(exact.clone());
+                } else if column == "customer_phone"
+                    && let Some(Bson::RegularExpression(regex)) =
+                        wanted.as_document().and_then(|clause| clause.get("$regex"))
+                {
+                    matches.push(format!("{column} REGEXP ?"));
+                    bindings.push(regexp_pattern(regex));
                 } else if let Some(pattern) = wanted.as_document().and_then(like_pattern) {
                     matches.push(format!("{column} LIKE ? ESCAPE '\\'"));
                     bindings.push(pattern);

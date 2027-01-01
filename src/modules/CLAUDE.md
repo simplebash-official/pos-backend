@@ -27,7 +27,15 @@ Existing routes differ from each other and stay as they are: clients depend on t
 - **An edit of a shared record** requires `If-Match` (`IfMatch::required`) and answers an older version with `AppError::version_conflict`.
 - **Typed fields** are checked with the helpers in `core::utils` (`clean_text`, `parse_day`, `validate_email`, `validate_phone`), not with a copy.
 
+**No duplicate endpoints.** One job has one route. The 2026-12-27 audit found seven duplicate or near-duplicate routes and helpers, and the copies had drifted apart: one skipped the permission and showed cost prices, one counted deleted products.
+- Before adding a route, search for one that already does the job: the generated OpenAPI document (`/docs`), the module's `routes/`, and the callers in `../frontend/src` and `../accountant-mobile/lib`. If one is close, extend it (a filter, a field) instead of adding a second.
+- One way to edit a record: `PUT` with the whole record or `PATCH` with the changed fields, never both.
+- When two routes really must return the same data, both call the same service function, with the same permission and the same hiding of cost prices.
+- A route replaced by another is deleted in the same change, with its request type, service function, tests and Postman entry. A route nobody calls is not kept "just in case". Check older desktops and the phone app before deleting.
+
 **Who may read:** repair and print job lists, details and stats need only a valid sign-in, because every role works on jobs; writes, slips and the ready-made service lists need `repairs:write` or `print_jobs:write`. Before adding a role that does not hold both, give the job reads their own permission first. A new route names a permission for reads too.
+
+**Deleting a job** (`job_tickets/service/delete_ticket.rs`, one path for repairs and print jobs): needs `jobs:delete` (Admin and Manager), `If-Match` and `{reason, heldAdvanceCents}`. A billed or handed-back job is refused; money is never touched, so the caller names the advance money that stays held and gets 409 `JOB_ADVANCE_CHANGED` when that figure is no longer right. The delete and the freed warranty claim are one transaction. The job keeps its last status and gains `deletion {reason, deletedByName, deletedAt}`; `GET /jobs?stage=deleted` lists such jobs, and opening one by key returns it. Every other list, count and report leaves it out. A new internal read of a job uses the live-only read. Tests: `tests/job_delete_test.rs`.
 
 ## Live-calculation routes (`modules/calc/`)
 

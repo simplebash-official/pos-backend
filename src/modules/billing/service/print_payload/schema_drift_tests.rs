@@ -389,6 +389,33 @@ fn quotation(status: &str, discount_cents: i64) -> crate::domain::quotations::Qu
     }
 }
 
+/// Every paper spaces the customer's and the shop's numbers the same way, however they were typed.
+#[test]
+fn papers_print_spaced_phone_numbers() {
+    let mut invoice = cash_sale_invoice();
+    invoice.customer_phone_snapshot = Some("0766665142".to_string());
+    invoice.shop_profile_snapshot["primaryPhone"] = json!("0763500804 / 0773150804");
+    invoice.shop_profile_snapshot["secondaryPhone"] = json!("+94112345678");
+    let shop = invoice.shop_profile_snapshot.clone();
+    let mut quoted = quotation("active", 0);
+    quoted.customer_phone = Some("0766665142".to_string());
+
+    let with_customer = [
+        build_a4_invoice_data(&invoice, "ORIGINAL", false, 0),
+        build_thermal_receipt_data(&invoice, 80, 0),
+        build_credit_note_data(&base_credit_note(), Some(&invoice)),
+        build_quotation_data(&quoted, &shop),
+    ];
+    for payload in &with_customer {
+        assert_eq!(payload["customerPhone"], "076 666 5142", "{payload}");
+    }
+    let z_report = build_z_report_data(&base_z_report(), &shop);
+    for payload in with_customer.iter().chain([&z_report]) {
+        assert_eq!(payload["shopPrimaryPhone"], "076 350 0804 / 077 315 0804");
+        assert_eq!(payload["shopSecondaryPhone"], "+94 11 234 5678");
+    }
+}
+
 #[test]
 fn quotation_payload_matches_published_schema() {
     let shop = cash_sale_invoice().shop_profile_snapshot;

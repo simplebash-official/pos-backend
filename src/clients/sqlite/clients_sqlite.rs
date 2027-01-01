@@ -38,7 +38,9 @@ pub async fn connect(url: &str, sql_logging: SqlLogging) -> Result<SqlitePool, s
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .busy_timeout(std::time::Duration::from_secs(5))
-        .foreign_keys(true);
+        .foreign_keys(true)
+        // Phone searches ignore the spacing of a number, which `LIKE` cannot.
+        .with_regexp();
 
     let pool = SqlitePoolOptions::new()
         .max_connections(10)
@@ -730,15 +732,24 @@ pub fn contains_pattern(text: &str) -> String {
     pattern
 }
 
-/// The matcher for a search `$or`, for lists filtered in memory. Every branch carries the same
-/// BSON regex (`build_bson_regex`), so the first one found stands for all; `None` when no branch
-/// has one.
-pub fn search_regex(branches: &[Bson]) -> AppResult<Option<Regex>> {
+/// The pattern for SQLite's `REGEXP` that matches what `regex` matches in MongoDB.
+#[must_use]
+pub fn regexp_pattern(regex: &mongodb::bson::Regex) -> String {
+    let flags = if regex.options.as_str().contains('i') {
+        "(?i)"
+    } else {
+        ""
+    };
+    format!("{flags}{}", regex.pattern.as_str())
+}
+
+/// The matcher a search `$or` has for `field`, for lists filtered in memory; `None` when no branch
+/// searches that field.
+pub fn search_regex(branches: &[Bson], field: &str) -> AppResult<Option<Regex>> {
     let found = branches
         .iter()
         .filter_map(Bson::as_document)
-        .flat_map(Document::values)
-        .filter_map(Bson::as_document)
+        .filter_map(|branch| branch.get_document(field).ok())
         .find_map(|clause| match clause.get("$regex") {
             Some(Bson::RegularExpression(regex)) => Some(regex),
             _ => None,
@@ -761,6 +772,20 @@ pub(super) async fn table_columns(
     sqlx::query_scalar(&format!("SELECT name FROM pragma_table_info('{table}')"))
         .fetch_all(pool)
         .await
+}
+
+/// What a JSON column holds; `None` when the row leaves it empty.
+pub fn optional_stored_json<T: serde::de::DeserializeOwned>(
+    row: &sqlx::sqlite::SqliteRow,
+    column: &str,
+) -> AppResult<Option<T>> {
+    row.get::<Option<String>, _>(column)
+        .map(|text| {
+            serde_json::from_str(&text).map_err(|err| {
+                AppError::internal(format!("stored {column} is not readable: {err}"))
+            })
+        })
+        .transpose()
 }
 
 /// Converts a stored RFC-3339 string into `mongodb::bson::DateTime`.

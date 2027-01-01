@@ -1,6 +1,7 @@
 //! Shared integration-test harness: config, app spawning, the mock document server and tokens.
 
 mod customers;
+mod deleted_jobs;
 mod ledger_records;
 mod mock_document_server;
 mod payees;
@@ -14,6 +15,8 @@ mod versioned;
 
 #[allow(unused_imports)]
 pub use customers::register_customer;
+#[allow(unused_imports)]
+pub use deleted_jobs::mark_job_deleted;
 #[allow(unused_imports)]
 pub use ledger_records::{LEDGER_RESOURCES, create_ledger_records};
 #[allow(unused_imports)]

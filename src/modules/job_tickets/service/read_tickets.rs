@@ -1,7 +1,10 @@
 use crate::clients::db::Db;
 use crate::core::error::{AppError, AppResult};
-use crate::core::utils::{build_bson_regex, shop_midnight, shop_today, shop_today_range};
+use crate::core::utils::{
+    build_bson_regex, build_phone_regex, shop_midnight, shop_today, shop_today_range,
+};
 use crate::domain::jobs::{DayRange, IN_PROGRESS_JOB_STATUSES, JobFilter, JobSort, JobStage};
+use crate::modules::job_tickets::repository::Shown;
 use crate::modules::job_tickets::{JobTicket, repository};
 use chrono::{Duration, NaiveDate};
 use mongodb::bson::{Bson, DateTime as BsonDateTime, Document, doc};
@@ -38,16 +41,19 @@ pub(crate) async fn find_for_edit<T: JobTicket>(
     Ok(job)
 }
 
-/// Takes the job off every list and returns it.
-pub(crate) async fn delete<T: JobTicket>(
-    db: &Db,
-    id_or_key: &str,
-    device_id: Option<String>,
-) -> AppResult<T::Api> {
-    let job: T = find(db, id_or_key).await?;
-    let id = job.fields().id.expect("a saved job has an id");
-    let deleted: Option<T> = repository::delete(db, id, device_id).await?;
-    deleted.map(T::into_api).ok_or_else(not_found::<T>)
+/// The deleted job with this id or key; a 404 when there is none.
+pub(super) async fn find_deleted<T: JobTicket>(db: &Db, id_or_key: &str) -> AppResult<T::Api> {
+    let job: Option<T> = repository::find_deleted_by_id_or_key(db, id_or_key).await?;
+    job.map(T::into_api).ok_or_else(not_found::<T>)
+}
+
+/// The job with this id or key, deleted or not; a 404 when there is none.
+pub(crate) async fn find_or_deleted<T: JobTicket>(db: &Db, id_or_key: &str) -> AppResult<T::Api> {
+    let live: Option<T> = repository::find_by_id_or_key(db, id_or_key).await?;
+    match live {
+        Some(job) => Ok(job.into_api()),
+        None => find_deleted::<T>(db, id_or_key).await,
+    }
 }
 
 fn not_found<T: JobTicket>() -> AppError {
@@ -110,7 +116,7 @@ pub(crate) async fn list<T: JobTicket>(
         assigned_employee_id: None,
         promised_before: None,
     };
-    read_page::<T>(db, conditions, None, skip, limit).await
+    read_page::<T>(db, Shown::Live, conditions, None, skip, limit).await
 }
 
 /// The combined Jobs list's read of one kind: the first `take` jobs matching `filter` in the order
@@ -126,33 +132,50 @@ pub(crate) async fn list_for_jobs<T: JobTicket>(
     let conditions = ListConditions {
         search: filter.search.clone(),
         customer_key: filter.customer_key.clone(),
-        status: filter.stage.map(stage_status),
+        status: filter.stage.and_then(stage_status),
         created: filter.created,
         due: filter.due,
         assigned_employee_id: filter.assigned_employee_id.clone(),
         promised_before: (filter.stage == Some(JobStage::Overdue))
             .then(|| today.format("%Y-%m-%d").to_string()),
     };
-    read_page::<T>(db, conditions, sort, 0, take).await
+    let shown = if filter.stage == Some(JobStage::Deleted) {
+        Shown::Deleted
+    } else {
+        Shown::Live
+    };
+    read_page::<T>(db, shown, conditions, sort, 0, take).await
 }
 
 async fn read_page<T: JobTicket>(
     db: &Db,
+    shown: Shown,
     conditions: ListConditions,
     sort: Option<JobSort>,
     skip: u64,
     limit: u64,
 ) -> AppResult<(Vec<T::Api>, u64)> {
     let filter = list_filter::<T>(conditions)?;
-    let (jobs, total) = repository::list::<T>(db, filter, sort, skip, limit).await?;
+    let (jobs, total) = repository::list::<T>(db, shown, filter, sort, skip, limit).await?;
     Ok((jobs.into_iter().map(T::into_api).collect(), total))
 }
 
 /// The status condition a stage stands for: one status, or any of the ones still being worked on.
-fn stage_status(stage: JobStage) -> Bson {
-    match stage.exact_status() {
-        Some(status) => Bson::String(status.to_string()),
-        None => Bson::Document(doc! { "$in": IN_PROGRESS_JOB_STATUSES.to_vec() }),
+/// `None` for the deleted jobs, which keep whatever status they had.
+fn stage_status(stage: JobStage) -> Option<Bson> {
+    match stage {
+        JobStage::Deleted => None,
+        JobStage::Open | JobStage::Overdue => Some(Bson::Document(
+            doc! { "$in": IN_PROGRESS_JOB_STATUSES.to_vec() },
+        )),
+        JobStage::Received
+        | JobStage::Diagnosing
+        | JobStage::InRepair
+        | JobStage::Ready
+        | JobStage::Delivered
+        | JobStage::Cancelled => stage
+            .exact_status()
+            .map(|status| Bson::String(status.into())),
     }
 }
 
@@ -194,8 +217,8 @@ fn list_filter<T: JobTicket>(conditions: ListConditions) -> AppResult<Document> 
         let pattern = build_bson_regex(search);
         let mut matches = vec![
             doc! { "ticket_number": { "$regex": pattern.clone() } },
-            doc! { "customer_name": { "$regex": pattern.clone() } },
-            doc! { "customer_phone": { "$regex": pattern } },
+            doc! { "customer_name": { "$regex": pattern } },
+            doc! { "customer_phone": { "$regex": build_phone_regex(search) } },
         ];
         matches.extend(T::also_searched(search));
 

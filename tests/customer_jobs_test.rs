@@ -29,6 +29,7 @@ async fn send(
             None => Body::empty(),
         })
         .expect("the request is well formed");
+    let request = common::on_loaded_job(&app.router, request).await;
     let response = app
         .router
         .clone()
@@ -97,7 +98,15 @@ async fn check_list(
     }
     ok(app, "POST", path, Some(job_for(other)), token).await;
     let gone = mine.pop().expect("three jobs were made");
-    ok(app, "DELETE", &format!("{path}/{gone}"), None, token).await;
+    let reason = json!({ "reason": "Entered twice", "heldAdvanceCents": 0 });
+    ok(
+        app,
+        "DELETE",
+        &format!("{path}/{gone}"),
+        Some(reason),
+        token,
+    )
+    .await;
     mine.sort();
 
     let all = ok(

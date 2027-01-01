@@ -1103,6 +1103,28 @@ async fn scenario(app: &common::TestApp) {
     .await;
     assert_eq!(status, StatusCode::OK, "{found}");
     assert_eq!(found["data"]["total"], 1, "{found}");
+    // The customer's phone is found however it is spaced, with or without the country code.
+    let mut by_phone = Vec::new();
+    for typed in ["0771234567", "077%20123%204567", "%2B94%2077%20123%204567"] {
+        let uri = format!("/api/warranty-claims?status=all&q={typed}");
+        let (status, found) = send(app, "GET", &uri, None, &staff).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        by_phone.push(found["data"]["total"].as_u64().expect("a count"));
+    }
+    assert!(by_phone[0] > 0, "{by_phone:?}");
+    assert!(
+        by_phone.iter().all(|total| *total == by_phone[0]),
+        "{by_phone:?}"
+    );
+    let (_, nobody) = send(
+        app,
+        "GET",
+        "/api/warranty-claims?status=all&q=0770000000",
+        None,
+        &staff,
+    )
+    .await;
+    assert_eq!(nobody["data"]["total"], 0, "{nobody}");
 
     // Permissions.
     let viewer = common::mint_token(&app.config, Some(Role::Staff), &["warranties:view"]);
